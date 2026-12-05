@@ -31,6 +31,10 @@
 backend/.env*
 client/.env*
 
+# Keep committed environment templates
+!.env.example
+!**/.env.example
+
 
 # ─────────────────────────────────────────
 #  🛡️ API KEYS & SECRETS
