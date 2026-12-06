@@ -154,6 +154,7 @@ Version-controlled PostgreSQL migrations and Row Level Security (RLS) policies l
 - `0001_initial_schema.sql` — core tables, constraints, and indexes
 - `0002_rls_policies.sql` — defense-in-depth RLS policies across all tables
 - `0003_ai_analyses_unique_constraint.sql` — 1-to-1 unique constraint on `ai_analyses(submission_id)`
+- `0004_phase1_completion_fields.sql` — optional `questions.explanation` and AI-generated `ai_analyses.next_step`
 
 ## Deployment
 
@@ -188,3 +189,4 @@ Version-controlled PostgreSQL migrations and Row Level Security (RLS) policies l
 - **Never commit `.env` files.** Only `.env.example` templates with placeholder values belong in Git.
 - **`SUPABASE_SERVICE_ROLE_KEY` is server-side only.** It bypasses Supabase Row Level Security (RLS) and must never be placed in `client/`, prefixed with `VITE_`, or exposed to the browser.
 - **All `VITE_*` variables are public.** Vite inlines them into the compiled frontend bundle—only store non-secret configuration (such as the Supabase URL, publishable key, and backend base URL) in `client/.env`.
+- **Data Retention & Privacy:** See [PRIVACY.md](./PRIVACY.md) for the Phase 1 data minimisation, retention schedule, and cascade deletion policy.

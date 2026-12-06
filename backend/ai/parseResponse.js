@@ -36,15 +36,22 @@ function parseResponse(rawText) {
     throw new Error('confidence_score must be a number between 0 and 1');
   }
 
-  // If correct, root_gap must be null
+  // If correct, root_gap and next_step must be null
   if (parsed.is_correct && parsed.root_gap !== null) {
     parsed.root_gap = null;
+  }
+
+  let nextStep = null;
+  if (!parsed.is_correct && typeof parsed.next_step === 'string') {
+    const trimmedNext = parsed.next_step.trim().slice(0, 400);
+    nextStep = trimmedNext.length > 0 ? trimmedNext : null;
   }
 
   return {
     is_correct:       parsed.is_correct,
     root_gap:         parsed.root_gap ?? null,
     explanation:      String(parsed.explanation).trim(),
+    next_step:        nextStep,
     teacher_report:   String(parsed.teacher_report).trim(),
     confidence_score: Number(parsed.confidence_score.toFixed(2))
   };

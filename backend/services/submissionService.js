@@ -63,7 +63,7 @@ export const processQuizSubmission = async (studentId, answers) => {
   // 1. Batch-fetch all referenced questions
   const { data: questionsData, error: questionsError } = await supabaseAdmin
     .from('questions')
-    .select('id, class_id, topic, type, difficulty, content, correct_answer, options')
+    .select('id, class_id, topic, type, difficulty, content, correct_answer, options, explanation')
     .in('id', questionIds);
 
   if (questionsError) {
@@ -228,6 +228,7 @@ export const processQuizSubmission = async (studentId, answers) => {
             student_answer: finalAnswerContent,
             question_type: question.type,
             options: question.options || [],
+            question_explanation: question.explanation || null,
           });
         } catch (err) {
           console.error(`[processQuizSubmission] AI call failed for question_id: ${question.id}`, err);
@@ -248,6 +249,7 @@ export const processQuizSubmission = async (studentId, answers) => {
             is_correct: aiResult.is_correct,
             root_gap: aiResult.root_gap,
             explanation: aiResult.explanation,
+            next_step: aiResult.next_step ?? null,
             teacher_report: aiResult.teacher_report,
             confidence_score: aiResult.confidence_score,
           }]);
@@ -272,6 +274,7 @@ export const processQuizSubmission = async (studentId, answers) => {
             is_correct: aiResult.is_correct,
             root_gap: aiResult.root_gap,
             explanation: aiResult.explanation,
+            next_step: aiResult.next_step ?? null,
             confidence_score: aiResult.confidence_score,
           },
         };
@@ -417,7 +420,7 @@ export const getStudentClassResults = async (classId, studentId) => {
   // 3. Fetch student-safe AI analyses (strictly excluding teacher_report)
   const { data: aiAnalyses, error: analysesError } = await supabaseAdmin
     .from('ai_analyses')
-    .select('submission_id, is_correct, root_gap, explanation, confidence_score')
+    .select('submission_id, is_correct, root_gap, explanation, next_step, confidence_score')
     .in('submission_id', submissionIds);
 
   if (analysesError) {
@@ -448,6 +451,7 @@ export const getStudentClassResults = async (classId, studentId) => {
       is_correct: analysis.is_correct,
       root_gap: analysis.root_gap,
       explanation: analysis.explanation,
+      next_step: analysis.next_step ?? null,
       confidence_score: analysis.confidence_score !== null && analysis.confidence_score !== undefined
         ? Number(analysis.confidence_score)
         : null,

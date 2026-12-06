@@ -6,6 +6,7 @@ import TypeBadge from '../components/dashboard/TypeBadge.jsx'
 import DifficultyBadge from '../components/dashboard/DifficultyBadge.jsx'
 import Spinner from '../components/common/Spinner.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
+import MathStepsInput from '../components/quiz/MathStepsInput.jsx'
 import { useAsync } from '../hooks/useAsync.js'
 import { getQuizQuestions, submitQuiz } from '../services/submissionApi.js'
 
@@ -198,16 +199,25 @@ export default function QuizPage() {
       )
     }
 
-    const isMultiline = currentQuestion.type === 'long' || currentQuestion.type === 'math'
+    if (currentQuestion.type === 'math') {
+      return (
+        <MathStepsInput
+          value={currentAnswer}
+          onChange={(val) => {
+            setCurrentAnswer(val)
+            setValidationError('')
+          }}
+        />
+      )
+    }
+
+    const isMultiline = currentQuestion.type === 'long'
     const charCount = currentAnswer.length
     const maxChars = 2000
     const showCounter = charCount > maxChars * 0.85
 
     return (
       <div className="flex flex-col gap-2">
-        {currentQuestion.type === 'math' && (
-          <p className="text-sm font-medium text-slate">Write each step on its own line</p>
-        )}
         {isMultiline ? (
           <textarea
             value={currentAnswer}

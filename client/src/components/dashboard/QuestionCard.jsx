@@ -5,7 +5,7 @@ import { useState } from 'react'
 import TypeBadge from './TypeBadge.jsx'
 import DifficultyBadge from './DifficultyBadge.jsx'
 
-export default function QuestionCard({ type, difficulty, topic, contentPreview, correct_answer, options }) {
+export default function QuestionCard({ type, difficulty, topic, contentPreview, correct_answer, options, explanation }) {
   const [expanded, setExpanded] = useState(false)
 
   return (
@@ -69,6 +69,17 @@ export default function QuestionCard({ type, difficulty, topic, contentPreview, 
                 <p className="text-sm leading-relaxed text-charcoal whitespace-pre-wrap break-words">
                   {correct_answer}
                 </p>
+              )}
+
+              {explanation && (
+                <div className="mt-4 pt-3 border-t border-border-subtle">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-slate mb-1">
+                    Explanation
+                  </p>
+                  <p className="text-sm leading-relaxed text-charcoal whitespace-pre-wrap break-words">
+                    {explanation}
+                  </p>
+                </div>
               )}
             </div>
           </div>

@@ -44,6 +44,7 @@ export default function CreateQuestionPage() {
   const [mcqOptions, setMcqOptions] = useState({ A: '', B: '', C: '', D: '' })
   const [correctAnswerId, setCorrectAnswerId] = useState('A')
   const [expectedAnswer, setExpectedAnswer] = useState('')
+  const [explanation, setExplanation] = useState('')
 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
@@ -80,6 +81,7 @@ export default function CreateQuestionPage() {
         content: content.trim(),
         correct_answer: mappedCorrectAnswer.trim(),
         options: mappedOptions,
+        explanation: explanation.trim() || undefined,
       })
 
       setLoading(false)
@@ -245,6 +247,19 @@ export default function CreateQuestionPage() {
                 </p>
               </div>
             )}
+          </div>
+
+          <div className="mb-8 flex flex-col gap-1.5">
+            <label htmlFor="explanation" className="block text-sm font-medium text-charcoal">
+              Explanation <span className="text-slate font-normal">(optional)</span>
+            </label>
+            <textarea
+              id="explanation"
+              value={explanation}
+              onChange={e => setExplanation(e.target.value)}
+              placeholder="Optional note explaining why this is the right answer — helps guide the AI's diagnosis."
+              className={`${TEXTAREA_CLASSES} min-h-[84px]`}
+            />
           </div>
 
           <Button type="submit" loading={loading} className="w-full">

@@ -12,11 +12,12 @@ export async function createQuestion({
   content,
   correct_answer,
   options,
+  explanation,
 }) {
   const data = await apiRequest('/questions', {
     method: 'POST',
     accessToken,
-    body: { class_id, topic, type, difficulty, content, correct_answer, options },
+    body: { class_id, topic, type, difficulty, content, correct_answer, options, explanation },
     fallbackError: 'An unexpected error occurred while creating the question.',
   })
   return data.question
