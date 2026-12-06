@@ -8,6 +8,10 @@ export const INSIGHT_THRESHOLDS = Object.freeze({
   weak: 0.5,
 });
 
+export const REPORT_MIN_CLASS_ANSWERS = 5;
+export const REPORT_MIN_TOPIC_ATTEMPTS = 3;
+export const REPORT_MAX_GAPS = 3;
+
 /**
  * Matches the AI-failure fallback root_gap returned by backend/ai/analyseAnswer.js
  * ('Unable to diagnose — AI engine error', confidence_score: 0.00).
@@ -672,18 +676,35 @@ export function buildTopicDetail(dataset, rawTopicKey) {
       return (a.full_name || '').localeCompare(b.full_name || '') || a.id.localeCompare(b.id);
     });
 
-  const questionRows = topicQuestions.map((q) => {
-    const stat = questionStats.get(q.id) || { attempts: 0, correct: 0 };
-    return {
-      id: q.id,
-      question_text: q.content,
-      type: q.type,
-      difficulty: q.difficulty,
-      attempts: stat.attempts,
-      correct: stat.correct,
-      accuracy: stat.attempts > 0 ? stat.correct / stat.attempts : null,
-    };
-  });
+  const questionRows = topicQuestions
+    .map((q) => {
+      const stat = questionStats.get(q.id) || { attempts: 0, correct: 0 };
+      const parsedTs = q.created_at ? Date.parse(q.created_at) : Number.POSITIVE_INFINITY;
+      return {
+        id: q.id,
+        question_text: q.content,
+        type: q.type,
+        difficulty: q.difficulty,
+        attempts: stat.attempts,
+        correct: stat.correct,
+        accuracy: stat.attempts > 0 ? stat.correct / stat.attempts : null,
+        _createdTs: Number.isNaN(parsedTs) ? Number.POSITIVE_INFINITY : parsedTs,
+      };
+    })
+    .sort((a, b) => {
+      const aHasData = a.accuracy !== null;
+      const bHasData = b.accuracy !== null;
+      if (aHasData && !bHasData) return -1;
+      if (!aHasData && bHasData) return 1;
+      if (aHasData && bHasData && a.accuracy !== b.accuracy) {
+        return a.accuracy - b.accuracy;
+      }
+      if (a._createdTs !== b._createdTs) {
+        return a._createdTs - b._createdTs;
+      }
+      return String(a.id).localeCompare(String(b.id));
+    })
+    .map(({ _createdTs, ...row }) => row);
 
   return {
     topic: {
@@ -701,5 +722,135 @@ export function buildTopicDetail(dataset, rawTopicKey) {
     students: studentRows,
     common_gaps: computeCommonGaps(topicAnswers, 5),
     questions: questionRows,
+  };
+}
+
+/**
+ * Ranks the top 3 weak topics for a class report using deterministic code-side scoring:
+ *  - Guard rail 1: at least REPORT_MIN_CLASS_ANSWERS (5) usable analysed answers in class,
+ *    otherwise returns `{ canGenerate: false, reason: 'insufficient_data', ... }`.
+ *  - Eligible topics: attempts >= REPORT_MIN_TOPIC_ATTEMPTS (3) AND accuracy < INSIGHT_THRESHOLDS.strong (0.8).
+ *  - Priority = (1 - topic_accuracy) * students_attempted.
+ *  - Guard rail 2: if no topic qualifies, returns `{ canGenerate: false, reason: 'no_significant_gaps', ... }`.
+ *  - Privacy: returns ONLY canonical topic labels, aggregate numbers, and grouped root_gap strings
+ *    (no student names, student IDs, raw answers, or teacher_report text).
+ *
+ * @param {Object} dataset
+ * @returns {Object}
+ */
+export function prepareReportCandidates(dataset) {
+  const students = dataset?.students || [];
+  const questions = dataset?.questions || [];
+  const answers = dataset?.answers || [];
+
+  const studentIds = new Set(students.map((s) => s.id));
+  const questionIds = new Set(questions.map((q) => q.id));
+
+  const usableAnswers = answers.filter(
+    (ans) => ans.analysed && studentIds.has(ans.student_id) && questionIds.has(ans.question_id)
+  );
+  const studentsWithUsable = new Set(usableAnswers.map((ans) => ans.student_id));
+
+  const based_on = {
+    students: studentsWithUsable.size,
+    analysed_answers: usableAnswers.length,
+  };
+
+  if (usableAnswers.length < REPORT_MIN_CLASS_ANSWERS) {
+    return {
+      canGenerate: false,
+      reason: 'insufficient_data',
+      based_on,
+      candidates: [],
+    };
+  }
+
+  const topicLabelMap = buildTopicLabelMap(questions);
+  const cellsByStudent = computeStudentTopicCells(dataset);
+
+  // Group usable answers by normalised topic key
+  const answersByTopic = new Map();
+  for (const ans of usableAnswers) {
+    const key = ans.topic_key ?? normaliseTopicKey(ans.topic);
+    if (!key) continue;
+    if (!answersByTopic.has(key)) {
+      answersByTopic.set(key, []);
+    }
+    answersByTopic.get(key).push(ans);
+  }
+
+  const eligible = [];
+
+  for (const [topicKey, label] of Object.entries(topicLabelMap)) {
+    const topicAnswers = answersByTopic.get(topicKey) || [];
+    const attempts = topicAnswers.length;
+    if (attempts < REPORT_MIN_TOPIC_ATTEMPTS) continue;
+
+    let correct = 0;
+    for (const ans of topicAnswers) {
+      if (ans.is_correct === true) correct += 1;
+    }
+    const accuracy = correct / attempts;
+    if (accuracy >= INSIGHT_THRESHOLDS.strong) continue;
+
+    let studentsAttempted = 0;
+    let studentsAffected = 0;
+    for (const student of students) {
+      const cell = cellsByStudent[student.id]?.[topicKey];
+      if (!cell || cell.attempts === 0) continue;
+      studentsAttempted += 1;
+      if (cell.accuracy !== null && cell.accuracy < INSIGHT_THRESHOLDS.weak) {
+        studentsAffected += 1;
+      }
+    }
+
+    const priority = (1 - accuracy) * studentsAttempted;
+    const rootGaps = computeCommonGaps(topicAnswers, 5).map((g) => g.root_gap);
+
+    eligible.push({
+      topic_key: topicKey,
+      topic: label,
+      priority,
+      students_attempted: studentsAttempted,
+      evidence: {
+        accuracy,
+        attempts,
+        students_affected: studentsAffected,
+      },
+      root_gaps: rootGaps,
+    });
+  }
+
+  if (eligible.length === 0) {
+    return {
+      canGenerate: false,
+      reason: 'no_significant_gaps',
+      based_on,
+      candidates: [],
+    };
+  }
+
+  const candidates = eligible
+    .sort(
+      (a, b) =>
+        b.priority - a.priority ||
+        a.evidence.accuracy - b.evidence.accuracy ||
+        a.topic.localeCompare(b.topic)
+    )
+    .slice(0, REPORT_MAX_GAPS)
+    .map((item, idx) => ({
+      rank: idx + 1,
+      topic_key: item.topic_key,
+      topic: item.topic,
+      students_attempted: item.students_attempted,
+      evidence: item.evidence,
+      root_gaps: item.root_gaps,
+    }));
+
+  return {
+    canGenerate: true,
+    reason: null,
+    based_on,
+    candidates,
   };
 }

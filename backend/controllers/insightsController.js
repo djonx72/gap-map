@@ -110,3 +110,19 @@ export const getTopicInsights = async (req, res, next) => {
     return next(err);
   }
 };
+
+/**
+ * POST /insights/:classId/report
+ * Teacher-only ranked class gap report with AI narrative (deterministic fallback on AI failure).
+ */
+export const generateClassReport = async (req, res, next) => {
+  try {
+    const { classId } = req.params;
+    if (!(await authorizeTeacherClassAccess(req, res, classId))) return;
+
+    const report = await insightsService.generateClassReport(classId);
+    return res.status(200).json(report);
+  } catch (err) {
+    return next(err);
+  }
+};

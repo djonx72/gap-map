@@ -6,7 +6,9 @@ import {
   buildTopicDetail,
   isUsableAnalysis,
   normaliseTopicKey,
+  prepareReportCandidates,
 } from './insightsCalculations.js';
+import { generateReportNarrative } from '../ai/reportAnalysis.js';
 
 export const PAGE_SIZE = 1000;
 export const IN_BATCH_SIZE = 100;
@@ -366,4 +368,41 @@ export async function getTopicInsights(classId, rawTopicKey) {
   }
 
   return detail;
+}
+
+/**
+ * Generates the teacher class gap report (top 3 code-ranked weak topics + AI narrative,
+ * degrading deterministically on any AI failure).
+ *
+ * @param {string} classId
+ * @returns {Promise<Object>}
+ */
+export async function generateClassReport(classId) {
+  const dataset = await loadClassDataset(classId);
+  const plan = prepareReportCandidates(dataset);
+  const generated_at = new Date().toISOString();
+
+  if (!plan.canGenerate) {
+    return {
+      generated_at,
+      based_on: plan.based_on,
+      ai_generated: false,
+      reason: plan.reason,
+      gaps: [],
+    };
+  }
+
+  const { ai_generated, gaps } = await generateReportNarrative({
+    className: dataset.class.name,
+    subject: dataset.class.subject,
+    candidates: plan.candidates,
+  });
+
+  return {
+    generated_at,
+    based_on: plan.based_on,
+    ai_generated,
+    reason: null,
+    gaps,
+  };
 }

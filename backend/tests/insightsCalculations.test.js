@@ -14,6 +14,7 @@ import {
   buildStudentDetail,
   computeCommonGaps,
   buildTopicDetail,
+  prepareReportCandidates,
 } from '../services/insightsCalculations.js';
 
 describe('insightsCalculations', () => {
@@ -628,6 +629,134 @@ describe('insightsCalculations', () => {
           { id: 'q1', question_text: 'Q1', type: 'mcq', difficulty: 'easy', attempts: 2, correct: 1, accuracy: 0.5 },
           { id: 'q2', question_text: 'Q2', type: 'short', difficulty: 'medium', attempts: 2, correct: 1, accuracy: 0.5 },
         ],
+      });
+    });
+
+    it('orders questions by accuracy asc (no-data last, ties by created_at asc) and breaks student accuracy ties by full_name asc', () => {
+      const dataset = {
+        students: [
+          { id: 's-z', full_name: 'Zara' },
+          { id: 's-a', full_name: 'Aaron' },
+          { id: 's-m', full_name: 'Maya' },
+        ],
+        questions: [
+          { id: 'q-none-late', topic: 'Fractions', topic_key: 'fractions', type: 'short', difficulty: 'hard', content: 'No data late', created_at: '2026-01-05T00:00:00Z' },
+          { id: 'q-strong', topic: 'Fractions', topic_key: 'fractions', type: 'short', difficulty: 'easy', content: 'Strong Q', created_at: '2026-01-01T00:00:00Z' },
+          { id: 'q-tie-late', topic: 'Fractions', topic_key: 'fractions', type: 'short', difficulty: 'medium', content: 'Tie 50% late', created_at: '2026-01-04T00:00:00Z' },
+          { id: 'q-tie-early', topic: 'Fractions', topic_key: 'fractions', type: 'short', difficulty: 'medium', content: 'Tie 50% early', created_at: '2026-01-02T00:00:00Z' },
+          { id: 'q-none-early', topic: 'Fractions', topic_key: 'fractions', type: 'short', difficulty: 'hard', content: 'No data early', created_at: '2026-01-03T00:00:00Z' },
+        ],
+        answers: [
+          // Aaron and Zara both have 1/2 (0.5) on Fractions -> Aaron must come before Zara
+          { student_id: 's-z', question_id: 'q-strong', topic_key: 'fractions', analysed: true, is_correct: true },
+          { student_id: 's-z', question_id: 'q-tie-late', topic_key: 'fractions', analysed: true, is_correct: false },
+          { student_id: 's-a', question_id: 'q-strong', topic_key: 'fractions', analysed: true, is_correct: true },
+          { student_id: 's-a', question_id: 'q-tie-early', topic_key: 'fractions', analysed: true, is_correct: false },
+          // Maya has 2/2 (1.0) on the two tie questions so both tie questions are 1/2 = 0.5
+          { student_id: 's-m', question_id: 'q-tie-late', topic_key: 'fractions', analysed: true, is_correct: true },
+          { student_id: 's-m', question_id: 'q-tie-early', topic_key: 'fractions', analysed: true, is_correct: true },
+        ],
+      };
+
+      const detail = buildTopicDetail(dataset, 'fractions');
+
+      expect(detail.students.map((s) => `${s.full_name}:${s.accuracy}`)).toEqual([
+        'Aaron:0.5',
+        'Zara:0.5',
+        'Maya:1',
+      ]);
+
+      expect(detail.questions.map((q) => q.id)).toEqual([
+        'q-tie-early',  // 0.5, earlier created_at
+        'q-tie-late',   // 0.5, later created_at
+        'q-strong',     // 1.0
+        'q-none-early', // null, earlier created_at
+        'q-none-late',  // null, later created_at
+      ]);
+    });
+  });
+
+  describe('prepareReportCandidates', () => {
+    it('returns insufficient_data when fewer than 5 usable analysed answers exist', () => {
+      const plan = prepareReportCandidates({
+        students: [{ id: 's1', full_name: 'A' }],
+        questions: [{ id: 'q1', topic: 'Fractions', topic_key: 'fractions' }],
+        answers: [
+          { student_id: 's1', question_id: 'q1', topic_key: 'fractions', analysed: true, is_correct: false },
+          { student_id: 's1', question_id: 'q1', topic_key: 'fractions', analysed: false, is_correct: null },
+        ],
+      });
+
+      expect(plan).toEqual({
+        canGenerate: false,
+        reason: 'insufficient_data',
+        based_on: { students: 1, analysed_answers: 1 },
+        candidates: [],
+      });
+    });
+
+    it('returns no_significant_gaps when >= 5 usable answers exist but no topic qualifies', () => {
+      const plan = prepareReportCandidates({
+        students: [{ id: 's1', full_name: 'A' }, { id: 's2', full_name: 'B' }],
+        questions: [
+          { id: 'q1', topic: 'Fractions', topic_key: 'fractions' },
+          { id: 'q2', topic: 'Fractions', topic_key: 'fractions' },
+          { id: 'q3', topic: 'Fractions', topic_key: 'fractions' },
+        ],
+        answers: [
+          { student_id: 's1', question_id: 'q1', topic_key: 'fractions', analysed: true, is_correct: true },
+          { student_id: 's1', question_id: 'q2', topic_key: 'fractions', analysed: true, is_correct: true },
+          { student_id: 's1', question_id: 'q3', topic_key: 'fractions', analysed: true, is_correct: true },
+          { student_id: 's2', question_id: 'q1', topic_key: 'fractions', analysed: true, is_correct: true },
+          { student_id: 's2', question_id: 'q2', topic_key: 'fractions', analysed: true, is_correct: true },
+        ],
+      });
+
+      expect(plan.canGenerate).toBe(false);
+      expect(plan.reason).toBe('no_significant_gaps');
+      expect(plan.based_on).toEqual({ students: 2, analysed_answers: 5 });
+    });
+
+    it('ranks top 3 qualifying topics by (1 - accuracy) * students_attempted', () => {
+      const students = [
+        { id: 's1', full_name: 'S1' },
+        { id: 's2', full_name: 'S2' },
+        { id: 's3', full_name: 'S3' },
+      ];
+      const questions = [
+        { id: 'q1', topic: 'T1', topic_key: 't1' },
+        { id: 'q2', topic: 'T2', topic_key: 't2' },
+        { id: 'q3', topic: 'T3', topic_key: 't3' },
+        { id: 'q4', topic: 'T4', topic_key: 't4' },
+      ];
+      // T1: 3 students, 0/3 (0%) -> priority = 1.0 * 3 = 3.0, students_affected = 3
+      // T2: 3 students, 1/3 (33.3%) -> priority = 0.667 * 3 = 2.0, students_affected = 2
+      // T3: 3 students, 2/3 (66.7%) -> priority = 0.333 * 3 = 1.0, students_affected = 1
+      // T4: 3 students, 2/3 (66.7%) -> priority = 1.0 (loses alpha tie to T3 -> dropped)
+      const answers = [
+        { student_id: 's1', question_id: 'q1', topic_key: 't1', analysed: true, is_correct: false, root_gap: 'Gap A' },
+        { student_id: 's2', question_id: 'q1', topic_key: 't1', analysed: true, is_correct: false, root_gap: 'gap a ' },
+        { student_id: 's3', question_id: 'q1', topic_key: 't1', analysed: true, is_correct: false, root_gap: 'No answer submitted' },
+        { student_id: 's1', question_id: 'q2', topic_key: 't2', analysed: true, is_correct: true },
+        { student_id: 's2', question_id: 'q2', topic_key: 't2', analysed: true, is_correct: false, root_gap: 'Gap B' },
+        { student_id: 's3', question_id: 'q2', topic_key: 't2', analysed: true, is_correct: false, root_gap: 'Gap B' },
+        { student_id: 's1', question_id: 'q3', topic_key: 't3', analysed: true, is_correct: true },
+        { student_id: 's2', question_id: 'q3', topic_key: 't3', analysed: true, is_correct: true },
+        { student_id: 's3', question_id: 'q3', topic_key: 't3', analysed: true, is_correct: false, root_gap: 'Gap C' },
+        { student_id: 's1', question_id: 'q4', topic_key: 't4', analysed: true, is_correct: true },
+        { student_id: 's2', question_id: 'q4', topic_key: 't4', analysed: true, is_correct: true },
+        { student_id: 's3', question_id: 'q4', topic_key: 't4', analysed: true, is_correct: false, root_gap: 'Gap D' },
+      ];
+
+      const plan = prepareReportCandidates({ students, questions, answers });
+      expect(plan.canGenerate).toBe(true);
+      expect(plan.candidates).toHaveLength(3);
+      expect(plan.candidates.map((c) => c.topic)).toEqual(['T1', 'T2', 'T3']);
+      expect(plan.candidates[0]).toMatchObject({
+        rank: 1,
+        topic: 'T1',
+        evidence: { accuracy: 0, attempts: 3, students_affected: 3 },
+        root_gaps: ['Gap A'],
       });
     });
   });
