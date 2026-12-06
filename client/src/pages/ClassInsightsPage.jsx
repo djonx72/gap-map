@@ -18,12 +18,13 @@ import InsightsSummaryStrip from '../components/insights/InsightsSummaryStrip.js
 import PendingAnalysisNotice from '../components/insights/PendingAnalysisNotice.jsx'
 import GapHeatmap from '../components/insights/GapHeatmap.jsx'
 import ReportPanel from '../components/insights/ReportPanel.jsx'
+import supabase from '../lib/supabaseClient.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import {
-  fetchClassOverview,
-  fetchClassHeatmap,
-  generateClassReport,
-} from '../services/insightsMock.js'
+  getOverview,
+  getHeatmap,
+  generateReport,
+} from '../services/insightsApi.js'
 
 export default function ClassInsightsPage() {
   const { classId } = useParams()
@@ -42,7 +43,10 @@ export default function ClassInsightsPage() {
     setOverviewLoading(true)
     setOverviewError(null)
     try {
-      const data = await fetchClassOverview(classId)
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session?.access_token) throw new Error('Your session has expired. Please sign in again.')
+
+      const data = await getOverview({ accessToken: session.access_token, classId })
       setOverview(data)
     } catch (err) {
       setOverviewError(err?.message || 'Could not load class overview.')
@@ -55,7 +59,10 @@ export default function ClassInsightsPage() {
     setHeatmapLoading(true)
     setHeatmapError(null)
     try {
-      const data = await fetchClassHeatmap(classId)
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session?.access_token) throw new Error('Your session has expired. Please sign in again.')
+
+      const data = await getHeatmap({ accessToken: session.access_token, classId })
       setHeatmap(data)
     } catch (err) {
       setHeatmapError(err?.message || 'Could not load the topic mastery heatmap.')
@@ -64,6 +71,13 @@ export default function ClassInsightsPage() {
     }
   }, [classId])
 
+  const handleGenerateReport = useCallback(async targetClassId => {
+    const { data: { session } } = await supabase.auth.getSession()
+    if (!session?.access_token) throw new Error('Your session has expired. Please sign in again.')
+
+    return generateReport({ accessToken: session.access_token, classId: targetClassId })
+  }, [])
+
   useEffect(() => {
     let active = true
 
@@ -71,7 +85,10 @@ export default function ClassInsightsPage() {
       setOverviewLoading(true)
       setOverviewError(null)
       try {
-        const data = await fetchClassOverview(classId)
+        const { data: { session } } = await supabase.auth.getSession()
+        if (!session?.access_token) throw new Error('Your session has expired. Please sign in again.')
+
+        const data = await getOverview({ accessToken: session.access_token, classId })
         if (active) setOverview(data)
       } catch (err) {
         if (active) setOverviewError(err?.message || 'Could not load class overview.')
@@ -84,7 +101,10 @@ export default function ClassInsightsPage() {
       setHeatmapLoading(true)
       setHeatmapError(null)
       try {
-        const data = await fetchClassHeatmap(classId)
+        const { data: { session } } = await supabase.auth.getSession()
+        if (!session?.access_token) throw new Error('Your session has expired. Please sign in again.')
+
+        const data = await getHeatmap({ accessToken: session.access_token, classId })
         if (active) setHeatmap(data)
       } catch (err) {
         if (active) setHeatmapError(err?.message || 'Could not load the topic mastery heatmap.')
@@ -164,7 +184,7 @@ export default function ClassInsightsPage() {
         />
 
         {/* Pending Analysis Notice (only when pending_analysis_count > 0) */}
-        {!overviewLoading && pendingCount > 0 && (
+        {pendingCount > 0 && (
           <PendingAnalysisNotice count={pendingCount} />
         )}
 
@@ -180,7 +200,7 @@ export default function ClassInsightsPage() {
         {/* Class Report */}
         <ReportPanel
           classId={classId}
-          onGenerate={generateClassReport}
+          onGenerate={handleGenerateReport}
           studentCount={overview?.students_with_submissions ?? overview?.student_count}
         />
       </main>

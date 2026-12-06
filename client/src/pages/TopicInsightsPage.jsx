@@ -19,8 +19,9 @@ import TopicSummaryHeader from '../components/insights/TopicSummaryHeader.jsx'
 import CommonGapsList from '../components/insights/CommonGapsList.jsx'
 import StudentTopicRow from '../components/insights/StudentTopicRow.jsx'
 import QuestionPerformanceRow from '../components/insights/QuestionPerformanceRow.jsx'
+import supabase from '../lib/supabaseClient.js'
 import { useAuth } from '../context/AuthContext.jsx'
-import { fetchTopicInsights } from '../services/insightsMock.js'
+import { getTopicDetail } from '../services/insightsApi.js'
 
 const EMPTY_LIST = []
 
@@ -37,11 +38,23 @@ export default function TopicInsightsPage() {
   const [notFound, setNotFound] = useState(false)
 
   const loadTopic = useCallback(async () => {
+    if (!topicKey.trim()) {
+      setLoading(false)
+      setNotFound(true)
+      return
+    }
     setLoading(true)
     setError(null)
     setNotFound(false)
     try {
-      const result = await fetchTopicInsights(classId, topicKey)
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session?.access_token) throw new Error('Your session has expired. Please sign in again.')
+
+      const result = await getTopicDetail({
+        accessToken: session.access_token,
+        classId,
+        key: topicKey,
+      })
       setData(result)
     } catch (err) {
       if (err?.status === 404) {
@@ -56,25 +69,43 @@ export default function TopicInsightsPage() {
 
   useEffect(() => {
     let active = true
-    setLoading(true)
-    setError(null)
-    setNotFound(false)
 
-    fetchTopicInsights(classId, topicKey)
-      .then(result => {
+    if (!topicKey.trim()) {
+      setLoading(false)
+      setError(null)
+      setNotFound(true)
+      return () => {
+        active = false
+      }
+    }
+
+    const run = async () => {
+      setLoading(true)
+      setError(null)
+      setNotFound(false)
+      try {
+        const { data: { session } } = await supabase.auth.getSession()
+        if (!session?.access_token) throw new Error('Your session has expired. Please sign in again.')
+
+        const result = await getTopicDetail({
+          accessToken: session.access_token,
+          classId,
+          key: topicKey,
+        })
         if (active) setData(result)
-      })
-      .catch(err => {
+      } catch (err) {
         if (!active) return
         if (err?.status === 404) {
           setNotFound(true)
         } else {
           setError(err?.message || 'Could not load topic insights.')
         }
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoading(false)
-      })
+      }
+    }
+
+    run()
 
     return () => {
       active = false
