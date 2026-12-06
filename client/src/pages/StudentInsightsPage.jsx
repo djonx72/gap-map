@@ -8,7 +8,7 @@
  *  - "By topic" list of TopicBreakdownRows
  *  - "Answers" list of expandable AnswerReviewCards with "All | Needs work" filter
  */
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import DashboardNav from '../components/dashboard/DashboardNav.jsx'
 import EmptyState from '../components/dashboard/EmptyState.jsx'
@@ -17,8 +17,7 @@ import SkeletonBlock from '../components/common/SkeletonBlock.jsx'
 import StudentSummaryHeader from '../components/insights/StudentSummaryHeader.jsx'
 import TopicBreakdownRow from '../components/insights/TopicBreakdownRow.jsx'
 import AnswerReviewCard from '../components/insights/AnswerReviewCard.jsx'
-import supabase from '../lib/supabaseClient.js'
-import { useAuth } from '../context/AuthContext.jsx'
+import { useAuth } from '../hooks/useAuth.js'
 import { getStudentDetail } from '../services/insightsApi.js'
 
 const EMPTY_LIST = []
@@ -39,66 +38,37 @@ export default function StudentInsightsPage() {
   const [filter, setFilter] = useState('all')
   const [announcement, setAnnouncement] = useState('')
 
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
   const loadStudent = useCallback(async () => {
     setLoading(true)
     setError(null)
     setNotFound(false)
     try {
-      const { data: { session } } = await supabase.auth.getSession()
-      if (!session?.access_token) throw new Error('Your session has expired. Please sign in again.')
-
-      const result = await getStudentDetail({
-        accessToken: session.access_token,
-        classId,
-        studentId,
-      })
-      setData(result)
+      const result = await getStudentDetail({ classId, studentId })
+      if (mountedRef.current) setData(result)
     } catch (err) {
+      if (!mountedRef.current) return
       if (err?.status === 404) {
         setNotFound(true)
       } else {
         setError(err?.message || 'Could not load student insights.')
       }
     } finally {
-      setLoading(false)
+      if (mountedRef.current) setLoading(false)
     }
   }, [classId, studentId])
 
   useEffect(() => {
-    let active = true
-
-    const run = async () => {
-      setLoading(true)
-      setError(null)
-      setNotFound(false)
-      try {
-        const { data: { session } } = await supabase.auth.getSession()
-        if (!session?.access_token) throw new Error('Your session has expired. Please sign in again.')
-
-        const result = await getStudentDetail({
-          accessToken: session.access_token,
-          classId,
-          studentId,
-        })
-        if (active) setData(result)
-      } catch (err) {
-        if (!active) return
-        if (err?.status === 404) {
-          setNotFound(true)
-        } else {
-          setError(err?.message || 'Could not load student insights.')
-        }
-      } finally {
-        if (active) setLoading(false)
-      }
-    }
-
-    run()
-
-    return () => {
-      active = false
-    }
-  }, [classId, studentId])
+    loadStudent()
+  }, [loadStudent])
 
   const topics = data?.topics ?? EMPTY_LIST
   const answers = data?.answers ?? EMPTY_LIST
@@ -135,10 +105,7 @@ export default function StudentInsightsPage() {
             <div>
               <Link
                 to={`/class/${classId}/insights`}
-                className="inline-flex items-center gap-1.5 text-sm font-medium transition-colors duration-150"
-                style={{ color: '#8A94A6' }}
-                onMouseEnter={e => { e.currentTarget.style.color = '#16293B' }}
-                onMouseLeave={e => { e.currentTarget.style.color = '#8A94A6' }}
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-slate hover:text-ink transition-colors duration-150"
               >
                 <span aria-hidden="true">←</span>
                 Back to insights
@@ -165,10 +132,7 @@ export default function StudentInsightsPage() {
             <div>
               <Link
                 to={`/class/${classId}/insights`}
-                className="inline-flex items-center gap-1.5 text-sm font-medium transition-colors duration-150"
-                style={{ color: '#8A94A6' }}
-                onMouseEnter={e => { e.currentTarget.style.color = '#16293B' }}
-                onMouseLeave={e => { e.currentTarget.style.color = '#8A94A6' }}
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-slate hover:text-ink transition-colors duration-150"
               >
                 <span aria-hidden="true">←</span>
                 Back to insights

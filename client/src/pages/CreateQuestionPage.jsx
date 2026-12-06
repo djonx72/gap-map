@@ -8,7 +8,6 @@ import FormField from '../components/auth/FormField.jsx'
 import Button from '../components/common/Button.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import SkeletonBlock from '../components/common/SkeletonBlock.jsx'
-import supabase from '../lib/supabaseClient.js'
 import { getClassById } from '../services/classApi.js'
 import { createQuestion } from '../services/questionApi.js'
 
@@ -53,15 +52,12 @@ export default function CreateQuestionPage() {
     let isMounted = true
     const fetchClassDetails = async () => {
       try {
-        const { data: { session } } = await supabase.auth.getSession()
-        if (!session) return
-
-        const data = await getClassById({ accessToken: session.access_token, classId: id })
+        const data = await getClassById({ classId: id })
         if (isMounted) {
           setClassName(data.name)
           setClassLoading(false)
         }
-      } catch (err) {
+      } catch {
         if (isMounted) {
           setClassName('Unknown Class')
           setClassLoading(false)
@@ -93,9 +89,6 @@ export default function CreateQuestionPage() {
     setLoading(true)
     
     try {
-      const { data: { session } } = await supabase.auth.getSession()
-      if (!session) throw new Error('No active session.')
-
       let mappedCorrectAnswer = expectedAnswer
       let mappedOptions = undefined
 
@@ -105,7 +98,6 @@ export default function CreateQuestionPage() {
       }
 
       await createQuestion({
-        accessToken: session.access_token,
         class_id: id,
         topic: topic.trim(),
         type,
@@ -167,10 +159,7 @@ export default function CreateQuestionPage() {
       <header className="px-6 py-4 flex items-center border-b" style={{ borderColor: '#E2DED8', backgroundColor: '#FDFCF9' }}>
         <Link
           to={`/class/${id}`}
-          className="flex items-center gap-2 text-sm font-medium transition-colors duration-150"
-          style={{ color: '#8A94A6' }}
-          onMouseEnter={e => { e.currentTarget.style.color = '#16293B' }}
-          onMouseLeave={e => { e.currentTarget.style.color = '#8A94A6' }}
+          className="flex items-center gap-2 text-sm font-medium text-slate hover:text-ink transition-colors duration-150"
         >
           <ArrowLeft size={16} />
           Back to Class

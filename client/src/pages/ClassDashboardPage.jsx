@@ -13,8 +13,7 @@ import EmptyState from '../components/dashboard/EmptyState.jsx'
 import Button from '../components/common/Button.jsx'
 import SkeletonBlock from '../components/common/SkeletonBlock.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
-import supabase from '../lib/supabaseClient.js'
-import { useAuth } from '../context/AuthContext.jsx'
+import { useAuth } from '../hooks/useAuth.js'
 import { getClassById } from '../services/classApi.js'
 import { getClassQuestions } from '../services/questionApi.js'
 
@@ -40,10 +39,7 @@ export default function ClassDashboardPage() {
       setClassError(false)
 
       try {
-        const { data: { session } } = await supabase.auth.getSession()
-        if (!session) throw new Error('No active session.')
-
-        const data = await getClassById({ accessToken: session.access_token, classId: id })
+        const data = await getClassById({ classId: id })
         if (isMounted) {
           setClassData(data)
         }
@@ -61,10 +57,7 @@ export default function ClassDashboardPage() {
       setQuestionsError(false)
 
       try {
-        const { data: { session } } = await supabase.auth.getSession()
-        if (!session) throw new Error('No active session.')
-
-        const data = await getClassQuestions({ accessToken: session.access_token, classId: id })
+        const data = await getClassQuestions({ classId: id })
         if (isMounted) {
           setQuestions(data)
         }
@@ -88,10 +81,7 @@ export default function ClassDashboardPage() {
       <header className="px-6 py-4 flex items-center border-b" style={{ borderColor: '#E2DED8', backgroundColor: '#FDFCF9' }}>
         <Link
           to={isTeacher ? '/teacher-dashboard' : '/student-dashboard'}
-          className="flex items-center gap-2 text-sm font-medium transition-colors duration-150"
-          style={{ color: '#8A94A6' }}
-          onMouseEnter={e => { e.currentTarget.style.color = '#16293B' }}
-          onMouseLeave={e => { e.currentTarget.style.color = '#8A94A6' }}
+          className="flex items-center gap-2 text-sm font-medium text-slate hover:text-ink transition-colors duration-150"
         >
           <ArrowLeft size={16} />
           Back to Dashboard

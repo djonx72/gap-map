@@ -8,8 +8,7 @@ import SkeletonBlock from '../components/common/SkeletonBlock.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import SchoolClassCard from '../components/dashboard/SchoolClassCard.jsx'
 import JoinClassModal from '../components/dashboard/JoinClassModal.jsx'
-import { useAuth } from '../context/AuthContext.jsx'
-import supabase from '../lib/supabaseClient.js'
+import { useAuth } from '../hooks/useAuth.js'
 import { getSchoolClasses } from '../services/classApi.js'
 
 export default function StudentDashboardPage() {
@@ -31,10 +30,7 @@ export default function StudentDashboardPage() {
     setLoading(true)
     setError(null)
     try {
-      const { data: { session }, error: sessionError } = await supabase.auth.getSession()
-      if (sessionError || !session) throw new Error('No active session.')
-
-      const classesData = await getSchoolClasses({ accessToken: session.access_token })
+      const classesData = await getSchoolClasses()
       
       // Map API response to UI model
       const mappedClasses = classesData.map(cls => ({
@@ -57,9 +53,7 @@ export default function StudentDashboardPage() {
     fetchClasses()
   }, [])
 
-  const handleJoinSuccess = (joinedClassName) => {
-    // In a real implementation, this would refetch or update the local state.
-    // For now, we can just optionally trigger a refresh of the mock data.
+  const handleJoinSuccess = () => {
     fetchClasses()
   }
 

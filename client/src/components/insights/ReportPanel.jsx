@@ -205,10 +205,7 @@ export default function ReportPanel({ classId, onGenerate, studentCount }) {
             <button
               type="button"
               onClick={handleGenerate}
-              className="font-medium underline-offset-4 hover:underline transition-colors duration-150 cursor-pointer"
-              style={{ color: '#8A94A6' }}
-              onMouseEnter={e => { e.currentTarget.style.color = '#16293B' }}
-              onMouseLeave={e => { e.currentTarget.style.color = '#8A94A6' }}
+              className="font-medium text-slate hover:text-ink underline-offset-4 hover:underline transition-colors duration-150 cursor-pointer"
             >
               Regenerate
             </button>

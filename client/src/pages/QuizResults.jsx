@@ -5,8 +5,7 @@ import Button from '../components/common/Button.jsx'
 import SkeletonBlock from '../components/common/SkeletonBlock.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import TypeBadge from '../components/dashboard/TypeBadge.jsx'
-import { useAuth } from '../context/AuthContext.jsx'
-import supabase from '../lib/supabaseClient.js'
+import { useAuth } from '../hooks/useAuth.js'
 import { getQuizResults } from '../services/submissionApi.js'
 
 function buildSummary(items) {
@@ -45,13 +44,7 @@ export default function QuizResults() {
     setLoading(true)
     setError(null)
     try {
-      const { data: { session }, error: sessionError } = await supabase.auth.getSession()
-      if (sessionError || !session) throw new Error('No active session.')
-
-      const fetchedResults = await getQuizResults({
-        accessToken: session.access_token,
-        classId,
-      })
+      const fetchedResults = await getQuizResults({ classId })
       setResults(fetchedResults || [])
     } catch (err) {
       setError(err.message || 'Could not load your quiz results. Please try again.')

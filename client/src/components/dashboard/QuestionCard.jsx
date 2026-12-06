@@ -9,13 +9,12 @@
  *  - correct_answer: string — the correct answer text (all types)
  *  - options: string[] | undefined — the 4 MCQ option strings [A, B, C, D] (mcq only)
  */
-import { useState, useRef } from 'react'
+import { useState } from 'react'
 import TypeBadge from './TypeBadge.jsx'
 import DifficultyBadge from './DifficultyBadge.jsx'
 
 export default function QuestionCard({ type, difficulty, topic, contentPreview, correct_answer, options }) {
   const [expanded, setExpanded] = useState(false)
-  const answerRef = useRef(null)
 
   return (
     <div
@@ -46,10 +45,7 @@ export default function QuestionCard({ type, difficulty, topic, contentPreview, 
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded(v => !v)}
-          className="mt-3 text-xs font-medium transition-colors duration-150 cursor-pointer bg-transparent border-0 p-0"
-          style={{ color: '#8A94A6' }}
-          onMouseEnter={e => { e.currentTarget.style.color = '#26313D' }}
-          onMouseLeave={e => { e.currentTarget.style.color = '#8A94A6' }}
+          className="mt-3 text-xs font-medium text-slate hover:text-charcoal transition-colors duration-150 cursor-pointer bg-transparent border-0 p-0"
         >
           {expanded ? 'Hide answer' : 'Show answer'}
         </button>

@@ -9,7 +9,7 @@
  *  - "Students" (StudentTopicRows, weakest first)
  *  - "Questions on this topic" (QuestionPerformanceRows)
  */
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useParams, useSearchParams, useNavigate, Link } from 'react-router-dom'
 import DashboardNav from '../components/dashboard/DashboardNav.jsx'
 import EmptyState from '../components/dashboard/EmptyState.jsx'
@@ -19,8 +19,7 @@ import TopicSummaryHeader from '../components/insights/TopicSummaryHeader.jsx'
 import CommonGapsList from '../components/insights/CommonGapsList.jsx'
 import StudentTopicRow from '../components/insights/StudentTopicRow.jsx'
 import QuestionPerformanceRow from '../components/insights/QuestionPerformanceRow.jsx'
-import supabase from '../lib/supabaseClient.js'
-import { useAuth } from '../context/AuthContext.jsx'
+import { useAuth } from '../hooks/useAuth.js'
 import { getTopicDetail } from '../services/insightsApi.js'
 
 const EMPTY_LIST = []
@@ -37,9 +36,19 @@ export default function TopicInsightsPage() {
   const [error, setError] = useState(null)
   const [notFound, setNotFound] = useState(false)
 
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
   const loadTopic = useCallback(async () => {
     if (!topicKey.trim()) {
       setLoading(false)
+      setError(null)
       setNotFound(true)
       return
     }
@@ -47,70 +56,23 @@ export default function TopicInsightsPage() {
     setError(null)
     setNotFound(false)
     try {
-      const { data: { session } } = await supabase.auth.getSession()
-      if (!session?.access_token) throw new Error('Your session has expired. Please sign in again.')
-
-      const result = await getTopicDetail({
-        accessToken: session.access_token,
-        classId,
-        key: topicKey,
-      })
-      setData(result)
+      const result = await getTopicDetail({ classId, key: topicKey })
+      if (mountedRef.current) setData(result)
     } catch (err) {
+      if (!mountedRef.current) return
       if (err?.status === 404) {
         setNotFound(true)
       } else {
         setError(err?.message || 'Could not load topic insights.')
       }
     } finally {
-      setLoading(false)
+      if (mountedRef.current) setLoading(false)
     }
   }, [classId, topicKey])
 
   useEffect(() => {
-    let active = true
-
-    if (!topicKey.trim()) {
-      setLoading(false)
-      setError(null)
-      setNotFound(true)
-      return () => {
-        active = false
-      }
-    }
-
-    const run = async () => {
-      setLoading(true)
-      setError(null)
-      setNotFound(false)
-      try {
-        const { data: { session } } = await supabase.auth.getSession()
-        if (!session?.access_token) throw new Error('Your session has expired. Please sign in again.')
-
-        const result = await getTopicDetail({
-          accessToken: session.access_token,
-          classId,
-          key: topicKey,
-        })
-        if (active) setData(result)
-      } catch (err) {
-        if (!active) return
-        if (err?.status === 404) {
-          setNotFound(true)
-        } else {
-          setError(err?.message || 'Could not load topic insights.')
-        }
-      } finally {
-        if (active) setLoading(false)
-      }
-    }
-
-    run()
-
-    return () => {
-      active = false
-    }
-  }, [classId, topicKey])
+    loadTopic()
+  }, [loadTopic])
 
   async function handleLogout() {
     await logout()
@@ -136,10 +98,7 @@ export default function TopicInsightsPage() {
             <div>
               <Link
                 to={`/class/${classId}/insights`}
-                className="inline-flex items-center gap-1.5 text-sm font-medium transition-colors duration-150"
-                style={{ color: '#8A94A6' }}
-                onMouseEnter={e => { e.currentTarget.style.color = '#16293B' }}
-                onMouseLeave={e => { e.currentTarget.style.color = '#8A94A6' }}
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-slate hover:text-ink transition-colors duration-150"
               >
                 <span aria-hidden="true">←</span>
                 Back to insights
@@ -166,10 +125,7 @@ export default function TopicInsightsPage() {
             <div>
               <Link
                 to={`/class/${classId}/insights`}
-                className="inline-flex items-center gap-1.5 text-sm font-medium transition-colors duration-150"
-                style={{ color: '#8A94A6' }}
-                onMouseEnter={e => { e.currentTarget.style.color = '#16293B' }}
-                onMouseLeave={e => { e.currentTarget.style.color = '#8A94A6' }}
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-slate hover:text-ink transition-colors duration-150"
               >
                 <span aria-hidden="true">←</span>
                 Back to insights

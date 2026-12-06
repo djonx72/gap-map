@@ -7,7 +7,6 @@ import FormField from '../components/auth/FormField.jsx'
 import Button from '../components/common/Button.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import GapMapLogo from '../components/common/GapMapLogo.jsx'
-import supabase from '../lib/supabaseClient.js'
 import { createClass } from '../services/classApi.js'
 
 export default function CreateClassPage() {
@@ -30,15 +29,9 @@ export default function CreateClassPage() {
     setError(null)
 
     try {
-      const { data: { session } } = await supabase.auth.getSession()
-      if (!session) {
-        throw new Error('No active session found.')
-      }
-
-      const newClass = await createClass({ 
-        accessToken: session.access_token, 
-        name: name.trim(), 
-        subject: subject.trim() 
+      const newClass = await createClass({
+        name: name.trim(),
+        subject: subject.trim(),
       })
 
       // On success, redirect to the new class dashboard
@@ -99,10 +92,7 @@ export default function CreateClassPage() {
         <div className="mt-6 text-center">
           <Link
             to="/teacher-dashboard"
-            className="text-sm font-medium transition-colors duration-150"
-            style={{ color: '#8A94A6' }}
-            onMouseEnter={e => { e.currentTarget.style.color = '#26313D' }}
-            onMouseLeave={e => { e.currentTarget.style.color = '#8A94A6' }}
+            className="text-sm font-medium text-slate hover:text-charcoal transition-colors duration-150"
           >
             Back to dashboard
           </Link>

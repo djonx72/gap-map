@@ -25,10 +25,7 @@ export default function TopicSummaryHeader({ classId, topic, summary, loading = 
       <div>
         <Link
           to={`/class/${classId}/insights`}
-          className="inline-flex items-center gap-1.5 text-sm font-medium transition-colors duration-150"
-          style={{ color: '#8A94A6' }}
-          onMouseEnter={e => { e.currentTarget.style.color = '#16293B' }}
-          onMouseLeave={e => { e.currentTarget.style.color = '#8A94A6' }}
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate hover:text-ink transition-colors duration-150"
         >
           <span aria-hidden="true">←</span>
           Back to insights

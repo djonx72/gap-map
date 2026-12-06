@@ -5,14 +5,19 @@
 
 /* ── Design Tokens ─────────────────────────────────────────────────────────── */
 @theme {
-  --color-ink:     #16293B;
-  --color-paper:   #F6F5F1;
-  --color-amber:   #E2963C;
-  --color-sage:    #7A9B76;
-  --color-slate:   #8A94A6;
-  --color-charcoal:#26313D;
-  --color-brick:   #C0463E;
-  --color-brick-light: #F7E9E7;
+  --color-ink:           #16293B;
+  --color-paper:         #F6F5F1;
+  --color-surface:       #FDFCF9;
+  --color-amber:         #E2963C;
+  --color-amber-hover:   #c97d2c;
+  --color-sage:          #7A9B76;
+  --color-slate:         #8A94A6;
+  --color-charcoal:      #26313D;
+  --color-brick:         #C0463E;
+  --color-brick-light:   #F7E9E7;
+  --color-border:        #E2DED8;
+  --color-border-subtle: #EFECE6;
+  --color-border-input:  #D5D2CB;
 
   --font-display: "Fraunces", Georgia, serif;
   --font-sans:    "Inter", system-ui, sans-serif;

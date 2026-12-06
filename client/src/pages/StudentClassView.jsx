@@ -1,12 +1,11 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import DashboardNav from '../components/dashboard/DashboardNav.jsx'
 import Button from '../components/common/Button.jsx'
 import SkeletonBlock from '../components/common/SkeletonBlock.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
-import { useAuth } from '../context/AuthContext.jsx'
+import { useAuth } from '../hooks/useAuth.js'
 
-import supabase from '../lib/supabaseClient.js'
 import { getClassById } from '../services/classApi.js'
 import { getQuizQuestions, getSubmissionStatus } from '../services/submissionApi.js'
 
@@ -19,20 +18,15 @@ export default function StudentClassView() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
-  const fetchClassData = async () => {
+  const fetchClassData = useCallback(async () => {
     setLoading(true)
     setError(null)
 
     try {
-      const { data: { session }, error: sessionError } = await supabase.auth.getSession()
-      if (sessionError || !session) throw new Error('No active session.')
-
-      const accessToken = session.access_token
-
       const [classRes, questionsRes, statusRes] = await Promise.all([
-        getClassById({ accessToken, classId }),
-        getQuizQuestions({ accessToken, classId }),
-        getSubmissionStatus({ accessToken, classId })
+        getClassById({ classId }),
+        getQuizQuestions({ classId }),
+        getSubmissionStatus({ classId })
       ])
 
       setClassData({
@@ -47,11 +41,11 @@ export default function StudentClassView() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [classId])
 
   useEffect(() => {
     fetchClassData()
-  }, [classId])
+  }, [fetchClassData])
 
   async function handleLogout() {
     await logout()

@@ -15,6 +15,11 @@ export const validateCreateQuestionInput = (body) => {
     }
   }
 
+  class_id = class_id.trim();
+  if (!isValidUUID(class_id)) {
+    return { isValid: false, error: 'Invalid class ID.' };
+  }
+
   topic = topic.trim();
   type = type.trim();
   difficulty = difficulty.trim();

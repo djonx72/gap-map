@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import DashboardNav from '../components/dashboard/DashboardNav.jsx'
 import Button from '../components/common/Button.jsx'
@@ -6,8 +6,7 @@ import TypeBadge from '../components/dashboard/TypeBadge.jsx'
 import DifficultyBadge from '../components/dashboard/DifficultyBadge.jsx'
 import Spinner from '../components/common/Spinner.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
-import { useAuth } from '../context/AuthContext.jsx'
-import supabase from '../lib/supabaseClient.js'
+import { useAuth } from '../hooks/useAuth.js'
 import { getQuizQuestions, submitQuiz } from '../services/submissionApi.js'
 
 export default function QuizPage() {
@@ -28,25 +27,22 @@ export default function QuizPage() {
   
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const fetchQuestions = async () => {
+  const fetchQuestions = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      const { data: { session }, error: sessionError } = await supabase.auth.getSession()
-      if (sessionError || !session) throw new Error('No active session.')
-
-      const fetchedQuestions = await getQuizQuestions({ accessToken: session.access_token, classId })
+      const fetchedQuestions = await getQuizQuestions({ classId })
       setQuestions(fetchedQuestions)
     } catch (err) {
       setError(err.message || 'Could not load quiz questions.')
     } finally {
       setLoading(false)
     }
-  }
+  }, [classId])
 
   useEffect(() => {
     fetchQuestions()
-  }, [classId])
+  }, [fetchQuestions])
 
   async function handleLogout() {
     await logout()
@@ -74,14 +70,10 @@ export default function QuizPage() {
     setIsSubmitting(true)
     setSubmitError(null)
     try {
-      const { data: { session }, error: sessionError } = await supabase.auth.getSession()
-      if (sessionError || !session) throw new Error('No active session.')
-
       const finalAnswersArray = Object.entries({ ...answers, [questions[currentIndex].id]: currentAnswer })
         .map(([qId, aContent]) => ({ question_id: qId, answer_content: aContent }))
 
       const response = await submitQuiz({
-        accessToken: session.access_token,
         answers: finalAnswersArray
       })
 
@@ -256,7 +248,7 @@ export default function QuizPage() {
           
           <div className="flex items-center gap-3 mb-6">
             <TypeBadge type={currentQuestion.type} />
-            <DifficultyBadge difficulty={currentQuestion.difficulty} />
+            <DifficultyBadge level={currentQuestion.difficulty} />
           </div>
 
           <h1 className="font-display text-2xl md:text-3xl font-semibold mb-10 leading-snug" style={{ color: '#16293B' }}>

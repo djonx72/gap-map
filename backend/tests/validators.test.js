@@ -1,0 +1,137 @@
+import { describe, it, expect } from 'vitest';
+import { validateCreateProfileInput } from '../validators/authValidators.js';
+import {
+  isValidUUID,
+  validateCreateClassInput,
+  validateJoinClassInput,
+} from '../validators/classValidators.js';
+import { validateCreateQuestionInput } from '../validators/questionValidators.js';
+import { validateQuizSubmission } from '../validators/submissionValidators.js';
+
+const VALID_UUID = 'a1b2c3d4-e5f6-4890-abcd-ef1234567890';
+
+describe('authValidators', () => {
+  it('accepts valid input and strips HTML tags from full_name', () => {
+    const res = validateCreateProfileInput({
+      id: VALID_UUID,
+      full_name: '  <b>Ms. Amara Osei</b>  ',
+      role: 'teacher',
+      school_code: '  WEST-1A ',
+    });
+
+    expect(res).toEqual({
+      isValid: true,
+      data: {
+        id: VALID_UUID,
+        full_name: 'Ms. Amara Osei',
+        role: 'teacher',
+        school_code: 'WEST-1A',
+      },
+    });
+  });
+
+  it('rejects null/missing body, invalid UUID, invalid role, and bad school code', () => {
+    expect(validateCreateProfileInput(null).isValid).toBe(false);
+    expect(
+      validateCreateProfileInput({
+        id: 'not-a-uuid',
+        full_name: 'Alice',
+        role: 'student',
+        school_code: 'WEST-1A',
+      })
+    ).toEqual({ isValid: false, error: 'Invalid user ID format' });
+
+    expect(
+      validateCreateProfileInput({
+        id: VALID_UUID,
+        full_name: 'Alice',
+        role: 'admin',
+        school_code: 'WEST-1A',
+      })
+    ).toEqual({ isValid: false, error: 'Invalid role' });
+
+    expect(
+      validateCreateProfileInput({
+        id: VALID_UUID,
+        full_name: 'Alice',
+        role: 'student',
+        school_code: 'WEST 1A!',
+      }).isValid
+    ).toBe(false);
+  });
+});
+
+describe('classValidators', () => {
+  it('validates UUIDs accurately', () => {
+    expect(isValidUUID(VALID_UUID)).toBe(true);
+    expect(isValidUUID('12345')).toBe(false);
+    expect(isValidUUID(null)).toBe(false);
+  });
+
+  it('validates createClass and joinClass inputs', () => {
+    expect(validateCreateClassInput({ name: '  JHS 2A ', subject: ' Math ' })).toEqual({
+      isValid: true,
+      data: { name: 'JHS 2A', subject: 'Math' },
+    });
+    expect(validateCreateClassInput(null).isValid).toBe(false);
+
+    expect(validateJoinClassInput({ class_code: ' x7k2p9 ' })).toEqual({
+      isValid: true,
+      data: { class_code: 'X7K2P9' },
+    });
+    expect(validateJoinClassInput({ class_code: 'BAD' }).isValid).toBe(false);
+  });
+});
+
+describe('questionValidators', () => {
+  const baseQuestion = {
+    class_id: VALID_UUID,
+    topic: 'Fractions',
+    type: 'mcq',
+    difficulty: 'easy',
+    content: 'What is 1/2 + 1/4?',
+    correct_answer: '3/4',
+    options: ['1/4', '1/2', '3/4', '1'],
+  };
+
+  it('accepts a valid MCQ question', () => {
+    const res = validateCreateQuestionInput(baseQuestion);
+    expect(res.isValid).toBe(true);
+    expect(res.data.options).toEqual(['1/4', '1/2', '3/4', '1']);
+  });
+
+  it('rejects a non-UUID class_id', () => {
+    const res = validateCreateQuestionInput({ ...baseQuestion, class_id: 'not-a-uuid' });
+    expect(res).toEqual({ isValid: false, error: 'Invalid class ID.' });
+  });
+
+  it('rejects MCQ when correct_answer does not match any option', () => {
+    const res = validateCreateQuestionInput({ ...baseQuestion, correct_answer: '5/4' });
+    expect(res.isValid).toBe(false);
+  });
+});
+
+describe('submissionValidators', () => {
+  it('accepts valid quiz submission payloads', () => {
+    const res = validateQuizSubmission({
+      answers: [{ question_id: VALID_UUID, answer_content: 'x = 4' }],
+    });
+    expect(res.isValid).toBe(true);
+  });
+
+  it('rejects null body, non-object answer entries, non-UUID question_id, and oversized answers', () => {
+    expect(validateQuizSubmission(null).isValid).toBe(false);
+    expect(validateQuizSubmission({ answers: [] }).isValid).toBe(false);
+    expect(validateQuizSubmission({ answers: [null] }).isValid).toBe(false);
+    expect(
+      validateQuizSubmission({
+        answers: [{ question_id: 'not-a-uuid', answer_content: '4' }],
+      }).isValid
+    ).toBe(false);
+    expect(
+      validateQuizSubmission({
+        answers: [{ question_id: VALID_UUID, answer_content: 'a'.repeat(2001) }],
+      }).isValid
+    ).toBe(false);
+  });
+});

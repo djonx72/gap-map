@@ -1,0 +1,62 @@
+import { describe, it, expect, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import { MemoryRouter, Routes, Route } from 'react-router-dom'
+
+vi.mock('../hooks/useAuth.js', () => ({
+  useAuth: vi.fn(),
+}))
+
+import { useAuth } from '../hooks/useAuth.js'
+import ProtectedRoute from '../components/auth/ProtectedRoute.jsx'
+
+function renderWithRouter(allowedRole) {
+  return render(
+    <MemoryRouter initialEntries={['/protected']}>
+      <Routes>
+        <Route path="/login" element={<div>Login Page</div>} />
+        <Route
+          path="/protected"
+          element={
+            <ProtectedRoute allowedRole={allowedRole}>
+              <div>Secret Teacher Area</div>
+            </ProtectedRoute>
+          }
+        />
+      </Routes>
+    </MemoryRouter>
+  )
+}
+
+describe('ProtectedRoute', () => {
+  it('renders loading indicator while auth state is loading', () => {
+    useAuth.mockReturnValue({ user: null, profile: null, loading: true })
+    renderWithRouter('teacher')
+    expect(screen.getByRole('status')).toBeInTheDocument()
+  })
+
+  it('redirects unauthenticated users to /login', () => {
+    useAuth.mockReturnValue({ user: null, profile: null, loading: false })
+    renderWithRouter('teacher')
+    expect(screen.getByText('Login Page')).toBeInTheDocument()
+  })
+
+  it('redirects users with a mismatched role to /login', () => {
+    useAuth.mockReturnValue({
+      user: { id: 'u1' },
+      profile: { role: 'student' },
+      loading: false,
+    })
+    renderWithRouter('teacher')
+    expect(screen.getByText('Login Page')).toBeInTheDocument()
+  })
+
+  it('renders children when user is authenticated and matches allowedRole', () => {
+    useAuth.mockReturnValue({
+      user: { id: 'u1' },
+      profile: { role: 'teacher' },
+      loading: false,
+    })
+    renderWithRouter('teacher')
+    expect(screen.getByText('Secret Teacher Area')).toBeInTheDocument()
+  })
+})

@@ -18,8 +18,7 @@ import ClassCard from '../components/dashboard/ClassCard.jsx'
 import Button from '../components/common/Button.jsx'
 import SkeletonBlock from '../components/common/SkeletonBlock.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
-import { useAuth } from '../context/AuthContext.jsx'
-import supabase from '../lib/supabaseClient.js'
+import { useAuth } from '../hooks/useAuth.js'
 import { getTeacherClasses } from '../services/classApi.js'
 
 export default function TeacherDashboardPage() {
@@ -37,12 +36,7 @@ export default function TeacherDashboardPage() {
       setError(null)
       
       try {
-        const { data: { session } } = await supabase.auth.getSession()
-        if (!session) {
-          throw new Error('No active session found.')
-        }
-
-        const data = await getTeacherClasses({ accessToken: session.access_token })
+        const data = await getTeacherClasses()
         if (isMounted) {
           setClasses(data)
         }
@@ -128,10 +122,7 @@ export default function TeacherDashboardPage() {
                   Once you create a class, your students can join with a code and you'll be able to see where they're getting stuck.
                   <Link
                     to="/create-class"
-                    className="font-medium transition-colors duration-150 mt-1"
-                    style={{ color: '#E2963C' }}
-                    onMouseEnter={e => { e.currentTarget.style.color = '#c97d2c' }}
-                    onMouseLeave={e => { e.currentTarget.style.color = '#E2963C' }}
+                    className="font-medium text-amber hover:text-amber-hover transition-colors duration-150 mt-1"
                   >
                     Create your first class
                   </Link>

@@ -13,7 +13,7 @@
  *  - Authenticated and role matches (or no role required): render children.
  */
 import { Navigate } from 'react-router-dom'
-import { useAuth } from '../../context/AuthContext.jsx'
+import { useAuth } from '../../hooks/useAuth.js'
 
 export default function ProtectedRoute({ children, allowedRole }) {
   const { user, profile, loading } = useAuth()

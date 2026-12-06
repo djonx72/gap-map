@@ -4,7 +4,7 @@
  * Props:
  *  - userName: string
  *  - role: 'teacher' | 'student'
- *  - onLogout: () => void (visual only — no real logout logic)
+ *  - onLogout: () => void
  *
  * Layout: GapMap wordmark (left) | user name + role badge + logout (right)
  */
@@ -18,18 +18,12 @@ export default function DashboardNav({ userName, role, onLogout }) {
   }[role] ?? { label: role, bg: '#E8E6E0', color: '#8A94A6' }
 
   return (
-    <header
-      className="w-full px-6 py-4 flex items-center justify-between border-b"
-      style={{ backgroundColor: '#FDFCF9', borderColor: '#E2DED8' }}
-    >
-      {/* Left — wordmark */}
+    <header className="w-full px-6 py-4 flex items-center justify-between border-b bg-surface border-border">
       <GapMapLogo size="md" />
 
-      {/* Right — user info + logout */}
       <div className="flex items-center gap-4">
-        {/* User name + role badge */}
         <div className="flex items-center gap-2.5">
-          <span className="text-sm font-medium" style={{ color: '#26313D' }}>
+          <span className="text-sm font-medium text-charcoal">
             {userName}
           </span>
           <span
@@ -40,18 +34,13 @@ export default function DashboardNav({ userName, role, onLogout }) {
           </span>
         </div>
 
-        {/* Divider */}
-        <span className="hidden sm:block w-px h-5" style={{ backgroundColor: '#D5D2CB' }} />
+        <span className="hidden sm:block w-px h-5 bg-border-input" />
 
-        {/* Logout button — visual only */}
         <button
           type="button"
           id="btn-logout"
           onClick={onLogout}
-          className="flex items-center gap-1.5 text-sm font-medium transition-colors duration-150 cursor-pointer px-1"
-          style={{ color: '#8A94A6' }}
-          onMouseEnter={e => { e.currentTarget.style.color = '#26313D' }}
-          onMouseLeave={e => { e.currentTarget.style.color = '#8A94A6' }}
+          className="flex items-center gap-1.5 text-sm font-medium text-slate hover:text-charcoal transition-colors duration-150 cursor-pointer px-1"
           aria-label="Log out"
         >
           <LogOut size={15} aria-hidden="true" />

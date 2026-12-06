@@ -2,10 +2,8 @@
  * JoinClassModal — modal for students to join a class using a code.
  */
 import { useState, useEffect, useRef } from 'react'
-import FormField from '../auth/FormField.jsx'
 import Button from '../common/Button.jsx'
 import ErrorBanner from '../common/ErrorBanner.jsx'
-import supabase from '../../lib/supabaseClient.js'
 import { joinClass } from '../../services/classApi.js'
 
 export default function JoinClassModal({ isOpen, onClose, onJoinSuccess, preselectedClass }) {
@@ -50,10 +48,7 @@ export default function JoinClassModal({ isOpen, onClose, onJoinSuccess, presele
     setLoading(true)
 
     try {
-      const { data: { session }, error: sessionError } = await supabase.auth.getSession()
-      if (sessionError || !session) throw new Error('No active session.')
-
-      const response = await joinClass({ accessToken: session.access_token, class_code: code })
+      const response = await joinClass({ class_code: code })
 
       setSuccessMsg(`You've joined ${response.class.name}`)
       

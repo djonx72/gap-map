@@ -1,23 +1,17 @@
 /**
- * SignupPage — split-screen auth layout.
- *
- * Left (55%): full name, email, password, role toggle (Teacher / Student),
- *             conditional field (school name for teacher, class code for student),
- *             "Create account" CTA.
- * Right (45%): SignaturePanel (shared with Login).
- * Mobile: Signature collapses to slim top band.
+ * SignupPage — split-screen auth layout for teacher & student registration.
  */
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff } from 'lucide-react'
-import SignaturePanel from '../components/auth/SignaturePanel.jsx'
+import AuthLayout from '../components/auth/AuthLayout.jsx'
 import RoleToggle from '../components/auth/RoleToggle.jsx'
 import FormField from '../components/auth/FormField.jsx'
 import AuthButton from '../components/auth/AuthButton.jsx'
-import GapMapLogo from '../components/common/GapMapLogo.jsx'
+import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import supabase from '../lib/supabaseClient.js'
 import { createProfile } from '../services/authApi.js'
-import { useAuth } from '../context/AuthContext.jsx'
+import { useAuth } from '../hooks/useAuth.js'
 
 export default function SignupPage() {
   const navigate = useNavigate()
@@ -38,8 +32,7 @@ export default function SignupPage() {
     const errs = {}
     if (!fullName.trim()) errs.fullName = 'Please enter your full name.'
     if (!email.trim()) errs.email = 'Please enter your email address.'
-    
-    // Password complexity: min 8 chars, uppercase, lowercase, digit, special char
+
     if (!password || password.length < 8) {
       errs.password = 'Password must be at least 8 characters.'
     } else if (!/[A-Z]/.test(password)) {
@@ -67,7 +60,6 @@ export default function SignupPage() {
     setFormError('')
     setLoading(true)
 
-    // Step 1: Create the Supabase auth account.
     const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
       email,
       password,
@@ -79,15 +71,10 @@ export default function SignupPage() {
       return
     }
 
-    // Step 2: Extract credentials from the just-completed signUp session.
-    // If the Supabase project requires email confirmation, session will be null here —
-    // the user must confirm their email before a token can be issued.
     const accessToken = signUpData.session?.access_token
     const userId = signUpData.user?.id
 
     if (!accessToken || !userId) {
-      // Email confirmation is ON in Supabase — no session is returned until the user
-      // clicks the confirmation link. Surface a clear message instead of a silent 401.
       setFormError(
         'Please check your inbox and confirm your email address. ' +
         'Once confirmed, log in to complete your account setup.'
@@ -96,7 +83,6 @@ export default function SignupPage() {
       return
     }
 
-    // Step 3: Create the profile row via the backend.
     try {
       await createProfile({
         accessToken,
@@ -111,12 +97,8 @@ export default function SignupPage() {
       return
     }
 
-    // Step 4: All done — show success state, reload profile, then navigate.
-    // We MUST reload the profile here because onAuthStateChange fired instantly
-    // after signUp() before this backend call finished, meaning AuthContext 
-    // currently thinks this user has no profile row.
     await reloadProfile()
-    
+
     setLoading(false)
     setSuccess(true)
     await new Promise(r => setTimeout(r, 900))
@@ -124,170 +106,103 @@ export default function SignupPage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col" style={{ backgroundColor: '#F6F5F1' }}>
+    <AuthLayout
+      title="Start closing the gaps"
+      subtitle="Create your GapMap account as a teacher or a student."
+      ariaLabel="Create a GapMap account"
+      footer={
+        <>
+          Already have an account?{' '}
+          <Link
+            to="/login"
+            className="font-medium text-amber hover:text-amber-hover transition-colors duration-150"
+          >
+            Log in
+          </Link>
+        </>
+      }
+    >
+      {formError && <ErrorBanner className="mb-5">{formError}</ErrorBanner>}
 
-      {/* ── Mobile top band ──────────────────────────────────────────────────── */}
-      <div
-        className="md:hidden flex items-center justify-center py-6 px-6"
-        style={{ backgroundColor: '#16293B', minHeight: '80px' }}
-      >
-        <GapMapLogo size="lg" inverted />
-      </div>
-
-      {/* ── Main split layout ────────────────────────────────────────────────── */}
-      <div className="flex flex-1 flex-col md:flex-row">
-
-        {/* ── Form panel ───────────────────────────────────────────────────── */}
-        <main
-          className="flex flex-1 flex-col justify-center px-8 py-12 md:px-16 lg:px-24"
-          aria-label="Create a GapMap account"
+      {success && (
+        <div
+          role="status"
+          className="mb-5 px-4 py-3 rounded-lg text-sm font-medium bg-[#EAF3EA] text-[#3A6E37] border border-[#b8d9b6]"
         >
-          <div className="w-full max-w-sm mx-auto">
-            {/* Logo — desktop only */}
-            <div className="hidden md:block mb-10">
-              <GapMapLogo size="md" />
-            </div>
+          Account created — taking you to your dashboard…
+        </div>
+      )}
 
-            {/* Heading */}
-            <div className="mb-8">
-              <h1
-                className="font-display text-4xl font-semibold leading-tight mb-2"
-                style={{ color: '#16293B' }}
-              >
-                Start closing the gaps
-              </h1>
-              <p className="text-sm" style={{ color: '#8A94A6' }}>
-                Create your GapMap account as a teacher or a student.
-              </p>
-            </div>
+      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
+        <FormField
+          id="signup-name"
+          label="Full name"
+          type="text"
+          value={fullName}
+          onChange={e => setFullName(e.target.value)}
+          placeholder="Your full name"
+          autoComplete="name"
+          required
+          error={errors.fullName}
+        />
 
-            {/* Form-level error (Supabase or backend) */}
-            {formError && (
-              <div
-                role="alert"
-                className="mb-5 px-4 py-3 rounded-lg text-sm"
-                style={{ backgroundColor: '#FDF0EF', color: '#c0392b', border: '1px solid #f5c6c3' }}
-              >
-                {formError}
-              </div>
-            )}
+        <FormField
+          id="signup-email"
+          label="Email"
+          type="email"
+          value={email}
+          onChange={e => setEmail(e.target.value)}
+          placeholder="you@example.com"
+          autoComplete="email"
+          required
+          error={errors.email}
+        />
 
-            {/* Success state */}
-            {success && (
-              <div
-                role="status"
-                className="mb-5 px-4 py-3 rounded-lg text-sm font-medium"
-                style={{ backgroundColor: '#EAF3EA', color: '#3A6E37', border: '1px solid #b8d9b6' }}
-              >
-                Account created — taking you to your dashboard…
-              </div>
-            )}
-
-            {/* Signup form */}
-            <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
-              <FormField
-                id="signup-name"
-                label="Full name"
-                type="text"
-                value={fullName}
-                onChange={e => setFullName(e.target.value)}
-                placeholder="Your full name"
-                autoComplete="name"
-                required
-                error={errors.fullName}
-              />
-
-              <FormField
-                id="signup-email"
-                label="Email"
-                type="email"
-                value={email}
-                onChange={e => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                autoComplete="email"
-                required
-                error={errors.email}
-              />
-
-              <FormField
-                id="signup-password"
-                label="Password"
-                type={showPw ? 'text' : 'password'}
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                placeholder="At least 8 characters"
-                autoComplete="new-password"
-                required
-                error={errors.password}
-              >
-                <button
-                  type="button"
-                  id="btn-signup-toggle-password"
-                  onClick={() => setShowPw(v => !v)}
-                  aria-label={showPw ? 'Hide password' : 'Show password'}
-                  className="cursor-pointer"
-                  style={{ color: '#8A94A6' }}
-                  onMouseEnter={e => { e.currentTarget.style.color = '#26313D' }}
-                  onMouseLeave={e => { e.currentTarget.style.color = '#8A94A6' }}
-                >
-                  {showPw
-                    ? <EyeOff size={16} aria-hidden="true" />
-                    : <Eye size={16} aria-hidden="true" />
-                  }
-                </button>
-              </FormField>
-
-              {/* Role toggle */}
-              <RoleToggle value={role} onChange={setRole} />
-
-              {/* School code (both roles) */}
-              <div className="animate-fade-in">
-                <FormField
-                  id="signup-schoolcode"
-                  label="School code"
-                  type="text"
-                  value={schoolCode}
-                  onChange={e => setSchoolCode(e.target.value)}
-                  placeholder="e.g. WEST-1A"
-                  autoComplete="off"
-                  required
-                  helperText="Ask your school administrator for this code."
-                  error={errors.schoolCode}
-                />
-              </div>
-
-              <div className="pt-1">
-                <AuthButton loading={loading}>
-                  {loading ? 'Creating your account…' : 'Create account'}
-                </AuthButton>
-              </div>
-            </form>
-
-            {/* Switch to Login */}
-            <p className="mt-6 text-sm text-center" style={{ color: '#8A94A6' }}>
-              Already have an account?{' '}
-              <Link
-                to="/login"
-                className="font-medium transition-colors duration-150"
-                style={{ color: '#E2963C' }}
-                onMouseEnter={e => { e.currentTarget.style.color = '#c97d2c' }}
-                onMouseLeave={e => { e.currentTarget.style.color = '#E2963C' }}
-              >
-                Log in
-              </Link>
-            </p>
-          </div>
-        </main>
-
-        {/* ── Signature panel — desktop only ───────────────────────────────── */}
-        <aside
-          className="hidden md:flex md:w-5/12 lg:w-[45%]"
-          aria-hidden="true"
-          style={{ backgroundColor: '#16293B' }}
+        <FormField
+          id="signup-password"
+          label="Password"
+          type={showPw ? 'text' : 'password'}
+          value={password}
+          onChange={e => setPassword(e.target.value)}
+          placeholder="At least 8 characters"
+          autoComplete="new-password"
+          required
+          error={errors.password}
         >
-          <SignaturePanel />
-        </aside>
-      </div>
-    </div>
+          <button
+            type="button"
+            id="btn-signup-toggle-password"
+            onClick={() => setShowPw(v => !v)}
+            aria-label={showPw ? 'Hide password' : 'Show password'}
+            className="cursor-pointer text-slate hover:text-charcoal transition-colors duration-150"
+          >
+            {showPw ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+          </button>
+        </FormField>
+
+        <RoleToggle value={role} onChange={setRole} />
+
+        <div className="animate-fade-in">
+          <FormField
+            id="signup-schoolcode"
+            label="School code"
+            type="text"
+            value={schoolCode}
+            onChange={e => setSchoolCode(e.target.value)}
+            placeholder="e.g. WEST-1A"
+            autoComplete="off"
+            required
+            helperText="Ask your school administrator for this code."
+            error={errors.schoolCode}
+          />
+        </div>
+
+        <div className="pt-1">
+          <AuthButton loading={loading}>
+            {loading ? 'Creating your account…' : 'Create account'}
+          </AuthButton>
+        </div>
+      </form>
+    </AuthLayout>
   )
 }

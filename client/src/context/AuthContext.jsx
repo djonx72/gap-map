@@ -11,10 +11,9 @@
  * No JWT or access token is stored in localStorage/sessionStorage by this file —
  * session persistence is handled entirely by the Supabase client's built-in storage.
  */
-import { createContext, useContext, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import supabase from '../lib/supabaseClient.js'
-
-const AuthContext = createContext(null)
+import { AuthContext } from './authContextValue.js'
 
 export function AuthProvider({ children }) {
   const [user, setUser]       = useState(null)
@@ -101,16 +100,4 @@ export function AuthProvider({ children }) {
       {children}
     </AuthContext.Provider>
   )
-}
-
-/**
- * useAuth — hook to consume AuthContext.
- * Must be used inside <AuthProvider>.
- */
-export function useAuth() {
-  const ctx = useContext(AuthContext)
-  if (ctx === null) {
-    throw new Error('useAuth must be used within an AuthProvider')
-  }
-  return ctx
 }

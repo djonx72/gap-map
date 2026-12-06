@@ -10,7 +10,7 @@
  *  - GapHeatmap (student × topic mastery table)
  *  - ReportPanel (one-click AI class report)
  */
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import DashboardNav from '../components/dashboard/DashboardNav.jsx'
 import SkeletonBlock from '../components/common/SkeletonBlock.jsx'
@@ -18,8 +18,7 @@ import InsightsSummaryStrip from '../components/insights/InsightsSummaryStrip.js
 import PendingAnalysisNotice from '../components/insights/PendingAnalysisNotice.jsx'
 import GapHeatmap from '../components/insights/GapHeatmap.jsx'
 import ReportPanel from '../components/insights/ReportPanel.jsx'
-import supabase from '../lib/supabaseClient.js'
-import { useAuth } from '../context/AuthContext.jsx'
+import { useAuth } from '../hooks/useAuth.js'
 import {
   getOverview,
   getHeatmap,
@@ -39,19 +38,25 @@ export default function ClassInsightsPage() {
   const [heatmapLoading, setHeatmapLoading] = useState(true)
   const [heatmapError, setHeatmapError] = useState(null)
 
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
   const loadOverview = useCallback(async () => {
     setOverviewLoading(true)
     setOverviewError(null)
     try {
-      const { data: { session } } = await supabase.auth.getSession()
-      if (!session?.access_token) throw new Error('Your session has expired. Please sign in again.')
-
-      const data = await getOverview({ accessToken: session.access_token, classId })
-      setOverview(data)
+      const data = await getOverview({ classId })
+      if (mountedRef.current) setOverview(data)
     } catch (err) {
-      setOverviewError(err?.message || 'Could not load class overview.')
+      if (mountedRef.current) setOverviewError(err?.message || 'Could not load class overview.')
     } finally {
-      setOverviewLoading(false)
+      if (mountedRef.current) setOverviewLoading(false)
     }
   }, [classId])
 
@@ -59,67 +64,24 @@ export default function ClassInsightsPage() {
     setHeatmapLoading(true)
     setHeatmapError(null)
     try {
-      const { data: { session } } = await supabase.auth.getSession()
-      if (!session?.access_token) throw new Error('Your session has expired. Please sign in again.')
-
-      const data = await getHeatmap({ accessToken: session.access_token, classId })
-      setHeatmap(data)
+      const data = await getHeatmap({ classId })
+      if (mountedRef.current) setHeatmap(data)
     } catch (err) {
-      setHeatmapError(err?.message || 'Could not load the topic mastery heatmap.')
+      if (mountedRef.current) setHeatmapError(err?.message || 'Could not load the topic mastery heatmap.')
     } finally {
-      setHeatmapLoading(false)
+      if (mountedRef.current) setHeatmapLoading(false)
     }
   }, [classId])
 
-  const handleGenerateReport = useCallback(async targetClassId => {
-    const { data: { session } } = await supabase.auth.getSession()
-    if (!session?.access_token) throw new Error('Your session has expired. Please sign in again.')
-
-    return generateReport({ accessToken: session.access_token, classId: targetClassId })
-  }, [])
+  const handleGenerateReport = useCallback(
+    targetClassId => generateReport({ classId: targetClassId }),
+    []
+  )
 
   useEffect(() => {
-    let active = true
-
-    const runOverview = async () => {
-      setOverviewLoading(true)
-      setOverviewError(null)
-      try {
-        const { data: { session } } = await supabase.auth.getSession()
-        if (!session?.access_token) throw new Error('Your session has expired. Please sign in again.')
-
-        const data = await getOverview({ accessToken: session.access_token, classId })
-        if (active) setOverview(data)
-      } catch (err) {
-        if (active) setOverviewError(err?.message || 'Could not load class overview.')
-      } finally {
-        if (active) setOverviewLoading(false)
-      }
-    }
-
-    const runHeatmap = async () => {
-      setHeatmapLoading(true)
-      setHeatmapError(null)
-      try {
-        const { data: { session } } = await supabase.auth.getSession()
-        if (!session?.access_token) throw new Error('Your session has expired. Please sign in again.')
-
-        const data = await getHeatmap({ accessToken: session.access_token, classId })
-        if (active) setHeatmap(data)
-      } catch (err) {
-        if (active) setHeatmapError(err?.message || 'Could not load the topic mastery heatmap.')
-      } finally {
-        if (active) setHeatmapLoading(false)
-      }
-    }
-
-    runOverview()
-    runHeatmap()
-
-    return () => {
-      active = false
-    }
-  }, [classId])
+    loadOverview()
+    loadHeatmap()
+  }, [loadOverview, loadHeatmap])
 
   async function handleLogout() {
     await logout()
@@ -143,10 +105,7 @@ export default function ClassInsightsPage() {
           <div>
             <Link
               to={`/class/${classId}`}
-              className="inline-flex items-center gap-1.5 text-sm font-medium transition-colors duration-150"
-              style={{ color: '#8A94A6' }}
-              onMouseEnter={e => { e.currentTarget.style.color = '#16293B' }}
-              onMouseLeave={e => { e.currentTarget.style.color = '#8A94A6' }}
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-slate hover:text-ink transition-colors duration-150"
             >
               <span aria-hidden="true">←</span>
               Back to class

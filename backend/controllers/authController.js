@@ -7,9 +7,9 @@ import * as profileService from '../services/profileService.js';
  * Creates the profiles row for a newly registered user and, for students,
  * validates the class code and performs the enrolment.
  *
- * Middleware applied before this handler (see routes/auth.js):
- *  1. verifyToken  — validates the Bearer token and sets req.user
- *  2. createProfileLimiter — rate-limits to 10 requests per 15 min per IP
+ * Middleware applied before this handler (see app.js & routes/auth.js):
+ *  1. authLimiter — rate-limits /auth/* to 10 requests per 15 min per IP
+ *  2. verifyToken — validates the Bearer token and sets req.user
  *
  * @param {import('express').Request}  req
  * @param {import('express').Response} res
@@ -18,7 +18,7 @@ import * as profileService from '../services/profileService.js';
 export const createProfile = async (req, res, next) => {
   // Step 1: Validate input
   const validationResult = validateCreateProfileInput(req.body);
-  if (!validationResult.valid) {
+  if (!validationResult.isValid) {
     return res.status(400).json({ error: validationResult.error });
   }
 
