@@ -10,6 +10,7 @@ import {
   buildTopicList,
   computeStudentOverallStats,
   buildHeatmap,
+  buildStudentDetail,
 } from '../services/insightsCalculations.js';
 
 describe('insightsCalculations', () => {
@@ -325,7 +326,7 @@ describe('insightsCalculations', () => {
       expect(heatmap.students[1]).toEqual({
         id: 's2',
         full_name: 'Ben',
-        answered_count: 2,
+        answered_count: 3,
         overall_accuracy: 0.5,
         cells: {
           fractions: { attempts: 2, correct: 1, accuracy: 0.5, level: 'weak' },
@@ -360,6 +361,147 @@ describe('insightsCalculations', () => {
         students: [],
         thresholds: { strong: 0.8, weak: 0.5 },
         pending_analysis_count: 0,
+      });
+    });
+
+    it('counts saved answers awaiting analysis in answered_count while computing overall_accuracy from usable answers only', () => {
+      const heatmap = buildHeatmap({
+        class: { id: 'c3', name: 'Math', subject: 'Math' },
+        students: [{ id: 's1', full_name: 'Ben' }],
+        questions: [
+          { id: 'q1', topic: 'Fractions', topic_key: 'fractions' },
+          { id: 'q2', topic: 'Fractions', topic_key: 'fractions' },
+          { id: 'q3', topic: 'Algebra', topic_key: 'algebra' },
+        ],
+        answers: [
+          { student_id: 's1', question_id: 'q1', topic_key: 'fractions', analysed: true, is_correct: true },
+          { student_id: 's1', question_id: 'q2', topic_key: 'fractions', analysed: true, is_correct: false },
+          { student_id: 's1', question_id: 'q3', topic_key: 'algebra', analysed: false, is_correct: null },
+        ],
+      });
+
+      expect(heatmap.students[0].answered_count).toBe(3);
+      expect(heatmap.students[0].overall_accuracy).toBe(0.5);
+      expect(heatmap.pending_analysis_count).toBe(1);
+    });
+  });
+
+  describe('buildStudentDetail', () => {
+    it('returns null when studentId is not enrolled in the class', () => {
+      const result = buildStudentDetail(
+        {
+          students: [{ id: 's1', full_name: 'Alice' }],
+          questions: [],
+          answers: [],
+        },
+        's-unknown'
+      );
+      expect(result).toBeNull();
+    });
+
+    it('returns per-topic breakdown, summary, and answers ordered by submitted_at ascending with fallback fields nulled', () => {
+      const dataset = {
+        students: [{ id: 's1', full_name: 'Ben Baker', extra_ignored: 'secret' }],
+        questions: [
+          { id: 'q1', topic: 'Fractions', topic_key: 'fractions' },
+          { id: 'q2', topic: 'Linear Equations', topic_key: 'linear equations' },
+          { id: 'q3', topic: 'Geometry', topic_key: 'geometry' },
+        ],
+        answers: [
+          {
+            submission_id: 'sub-2',
+            question_id: 'q2',
+            student_id: 's1',
+            answer_content: 'x = 2',
+            submitted_at: '2026-01-02T10:00:00Z',
+            topic: 'Linear Equations',
+            topic_key: 'linear equations',
+            question_type: 'short',
+            difficulty: 'medium',
+            question_content: 'Solve 2x = 6',
+            correct_answer: 'x = 3',
+            options: ['unused'],
+            analysed: false,
+            is_correct: null,
+            root_gap: null,
+            explanation: null,
+            teacher_report: null,
+            confidence_score: null,
+          },
+          {
+            submission_id: 'sub-1',
+            question_id: 'q1',
+            student_id: 's1',
+            answer_content: 'A',
+            submitted_at: '2026-01-01T10:00:00Z',
+            topic: 'Fractions',
+            topic_key: 'fractions',
+            question_type: 'mcq',
+            difficulty: 'easy',
+            question_content: 'Simplify 2/4',
+            correct_answer: 'A',
+            options: ['1/2', '1/3', '2/3', '1/4'],
+            analysed: true,
+            is_correct: true,
+            root_gap: null,
+            explanation: 'Great job.',
+            teacher_report: 'Mastered simplification.',
+            confidence_score: 0.95,
+          },
+        ],
+      };
+
+      const detail = buildStudentDetail(dataset, 's1');
+
+      expect(detail).toEqual({
+        student: { id: 's1', full_name: 'Ben Baker' },
+        summary: {
+          answered_count: 2,
+          analysed_count: 1,
+          correct_count: 1,
+          accuracy: 1,
+        },
+        topics: [
+          { key: 'fractions', label: 'Fractions', attempts: 1, correct: 1, accuracy: 1, level: 'strong' },
+          { key: 'geometry', label: 'Geometry', attempts: 0, correct: 0, accuracy: null, level: 'none' },
+          { key: 'linear equations', label: 'Linear Equations', attempts: 0, correct: 0, accuracy: null, level: 'none' },
+        ],
+        answers: [
+          {
+            question_id: 'q1',
+            topic: 'Fractions',
+            type: 'mcq',
+            difficulty: 'easy',
+            question_text: 'Simplify 2/4',
+            options: ['1/2', '1/3', '2/3', '1/4'],
+            student_answer: 'A',
+            correct_answer: 'A',
+            analysed: true,
+            is_correct: true,
+            root_gap: null,
+            explanation: 'Great job.',
+            teacher_report: 'Mastered simplification.',
+            confidence_score: 0.95,
+            submitted_at: '2026-01-01T10:00:00Z',
+          },
+          {
+            question_id: 'q2',
+            topic: 'Linear Equations',
+            type: 'short',
+            difficulty: 'medium',
+            question_text: 'Solve 2x = 6',
+            options: null,
+            student_answer: 'x = 2',
+            correct_answer: 'x = 3',
+            analysed: false,
+            is_correct: null,
+            root_gap: null,
+            explanation: null,
+            teacher_report: null,
+            confidence_score: null,
+            submitted_at: '2026-01-02T10:00:00Z',
+          },
+        ],
       });
     });
   });

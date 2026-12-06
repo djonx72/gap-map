@@ -64,3 +64,24 @@ export const getClassHeatmap = async (req, res, next) => {
     return next(err);
   }
 };
+
+/**
+ * GET /insights/:classId/students/:studentId
+ * Teacher-only drill-down for one student's performance and answers in this class.
+ * Role check runs inside authorizeTeacherClassAccess before any class/student data is loaded.
+ */
+export const getStudentInsights = async (req, res, next) => {
+  try {
+    const { classId, studentId } = req.params;
+    if (!isValidUUID(classId) || !isValidUUID(studentId)) {
+      return res.status(400).json({ error: 'Invalid class ID or student ID.' });
+    }
+
+    if (!(await authorizeTeacherClassAccess(req, res, classId))) return;
+
+    const detail = await insightsService.getStudentInsights(classId, studentId);
+    return res.status(200).json(detail);
+  } catch (err) {
+    return next(err);
+  }
+};

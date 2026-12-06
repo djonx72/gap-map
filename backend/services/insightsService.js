@@ -2,6 +2,7 @@ import supabaseAdmin from '../lib/supabaseAdmin.js';
 import {
   buildHeatmap,
   buildOverview,
+  buildStudentDetail,
   isUsableAnalysis,
   normaliseTopicKey,
 } from './insightsCalculations.js';
@@ -318,4 +319,27 @@ export async function getClassOverview(classId) {
 export async function getClassHeatmap(classId) {
   const dataset = await loadClassDataset(classId);
   return buildHeatmap(dataset);
+}
+
+/**
+ * Loads the class dataset and builds a single student's drill-down view.
+ * Throws a 404 with identical messaging whether the student doesn't exist
+ * or is simply not enrolled in this class (prevents student ID probing).
+ *
+ * @param {string} classId
+ * @param {string} studentId
+ * @returns {Promise<Object>}
+ */
+export async function getStudentInsights(classId, studentId) {
+  const dataset = await loadClassDataset(classId);
+  const detail = buildStudentDetail(dataset, studentId);
+
+  if (!detail) {
+    const err = new Error('Student not found in this class.');
+    err.statusCode = 404;
+    err.publicMessage = 'Student not found in this class.';
+    throw err;
+  }
+
+  return detail;
 }

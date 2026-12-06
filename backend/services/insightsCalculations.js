@@ -258,24 +258,29 @@ export function buildTopicList(questions) {
 }
 
 /**
- * Computes a student's overall answered count and accuracy (0..1 or null)
- * across their topic cells.
+ * Computes a student's overall answered count (all saved answers in this class,
+ * including those awaiting analysis) and overall accuracy (0..1 or null, computed
+ * strictly from usable analysed answers).
  *
  * @param {Record<string, {attempts: number, correct: number}>} studentCells
+ * @param {number} [savedAnswerCount] - Total saved latest answers for this student in this class.
  * @returns {{answered_count: number, overall_accuracy: number|null}}
  */
-export function computeStudentOverallStats(studentCells) {
-  let answeredCount = 0;
+export function computeStudentOverallStats(studentCells, savedAnswerCount) {
+  let analysedCount = 0;
   let totalCorrect = 0;
 
   for (const cell of Object.values(studentCells || {})) {
-    answeredCount += cell.attempts;
+    analysedCount += cell.attempts;
     totalCorrect += cell.correct;
   }
 
+  const answeredCount =
+    typeof savedAnswerCount === 'number' ? savedAnswerCount : analysedCount;
+
   return {
     answered_count: answeredCount,
-    overall_accuracy: answeredCount > 0 ? totalCorrect / answeredCount : null,
+    overall_accuracy: analysedCount > 0 ? totalCorrect / analysedCount : null,
   };
 }
 
@@ -297,10 +302,15 @@ export function buildHeatmap(dataset) {
   const questionIds = new Set(questions.map((q) => q.id));
 
   let pendingAnalysisCount = 0;
+  const savedAnswersByStudent = new Map();
   for (const ans of answers) {
     if (!studentIds.has(ans.student_id) || !questionIds.has(ans.question_id)) {
       continue;
     }
+    savedAnswersByStudent.set(
+      ans.student_id,
+      (savedAnswersByStudent.get(ans.student_id) || 0) + 1
+    );
     if (!ans.analysed) {
       pendingAnalysisCount += 1;
     }
@@ -322,7 +332,8 @@ export function buildHeatmap(dataset) {
       };
     }
 
-    const { answered_count, overall_accuracy } = computeStudentOverallStats(cells);
+    const savedCount = savedAnswersByStudent.get(student.id) || 0;
+    const { answered_count, overall_accuracy } = computeStudentOverallStats(cells, savedCount);
 
     return {
       id: student.id,
@@ -338,5 +349,103 @@ export function buildHeatmap(dataset) {
     students: studentRows,
     thresholds: { ...INSIGHT_THRESHOLDS },
     pending_analysis_count: pendingAnalysisCount,
+  };
+}
+
+/**
+ * Builds the single-student drill-down payload for a teacher from a normalised class dataset.
+ * Returns null if `studentId` is not among the class's enrolled students.
+ *
+ * @param {Object} dataset
+ * @param {string} studentId
+ * @returns {Object|null}
+ */
+export function buildStudentDetail(dataset, studentId) {
+  const students = dataset?.students || [];
+  const questions = dataset?.questions || [];
+  const answers = dataset?.answers || [];
+
+  const student = students.find((s) => s.id === studentId);
+  if (!student) {
+    return null;
+  }
+
+  const questionIds = new Set(questions.map((q) => q.id));
+  const topicList = buildTopicList(questions);
+  const cellsByStudent = computeStudentTopicCells(dataset);
+  const studentCells = cellsByStudent[student.id] || {};
+
+  const studentAnswers = answers
+    .filter((ans) => ans.student_id === student.id && questionIds.has(ans.question_id))
+    .sort((a, b) => {
+      const tsA = a.submitted_at ? Date.parse(a.submitted_at) : 0;
+      const tsB = b.submitted_at ? Date.parse(b.submitted_at) : 0;
+      if (tsA !== tsB) return tsA - tsB;
+      return String(a.submission_id || a.question_id).localeCompare(
+        String(b.submission_id || b.question_id)
+      );
+    });
+
+  let analysedCount = 0;
+  let correctCount = 0;
+
+  const formattedAnswers = studentAnswers.map((ans) => {
+    const analysed = Boolean(ans.analysed);
+    if (analysed) {
+      analysedCount += 1;
+      if (ans.is_correct === true) {
+        correctCount += 1;
+      }
+    }
+
+    return {
+      question_id: ans.question_id,
+      topic: ans.topic,
+      type: ans.question_type,
+      difficulty: ans.difficulty,
+      question_text: ans.question_content,
+      options: ans.question_type === 'mcq' ? (ans.options ?? null) : null,
+      student_answer: ans.answer_content,
+      correct_answer: ans.correct_answer,
+      analysed,
+      is_correct: analysed ? Boolean(ans.is_correct) : null,
+      root_gap: analysed ? (ans.root_gap ?? null) : null,
+      explanation: analysed ? (ans.explanation ?? null) : null,
+      teacher_report: analysed ? (ans.teacher_report ?? null) : null,
+      confidence_score: analysed ? (ans.confidence_score ?? null) : null,
+      submitted_at: ans.submitted_at,
+    };
+  });
+
+  const topics = topicList.map((topic) => {
+    const cell = studentCells[topic.key] || {
+      attempts: 0,
+      correct: 0,
+      accuracy: null,
+      level: 'none',
+    };
+    return {
+      key: topic.key,
+      label: topic.label,
+      attempts: cell.attempts,
+      correct: cell.correct,
+      accuracy: cell.accuracy,
+      level: cell.level,
+    };
+  });
+
+  return {
+    student: {
+      id: student.id,
+      full_name: student.full_name,
+    },
+    summary: {
+      answered_count: formattedAnswers.length,
+      analysed_count: analysedCount,
+      correct_count: correctCount,
+      accuracy: analysedCount > 0 ? correctCount / analysedCount : null,
+    },
+    topics,
+    answers: formattedAnswers,
   };
 }

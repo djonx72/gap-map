@@ -8,5 +8,6 @@ router.use(verifyToken);
 
 router.get('/:classId/overview', insightsController.getClassOverview);
 router.get('/:classId/heatmap', insightsController.getClassHeatmap);
+router.get('/:classId/students/:studentId', insightsController.getStudentInsights);
 
 export default router;
