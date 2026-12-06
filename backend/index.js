@@ -16,7 +16,6 @@ import classRoutes from './routes/classes.js';
 import questionRoutes from './routes/questions.js';
 import insightsRoutes from './routes/insights.js';
 import submissionRoutes from './routes/submissions.js';
-import analyticsRoutes from './routes/analytics.js';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -174,7 +173,6 @@ app.use('/insights', insightsRoutes);
 // handler if no matching route is registered.
 app.use('/submissions/quiz', aiLimiter);
 app.use('/submissions', submissionRoutes);
-app.use('/analytics', analyticsRoutes);
 
 // ── Error handling (must be last) ─────────────────────────────────────────────
 app.use(errorHandler);

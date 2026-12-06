@@ -17,8 +17,9 @@ import SkeletonBlock from '../components/common/SkeletonBlock.jsx'
 import StudentSummaryHeader from '../components/insights/StudentSummaryHeader.jsx'
 import TopicBreakdownRow from '../components/insights/TopicBreakdownRow.jsx'
 import AnswerReviewCard from '../components/insights/AnswerReviewCard.jsx'
+import supabase from '../lib/supabaseClient.js'
 import { useAuth } from '../context/AuthContext.jsx'
-import { fetchStudentInsights } from '../services/insightsMock.js'
+import { getStudentDetail } from '../services/insightsApi.js'
 
 const EMPTY_LIST = []
 const FILTER_OPTIONS = [
@@ -43,7 +44,14 @@ export default function StudentInsightsPage() {
     setError(null)
     setNotFound(false)
     try {
-      const result = await fetchStudentInsights(classId, studentId)
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session?.access_token) throw new Error('Your session has expired. Please sign in again.')
+
+      const result = await getStudentDetail({
+        accessToken: session.access_token,
+        classId,
+        studentId,
+      })
       setData(result)
     } catch (err) {
       if (err?.status === 404) {
@@ -58,25 +66,34 @@ export default function StudentInsightsPage() {
 
   useEffect(() => {
     let active = true
-    setLoading(true)
-    setError(null)
-    setNotFound(false)
 
-    fetchStudentInsights(classId, studentId)
-      .then(result => {
+    const run = async () => {
+      setLoading(true)
+      setError(null)
+      setNotFound(false)
+      try {
+        const { data: { session } } = await supabase.auth.getSession()
+        if (!session?.access_token) throw new Error('Your session has expired. Please sign in again.')
+
+        const result = await getStudentDetail({
+          accessToken: session.access_token,
+          classId,
+          studentId,
+        })
         if (active) setData(result)
-      })
-      .catch(err => {
+      } catch (err) {
         if (!active) return
         if (err?.status === 404) {
           setNotFound(true)
         } else {
           setError(err?.message || 'Could not load student insights.')
         }
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoading(false)
-      })
+      }
+    }
+
+    run()
 
     return () => {
       active = false

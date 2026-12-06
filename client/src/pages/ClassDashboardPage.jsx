@@ -2,20 +2,12 @@
  * ClassDashboardPage — dashboard for a specific class.
  * Teachers see:
  *  - Class header & copyable class code
- *  - Overview stats (students, questions, analysed answers, avg performance)
- *  - Interactive Students x Topics Gap Heatmap with student & topic drill-downs
- *  - One-click AI Class Summary Report (top 3 gaps + teaching actions)
- *  - Question bank
+ *  - Question bank with "View insights" and "Add question" actions
  */
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import ClassCodeDisplay from '../components/dashboard/ClassCodeDisplay.jsx'
-import ClassOverviewStats from '../components/dashboard/ClassOverviewStats.jsx'
-import GapHeatmap from '../components/dashboard/GapHeatmap.jsx'
-import AiSummaryReport from '../components/dashboard/AiSummaryReport.jsx'
-import StudentDrilldownModal from '../components/dashboard/StudentDrilldownModal.jsx'
-import TopicDrilldownModal from '../components/dashboard/TopicDrilldownModal.jsx'
 import QuestionCard from '../components/dashboard/QuestionCard.jsx'
 import EmptyState from '../components/dashboard/EmptyState.jsx'
 import Button from '../components/common/Button.jsx'
@@ -25,7 +17,6 @@ import supabase from '../lib/supabaseClient.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import { getClassById } from '../services/classApi.js'
 import { getClassQuestions } from '../services/questionApi.js'
-import { getClassAnalytics } from '../services/analyticsApi.js'
 
 export default function ClassDashboardPage() {
   const { id } = useParams()
@@ -37,17 +28,9 @@ export default function ClassDashboardPage() {
   const [classLoading, setClassLoading] = useState(true)
   const [classError, setClassError]     = useState(false)
 
-  const [analytics, setAnalytics]               = useState(null)
-  const [analyticsLoading, setAnalyticsLoading] = useState(true)
-  const [analyticsError, setAnalyticsError]     = useState(null)
-
   const [questions, setQuestions]               = useState([])
   const [questionsLoading, setQuestionsLoading] = useState(true)
   const [questionsError, setQuestionsError]     = useState(false)
-
-  // Drill-down modal state
-  const [selectedStudentId, setSelectedStudentId] = useState(null)
-  const [selectedTopic, setSelectedTopic]         = useState(null)
 
   useEffect(() => {
     let isMounted = true
@@ -73,31 +56,6 @@ export default function ClassDashboardPage() {
       }
     }
 
-    const fetchAnalytics = async () => {
-      if (!isTeacher) {
-        setAnalyticsLoading(false)
-        return
-      }
-      setAnalyticsLoading(true)
-      setAnalyticsError(null)
-
-      try {
-        const { data: { session } } = await supabase.auth.getSession()
-        if (!session) throw new Error('No active session.')
-
-        const data = await getClassAnalytics({ accessToken: session.access_token, classId: id })
-        if (isMounted) {
-          setAnalytics(data)
-        }
-      } catch (err) {
-        if (isMounted) {
-          setAnalyticsError(err.message || 'Could not load class diagnostics.')
-        }
-      } finally {
-        if (isMounted) setAnalyticsLoading(false)
-      }
-    }
-
     const fetchQuestions = async () => {
       setQuestionsLoading(true)
       setQuestionsError(false)
@@ -120,7 +78,6 @@ export default function ClassDashboardPage() {
     }
 
     fetchClassDetails()
-    fetchAnalytics()
     fetchQuestions()
 
     return () => { isMounted = false }
@@ -175,57 +132,6 @@ export default function ClassDashboardPage() {
           ) : null}
         </section>
 
-        {/* Teacher Diagnostic Sections (F5) */}
-        {isTeacher && (
-          <>
-            {/* Overview Stats */}
-            <section aria-label="Class overview">
-              {analyticsError ? (
-                <ErrorBanner>{analyticsError}</ErrorBanner>
-              ) : analyticsLoading ? (
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                  <SkeletonBlock height="104px" radius="0.75rem" />
-                  <SkeletonBlock height="104px" radius="0.75rem" />
-                  <SkeletonBlock height="104px" radius="0.75rem" />
-                  <SkeletonBlock height="104px" radius="0.75rem" />
-                </div>
-              ) : (
-                <ClassOverviewStats overview={analytics?.overview} />
-              )}
-            </section>
-
-            {/* Gap Heatmap */}
-            <section aria-label="Class gap heatmap">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-xl font-semibold" style={{ color: '#16293B' }}>
-                  Class gap heatmap
-                </h2>
-              </div>
-
-              {analyticsLoading ? (
-                <SkeletonBlock height="220px" radius="1rem" />
-              ) : analyticsError ? (
-                <ErrorBanner>Could not load gap heatmap.</ErrorBanner>
-              ) : (
-                <GapHeatmap
-                  topics={analytics?.topics || []}
-                  students={analytics?.students || []}
-                  onSelectStudent={studentId => setSelectedStudentId(studentId)}
-                  onSelectTopic={topic => setSelectedTopic(topic)}
-                />
-              )}
-            </section>
-
-            {/* AI Summary Report */}
-            <section aria-label="AI Class Summary Report">
-              <AiSummaryReport
-                classId={id}
-                hasSubmissions={(analytics?.overview?.analyzed_submissions || 0) > 0}
-              />
-            </section>
-          </>
-        )}
-
         {/* Question Bank Section */}
         <section>
           <div className="flex items-center justify-between mb-6">
@@ -273,20 +179,6 @@ export default function ClassDashboardPage() {
         </section>
 
       </main>
-
-      {/* Drill-down Modals */}
-      <StudentDrilldownModal
-        classId={id}
-        studentId={selectedStudentId}
-        onClose={() => setSelectedStudentId(null)}
-      />
-
-      <TopicDrilldownModal
-        classId={id}
-        topic={selectedTopic}
-        onClose={() => setSelectedTopic(null)}
-        onSelectStudent={studentId => setSelectedStudentId(studentId)}
-      />
     </div>
   )
 }
