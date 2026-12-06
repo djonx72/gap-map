@@ -11,7 +11,7 @@
 import morgan from 'morgan';
 
 // ── Custom token: JSON body (sensitive fields redacted) ───────────────────────
-const sensitiveFields = [
+const sensitiveFieldSet = new Set([
   'password',
   'new_password',
   'token',
@@ -24,21 +24,36 @@ const sensitiveFields = [
   'teacher_report',
   'explanation',
   'root_gap',
-];
+]);
+
+/**
+ * Recursively clones a value while replacing any sensitive keys (including
+ * nested objects and arrays like `answers[].answer_content`) with '[REDACTED]'.
+ * Does not mutate `req.body`.
+ */
+export function redactSensitive(value, depth = 0) {
+  if (depth > 8 || value === null || typeof value !== 'object') {
+    return value;
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((item) => redactSensitive(item, depth + 1));
+  }
+
+  const safe = {};
+  for (const [key, val] of Object.entries(value)) {
+    if (sensitiveFieldSet.has(key)) {
+      safe[key] = '[REDACTED]';
+    } else {
+      safe[key] = redactSensitive(val, depth + 1);
+    }
+  }
+  return safe;
+}
 
 morgan.token('body', (req) => {
   if (!req.body || Object.keys(req.body).length === 0) return '-';
-
-  const safe = { ...req.body };
-  
-  // Scrub all sensitive fields from the log output (does not alter req.body)
-  for (const field of sensitiveFields) {
-    if (safe[field] !== undefined) {
-      safe[field] = '[REDACTED]';
-    }
-  }
-
-  return JSON.stringify(safe);
+  return JSON.stringify(redactSensitive(req.body));
 });
 
 // ── Format strings ─────────────────────────────────────────────────────────────

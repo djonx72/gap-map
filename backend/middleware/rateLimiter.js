@@ -27,12 +27,13 @@ const keyByUserOrIp = (req, res) => {
   return req.user?.id || ipKeyGenerator(req, res);
 };
 
-// ── General — 200 req / 15 min / IP ──────────────────────────────────────────
+// ── General — 1500 req / 15 min / IP ─────────────────────────────────────────
 // Remains IP-based because it runs globally before any authentication check
-// in the middleware chain.
+// in the middleware chain. Sized generously so a school computer lab sharing a
+// single NAT IP is not rate-limited during normal classroom use.
 export const generalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 200,
+  max: 1500,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -40,18 +41,19 @@ export const generalLimiter = rateLimit({
   },
 });
 
-// ── Auth — 10 req / 15 min / IP ───────────────────────────────────────────────
-// Covers all /auth/* routes (login, sign-up, create-profile, etc.).
-// Remains IP-based because it protects pre-login/signup requests where no
-// user ID exists yet.
+// ── Auth — 15 req / 15 min / User (fallback IP) ───────────────────────────────
+// Applied inside routes/auth.js AFTER verifyToken so students signing up from a
+// shared school computer lab each get their own bucket instead of colliding on
+// one school NAT IP.
 export const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 10,
+  max: 15,
+  keyGenerator: keyByUserOrIp,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
     error:
-      'Too many login or sign-up attempts from this IP. ' +
+      'Too many profile setup attempts. ' +
       'Please wait 15 minutes before trying again.',
   },
 });

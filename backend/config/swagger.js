@@ -10,7 +10,7 @@
  *
  * In production, applySwagger() exits immediately without mounting anything —
  * this is the second, independent layer of the two-layer production guard
- * (the first being the environment check in index.js).
+ * (the first being the environment check in app.js).
  *
  * Adding a new endpoint is as simple as adding a @swagger JSDoc block above the
  * route handler — this file never needs to be touched.
@@ -85,15 +85,15 @@ const swaggerSpec = swaggerJsdoc(options);
  * applySwagger — mounts the Swagger UI and raw JSON spec onto an Express app.
  *
  * Defense-in-depth: this function independently blocks itself in production,
- * regardless of whether the caller (index.js) has already gated the call.
- * If the index.js gate is ever accidentally removed or bypassed in a future
+ * regardless of whether the caller (app.js) has already gated the call.
+ * If the app.js gate is ever accidentally removed or bypassed in a future
  * change, this guard independently stops Swagger from being served.
  *
  * @param {import('express').Application} app
  */
 export function applySwagger(app) {
   // ── Production guard (layer 2 of 2) ──────────────────────────────────────
-  // Layer 1 is in index.js: applySwagger is only called when NODE_ENV !== 'production'.
+  // Layer 1 is in app.js: applySwagger is only called when NODE_ENV !== 'production'.
   // This layer 2 guard is independent: even if layer 1 is bypassed, Swagger
   // will never be served in production.
   if (process.env.NODE_ENV === 'production') {

@@ -6,13 +6,18 @@ export const VALID_DIFFICULTIES = ['easy', 'medium', 'hard'];
 export const validateCreateQuestionInput = (body) => {
   if (!body) return { isValid: false, error: 'Request body is required.' };
 
-  let { class_id, topic, type, difficulty, content, correct_answer, options } = body;
+  let { class_id, topic, type, difficulty, content, correct_answer, options, explanation } = body;
 
   const requiredFields = ['class_id', 'topic', 'type', 'difficulty', 'content', 'correct_answer'];
   for (const field of requiredFields) {
     if (!body[field] || typeof body[field] !== 'string' || body[field].trim() === '') {
       return { isValid: false, error: `Missing or empty field: ${field}` };
     }
+  }
+
+  class_id = class_id.trim();
+  if (!isValidUUID(class_id)) {
+    return { isValid: false, error: 'Invalid class ID.' };
   }
 
   topic = topic.trim();
@@ -52,9 +57,30 @@ export const validateCreateQuestionInput = (body) => {
     }
   }
 
+  let trimmedExplanation = null;
+  if (explanation !== undefined && explanation !== null) {
+    if (typeof explanation !== 'string') {
+      return { isValid: false, error: 'Explanation must be a string.' };
+    }
+    const cleanExp = explanation.trim();
+    if (cleanExp.length > 2000) {
+      return { isValid: false, error: 'Explanation cannot exceed 2000 characters.' };
+    }
+    trimmedExplanation = cleanExp.length > 0 ? cleanExp : null;
+  }
+
   return {
     isValid: true,
-    data: { class_id, topic, type, difficulty, content, correct_answer, options: trimmedOptions }
+    data: {
+      class_id,
+      topic,
+      type,
+      difficulty,
+      content,
+      correct_answer,
+      options: trimmedOptions,
+      explanation: trimmedExplanation,
+    }
   };
 };
 

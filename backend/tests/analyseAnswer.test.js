@@ -104,6 +104,8 @@ describe('analyseAnswer', () => {
           root_gap: 'No answer submitted',
           explanation:
             'It looks like you did not submit an answer. Give it a try — there are no wrong attempts!',
+          next_step:
+            'Try writing down what you know about this topic, even if you are unsure.',
           teacher_report:
             'Student submitted a blank answer. No diagnostic possible. Follow up to check if there was a technical issue or if the student chose not to attempt the question.',
           confidence_score: 1.00,
@@ -124,6 +126,7 @@ describe('analyseAnswer', () => {
         is_correct: false,
         root_gap: 'Inverse operations',
         explanation: 'You added 3 instead of subtracting 3 from both sides.',
+        next_step: null,
         teacher_report: 'Student misapplied inverse operations on the constant term.',
         confidence_score: 0.95,
       });
@@ -153,6 +156,7 @@ describe('analyseAnswer', () => {
         root_gap: 'Unable to diagnose — AI engine error',
         explanation:
           'We could not analyse your answer right now. Your teacher has been notified.',
+        next_step: null,
         teacher_report:
           'AI engine failed to analyse this submission. Please try again or contact support.',
         confidence_score: 0.00,

@@ -7,10 +7,156 @@ const router = express.Router();
 
 router.use(verifyToken);
 
+/**
+ * @swagger
+ * tags:
+ *   name: Insights
+ *   description: Teacher-only class mastery analytics, drill-downs, and AI gap reports
+ */
+
+/**
+ * @swagger
+ * /insights/{classId}/dashboard:
+ *   get:
+ *     summary: Fetch class overview and topic mastery heatmap in a single dataset load
+ *     tags: [Insights]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: classId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: Combined { overview, heatmap } payload.
+ *       403:
+ *         description: Only the owning teacher can view class insights.
+ */
+router.get('/:classId/dashboard', insightsController.getClassDashboard);
+
+/**
+ * @swagger
+ * /insights/{classId}/overview:
+ *   get:
+ *     summary: High-level class mastery metrics (owning teacher only)
+ *     tags: [Insights]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: classId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: Class overview metrics.
+ */
 router.get('/:classId/overview', insightsController.getClassOverview);
+
+/**
+ * @swagger
+ * /insights/{classId}/heatmap:
+ *   get:
+ *     summary: Aggregate students × topics mastery grid (owning teacher only)
+ *     tags: [Insights]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: classId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: Heatmap topics, students, thresholds, and pending count.
+ */
 router.get('/:classId/heatmap', insightsController.getClassHeatmap);
+
+/**
+ * @swagger
+ * /insights/{classId}/students/{studentId}:
+ *   get:
+ *     summary: Individual student mastery and answer review drill-down (owning teacher only)
+ *     tags: [Insights]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: classId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *       - in: path
+ *         name: studentId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: Student summary, topic breakdown, and answer reviews.
+ *       404:
+ *         description: Student not found in this class.
+ */
 router.get('/:classId/students/:studentId', insightsController.getStudentInsights);
+
+/**
+ * @swagger
+ * /insights/{classId}/topic:
+ *   get:
+ *     summary: Class-wide drill-down for a single topic (owning teacher only)
+ *     tags: [Insights]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: classId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *       - in: query
+ *         name: key
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Topic summary, common root gaps, student list, and question performance.
+ *       404:
+ *         description: Topic not found in this class.
+ */
 router.get('/:classId/topic', insightsController.getTopicInsights);
+
+/**
+ * @swagger
+ * /insights/{classId}/report:
+ *   post:
+ *     summary: Generate ranked top-3 class gap report with AI narrative (deterministic fallback on AI error)
+ *     tags: [Insights]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: classId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: Generated class report.
+ *       429:
+ *         description: Report generation rate limit exceeded.
+ */
 router.post('/:classId/report', reportLimiter, insightsController.generateClassReport);
 
 export default router;

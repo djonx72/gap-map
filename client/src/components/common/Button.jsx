@@ -1,9 +1,10 @@
 /**
- * Button — a general-purpose button matching AuthButton's exact visual style.
+ * Button — general-purpose button using GapMap Tailwind theme tokens.
  *
  * Props:
  *  - children: button label
  *  - loading: boolean — shows a spinner and disables interaction
+ *  - disabled: boolean — disables interaction
  *  - type: 'button' | 'submit' (default: 'button')
  *  - onClick: optional click handler
  *  - variant: 'primary' (default, amber) | 'secondary' (ink border/text)
@@ -11,46 +12,31 @@
  */
 import Spinner from './Spinner.jsx'
 
-export default function Button({ children, loading = false, type = 'button', onClick, variant = 'primary', className = '' }) {
+export default function Button({
+  children,
+  loading = false,
+  disabled = false,
+  type = 'button',
+  onClick,
+  variant = 'primary',
+  className = '',
+}) {
   const isPrimary = variant === 'primary'
+  const isDisabled = loading || disabled
 
-  const baseStyle = {
-    backgroundColor: isPrimary ? (loading ? '#c97d2c' : '#E2963C') : 'transparent',
-    color: isPrimary ? '#FFFFFF' : '#16293B',
-    opacity: loading ? 0.85 : 1,
-    border: isPrimary ? 'none' : '1px solid #16293B',
-  }
-
-  const handleMouseEnter = (e) => {
-    if (!loading && isPrimary) e.currentTarget.style.backgroundColor = '#c97d2c'
-    if (!loading && !isPrimary) {
-      e.currentTarget.style.backgroundColor = '#16293B'
-      e.currentTarget.style.color = '#FFFFFF'
-    }
-  }
-
-  const handleMouseLeave = (e) => {
-    if (!loading && isPrimary) e.currentTarget.style.backgroundColor = '#E2963C'
-    if (!loading && !isPrimary) {
-      e.currentTarget.style.backgroundColor = 'transparent'
-      e.currentTarget.style.color = '#16293B'
-    }
-  }
+  const variantClasses = isPrimary
+    ? 'bg-amber text-white hover:bg-amber-hover disabled:bg-amber-hover border-0'
+    : 'bg-transparent text-ink border border-ink hover:bg-ink hover:text-white disabled:hover:bg-transparent disabled:hover:text-ink'
 
   return (
     <button
       type={type}
       onClick={onClick}
-      disabled={loading}
+      disabled={isDisabled}
       aria-busy={loading}
-      className={`flex items-center justify-center gap-2 px-5 py-3 rounded-lg text-sm font-semibold transition-all duration-150 cursor-pointer disabled:cursor-not-allowed ${className}`}
-      style={baseStyle}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
+      className={`flex items-center justify-center gap-2 px-5 py-3 rounded-lg text-sm font-semibold transition-all duration-150 cursor-pointer disabled:cursor-not-allowed disabled:opacity-85 ${variantClasses} ${className}`}
     >
-      {loading && (
-        <Spinner color={isPrimary ? 'white' : 'ink'} />
-      )}
+      {loading && <Spinner color={isPrimary ? 'white' : 'ink'} />}
       {children}
     </button>
   )

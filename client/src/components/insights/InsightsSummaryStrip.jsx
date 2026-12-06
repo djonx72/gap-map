@@ -1,12 +1,6 @@
 /**
  * InsightsSummaryStrip — one calm horizontal strip of four class figures
  * in Fraunces with small Inter labels beneath, separated by thin vertical hairlines.
- *
- * Props:
- *  - overview: overview object from insights API/mock (or null)
- *  - loading: boolean
- *  - error: string | null
- *  - onRetry: () => void
  */
 import SkeletonBlock from '../common/SkeletonBlock.jsx'
 import ErrorBanner from '../common/ErrorBanner.jsx'
@@ -21,8 +15,7 @@ export default function InsightsSummaryStrip({ overview, loading = false, error 
             <button
               type="button"
               onClick={onRetry}
-              className="text-sm font-semibold underline underline-offset-2 cursor-pointer"
-              style={{ color: '#C0463E' }}
+              className="text-sm font-semibold underline underline-offset-2 cursor-pointer text-brick"
             >
               Try again
             </button>
@@ -35,19 +28,15 @@ export default function InsightsSummaryStrip({ overview, loading = false, error 
   if (loading) {
     return (
       <section aria-label="Class overview" aria-busy="true">
-        <div
-          className="grid grid-cols-2 sm:grid-cols-4 border-y py-5"
-          style={{ borderColor: '#E2DED8' }}
-        >
+        <div className="grid grid-cols-2 sm:grid-cols-4 border-y border-border py-5">
           {[0, 1, 2, 3].map(idx => (
             <div
               key={idx}
-              className={`px-4 first:pl-0 last:pr-0 py-1 ${
+              className={`px-4 first:pl-0 last:pr-0 py-1 border-border ${
                 idx < 3 ? 'sm:border-r' : ''
               } ${idx % 2 === 0 ? 'border-r sm:border-r' : ''} ${
                 idx >= 2 ? 'border-t sm:border-t-0 mt-3 pt-4 sm:mt-0 sm:pt-1' : ''
               }`}
-              style={{ borderColor: '#E2DED8' }}
             >
               <SkeletonBlock width="72px" height="32px" radius="0.375rem" className="mb-2" />
               <SkeletonBlock width="84px" height="14px" radius="0.25rem" />
@@ -85,27 +74,20 @@ export default function InsightsSummaryStrip({ overview, loading = false, error 
 
   return (
     <section aria-label="Class overview">
-      <dl
-        className="grid grid-cols-2 sm:grid-cols-4 border-y py-5 m-0"
-        style={{ borderColor: '#E2DED8' }}
-      >
+      <dl className="grid grid-cols-2 sm:grid-cols-4 border-y border-border py-5 m-0">
         {stats.map((stat, idx) => (
           <div
             key={stat.label}
-            className={`px-4 first:pl-0 last:pr-0 py-1 flex flex-col-reverse ${
+            className={`px-4 first:pl-0 last:pr-0 py-1 flex flex-col-reverse border-border ${
               idx < 3 ? 'sm:border-r' : ''
             } ${idx % 2 === 0 ? 'border-r' : ''} ${
               idx >= 2 ? 'border-t sm:border-t-0 mt-3 pt-4 sm:mt-0 sm:pt-1' : ''
             }`}
-            style={{ borderColor: '#E2DED8' }}
           >
-            <dt className="text-xs font-medium mt-1" style={{ color: '#8A94A6' }}>
+            <dt className="text-xs font-medium mt-1 text-slate">
               {stat.label}
             </dt>
-            <dd
-              className="font-display text-2xl sm:text-3xl font-medium tracking-tight m-0 leading-tight"
-              style={{ color: '#16293B' }}
-            >
+            <dd className="font-display text-2xl sm:text-3xl font-medium tracking-tight m-0 leading-tight text-ink">
               {stat.value}
             </dd>
           </div>
@@ -113,10 +95,7 @@ export default function InsightsSummaryStrip({ overview, loading = false, error 
       </dl>
 
       {students_needing_attention > 0 && (
-        <p
-          className="mt-3 text-sm font-medium"
-          style={{ color: 'color-mix(in srgb, #E2963C 78%, #16293B)' }}
-        >
+        <p className="mt-3 text-sm font-medium text-amber-dark">
           {students_needing_attention}{' '}
           {students_needing_attention === 1 ? 'student needs' : 'students need'} attention
         </p>

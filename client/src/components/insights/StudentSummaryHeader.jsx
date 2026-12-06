@@ -1,13 +1,7 @@
 /**
  * StudentSummaryHeader — top header for StudentInsightsPage.
- *
- * Props:
- *  - classId: string
- *  - student: { id, full_name } | null
- *  - summary: { answered_count, analysed_count, correct_count, accuracy } | null
- *  - loading: boolean
  */
-import { Link } from 'react-router-dom'
+import BackLink from '../common/BackLink.jsx'
 import SkeletonBlock from '../common/SkeletonBlock.jsx'
 
 export default function StudentSummaryHeader({ classId, student, summary, loading = false }) {
@@ -26,16 +20,7 @@ export default function StudentSummaryHeader({ classId, student, summary, loadin
   return (
     <header className="flex flex-col gap-3">
       <div>
-        <Link
-          to={`/class/${classId}/insights`}
-          className="inline-flex items-center gap-1.5 text-sm font-medium transition-colors duration-150"
-          style={{ color: '#8A94A6' }}
-          onMouseEnter={e => { e.currentTarget.style.color = '#16293B' }}
-          onMouseLeave={e => { e.currentTarget.style.color = '#8A94A6' }}
-        >
-          <span aria-hidden="true">←</span>
-          Back to insights
-        </Link>
+        <BackLink to={`/class/${classId}/insights`}>Back to insights</BackLink>
       </div>
 
       {loading ? (
@@ -45,19 +30,16 @@ export default function StudentSummaryHeader({ classId, student, summary, loadin
         </div>
       ) : (
         <div>
-          <h1
-            className="font-display text-3xl md:text-4xl font-semibold leading-tight"
-            style={{ color: '#16293B' }}
-          >
+          <h1 className="font-display text-3xl md:text-4xl font-semibold leading-tight text-ink">
             {student?.full_name ?? 'Student'}
           </h1>
 
-          <p className="text-sm font-medium mt-1.5" style={{ color: '#26313D' }}>
+          <p className="text-sm font-medium mt-1.5 text-charcoal">
             {summaryLine}
           </p>
 
           {pendingCount > 0 && (
-            <p className="text-xs mt-1" style={{ color: '#8A94A6' }}>
+            <p className="text-xs mt-1 text-slate">
               {pendingCount} {pendingCount === 1 ? 'answer is' : 'answers are'} awaiting analysis.
             </p>
           )}

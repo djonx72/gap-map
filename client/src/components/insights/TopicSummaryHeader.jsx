@@ -1,13 +1,7 @@
 /**
  * TopicSummaryHeader — top header for TopicInsightsPage.
- *
- * Props:
- *  - classId: string
- *  - topic: { key, label, question_count } | null
- *  - summary: { attempts, correct, accuracy, students_attempted, students_total } | null
- *  - loading: boolean
  */
-import { Link } from 'react-router-dom'
+import BackLink from '../common/BackLink.jsx'
 import SkeletonBlock from '../common/SkeletonBlock.jsx'
 
 export default function TopicSummaryHeader({ classId, topic, summary, loading = false }) {
@@ -23,16 +17,7 @@ export default function TopicSummaryHeader({ classId, topic, summary, loading = 
   return (
     <header className="flex flex-col gap-3">
       <div>
-        <Link
-          to={`/class/${classId}/insights`}
-          className="inline-flex items-center gap-1.5 text-sm font-medium transition-colors duration-150"
-          style={{ color: '#8A94A6' }}
-          onMouseEnter={e => { e.currentTarget.style.color = '#16293B' }}
-          onMouseLeave={e => { e.currentTarget.style.color = '#8A94A6' }}
-        >
-          <span aria-hidden="true">←</span>
-          Back to insights
-        </Link>
+        <BackLink to={`/class/${classId}/insights`}>Back to insights</BackLink>
       </div>
 
       {loading ? (
@@ -42,13 +27,10 @@ export default function TopicSummaryHeader({ classId, topic, summary, loading = 
         </div>
       ) : (
         <div>
-          <h1
-            className="font-display text-3xl md:text-4xl font-semibold leading-tight"
-            style={{ color: '#16293B' }}
-          >
+          <h1 className="font-display text-3xl md:text-4xl font-semibold leading-tight text-ink">
             {topic?.label ?? 'Topic'}
           </h1>
-          <p className="text-sm font-medium mt-1.5" style={{ color: '#26313D' }}>
+          <p className="text-sm font-medium mt-1.5 text-charcoal">
             {summaryLine}
           </p>
         </div>

@@ -5,14 +5,29 @@
 
 /* ── Design Tokens ─────────────────────────────────────────────────────────── */
 @theme {
-  --color-ink:     #16293B;
-  --color-paper:   #F6F5F1;
-  --color-amber:   #E2963C;
-  --color-sage:    #7A9B76;
-  --color-slate:   #8A94A6;
-  --color-charcoal:#26313D;
-  --color-brick:   #C0463E;
-  --color-brick-light: #F7E9E7;
+  --color-ink:           #16293B;
+  --color-paper:         #F6F5F1;
+  --color-surface:       #FDFCF9;
+  --color-amber:         #E2963C;
+  --color-amber-hover:   #c97d2c;
+  --color-amber-light:   #FCF4EA;
+  --color-amber-dark:    #9B5C15;
+  --color-sage:          #7A9B76;
+  --color-sage-light:    #EDF2EC;
+  --color-sage-dark:     #3A6E37;
+  --color-sage-border:   #B8D9B6;
+  --color-slate:         #8A94A6;
+  --color-charcoal:      #26313D;
+  --color-brick:         #C0463E;
+  --color-brick-light:   #F7E9E7;
+  --color-border:        #E2DED8;
+  --color-border-subtle: #EFECE6;
+  --color-border-input:  #D5D2CB;
+  --color-control-bg:    #E8E6E0;
+  --color-muted-surface: #F8F9FA;
+  --color-muted-border:  #EAECEF;
+  --color-student-bg:    #E8EEF5;
+  --color-student-text:  #2E5E8E;
 
   --font-display: "Fraunces", Georgia, serif;
   --font-sans:    "Inter", system-ui, sans-serif;

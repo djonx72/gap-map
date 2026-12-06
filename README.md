@@ -14,33 +14,40 @@ GapMap is an AI-powered learning gap detection platform for teachers and student
 ```text
 gap-map/
 ├── backend/                 # Express 5 REST API & Gemini AI engine
-│   ├── ai/                  # Gemini client, prompt builder, answer analysis, response parser
+│   ├── ai/                  # Gemini client, prompt builders, answer & report analysis, parsers
 │   ├── config/              # Env validation (env.js), Supabase clients, Swagger setup
-│   ├── controllers/         # Route controllers (auth, classes, questions, submissions)
-│   ├── lib/                 # Shared Supabase admin & public client exports
+│   ├── controllers/         # Route controllers (auth, classes, questions, submissions, insights)
+│   ├── lib/                 # Shared Supabase admin client export
 │   ├── middleware/          # Auth token verification, error handler, logger, rate limiters
-│   ├── routes/              # Express routers (/auth, /classes, /questions, /submissions)
-│   ├── services/            # Business logic and database access
-│   ├── tests/               # Standalone AI engine verification scripts
+│   ├── routes/              # Express routers (/auth, /classes, /questions, /submissions, /insights)
+│   ├── scripts/             # Dev-only seed script & manual AI verification scripts
+│   ├── services/            # Business logic, database access, and pure insights calculations
+│   ├── tests/               # Vitest unit, service, and Supertest route integration tests
 │   ├── validators/          # Request payload validators
 │   ├── .env.example         # Backend environment variable template
-│   ├── index.js             # Express app entry point
+│   ├── app.js               # Express app factory (used by index.js and integration tests)
+│   ├── index.js             # HTTP server bootstrap & graceful shutdown
 │   └── package.json
 ├── client/                  # React 19 + Vite + Tailwind CSS SPA
 │   ├── public/              # Static public assets
 │   ├── src/
 │   │   ├── assets/          # Bundled images and icons
-│   │   ├── components/      # UI components (auth/, common/, dashboard/)
+│   │   ├── components/      # UI components (auth/, common/, dashboard/, insights/)
 │   │   ├── context/         # AuthContext (Supabase session & profile state)
+│   │   ├── hooks/           # Shared hooks (useAuth, useAsync)
 │   │   ├── lib/             # Browser Supabase client (publishable key only)
-│   │   ├── pages/           # Route pages (login, signup, teacher/student dashboards, quiz)
-│   │   ├── services/        # Backend API fetch helpers (auth, classes, questions, submissions)
+│   │   ├── pages/           # Route pages (auth, dashboards, quiz, results, teacher insights)
+│   │   ├── services/        # Central apiClient + domain API helpers
+│   │   ├── test/            # Vitest + React Testing Library tests
+│   │   ├── utils/           # Shared validation & role routing helpers
 │   │   ├── App.jsx          # Router & layout definition
 │   │   └── main.jsx         # React entry point
 │   ├── .env.example         # Client environment variable template
 │   ├── vercel.json          # SPA rewrite rule for Vercel deployments
 │   ├── vite.config.js       # Vite + Tailwind configuration
 │   └── package.json
+├── supabase/                # Version-controlled PostgreSQL schema & RLS migrations
+│   └── migrations/
 ├── .gitignore               # Root ignore rules (ignores .env, keeps .env.example)
 └── README.md
 ```
@@ -107,6 +114,10 @@ Open `client/.env` and fill in:
   ```bash
   npm start
   ```
+- **Tests**:
+  ```bash
+  npm test
+  ```
 
 The backend runs on `http://localhost:5000` by default (health check at `GET /`).
 
@@ -121,9 +132,10 @@ The backend runs on `http://localhost:5000` by default (health check at `GET /`)
   npm run build
   npm run preview
   ```
-- **Lint**:
+- **Lint & Tests**:
   ```bash
   npm run lint
+  npm test
   ```
 
 ## API Documentation (Swagger)
@@ -137,7 +149,12 @@ When running the backend in development (`NODE_ENV` unset or `NODE_ENV=developme
 
 ## Database
 
-The PostgreSQL schema, tables, and Row Level Security (RLS) policies are currently managed directly in the Supabase dashboard. Version-controlled SQL migrations will be added under `supabase/` in a future step.
+Version-controlled PostgreSQL migrations and Row Level Security (RLS) policies live under `supabase/migrations/`:
+
+- `0001_initial_schema.sql` — core tables, constraints, and indexes
+- `0002_rls_policies.sql` — defense-in-depth RLS policies across all tables
+- `0003_ai_analyses_unique_constraint.sql` — 1-to-1 unique constraint on `ai_analyses(submission_id)`
+- `0004_phase1_completion_fields.sql` — optional `questions.explanation` and AI-generated `ai_analyses.next_step`
 
 ## Deployment
 
@@ -172,3 +189,4 @@ The PostgreSQL schema, tables, and Row Level Security (RLS) policies are current
 - **Never commit `.env` files.** Only `.env.example` templates with placeholder values belong in Git.
 - **`SUPABASE_SERVICE_ROLE_KEY` is server-side only.** It bypasses Supabase Row Level Security (RLS) and must never be placed in `client/`, prefixed with `VITE_`, or exposed to the browser.
 - **All `VITE_*` variables are public.** Vite inlines them into the compiled frontend bundle—only store non-secret configuration (such as the Supabase URL, publishable key, and backend base URL) in `client/.env`.
+- **Data Retention & Privacy:** See [PRIVACY.md](./PRIVACY.md) for the Phase 1 data minimisation, retention schedule, and cascade deletion policy.

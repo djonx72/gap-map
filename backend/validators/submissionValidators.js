@@ -1,4 +1,10 @@
+import { isValidUUID } from './classValidators.js';
+
 export const validateQuizSubmission = (body) => {
+  if (!body || typeof body !== 'object') {
+    return { isValid: false, error: 'No answers were submitted. Please try again.' };
+  }
+
   const { answers } = body;
 
   if (!answers || !Array.isArray(answers) || answers.length === 0) {
@@ -11,7 +17,10 @@ export const validateQuizSubmission = (body) => {
 
   for (let i = 0; i < answers.length; i++) {
     const ans = answers[i];
-    if (!ans.question_id || typeof ans.question_id !== 'string' || ans.question_id.trim() === '') {
+    if (!ans || typeof ans !== 'object') {
+      return { isValid: false, error: 'One or more answers have an invalid format.' };
+    }
+    if (!ans.question_id || typeof ans.question_id !== 'string' || !isValidUUID(ans.question_id.trim())) {
       return { isValid: false, error: 'One or more answers are missing a valid question ID.' };
     }
     if (ans.answer_content !== undefined && typeof ans.answer_content !== 'string') {

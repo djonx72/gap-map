@@ -1,18 +1,12 @@
 /**
  * GapHeatmap — student × topic mastery table with sticky student column,
  * sticky topic headers, client-side sorting, horizontal scroll fade, and full a11y.
- *
- * Props:
- *  - classId: string
- *  - heatmap: { topics, students, thresholds, pending_analysis_count } | null
- *  - loading: boolean
- *  - error: string | null
- *  - onRetry: () => void
  */
 import { useState, useMemo, useRef, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import HeatmapLegend from './HeatmapLegend.jsx'
 import { HEATMAP_LEVEL_STYLES } from './heatmapStyles.js'
+import SegmentedControl from '../common/SegmentedControl.jsx'
 import SkeletonBlock from '../common/SkeletonBlock.jsx'
 import ErrorBanner from '../common/ErrorBanner.jsx'
 import EmptyState from '../dashboard/EmptyState.jsx'
@@ -60,11 +54,6 @@ export default function GapHeatmap({ classId, heatmap, loading = false, error = 
       return list
     }
 
-    // Needs attention:
-    // 1. Students with no data last
-    // 2. Most critical cells first
-    // 3. Lowest overall accuracy first
-    // 4. Alphabetical tie-breaker
     list.sort((a, b) => {
       const aHas = hasStudentData(a)
       const bHas = hasStudentData(b)
@@ -108,54 +97,20 @@ export default function GapHeatmap({ classId, heatmap, loading = false, error = 
   const renderHeaderControls = () => (
     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
       <div>
-        <h2
-          className="font-display text-xl font-medium"
-          style={{ color: '#16293B' }}
-        >
+        <h2 className="font-display text-xl font-medium text-ink">
           Topic mastery
         </h2>
       </div>
 
-      {/* Segmented sort control matching RoleToggle / CreateQuestionPage */}
       <div className="flex items-center gap-2.5 self-start sm:self-auto">
-        <span className="text-xs font-medium" style={{ color: '#8A94A6' }}>
-          Sort:
-        </span>
-        <div
-          className="inline-flex rounded-lg p-1"
-          style={{ backgroundColor: '#E8E6E0' }}
-          role="radiogroup"
-          aria-label="Sort students"
-        >
-          {SORT_OPTIONS.map(opt => {
-            const selected = sortBy === opt.id
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                onClick={() => setSortBy(opt.id)}
-                disabled={loading}
-                className="px-3 py-1.5 rounded-md text-xs font-medium transition-all duration-150 cursor-pointer disabled:cursor-default whitespace-nowrap"
-                style={
-                  selected
-                    ? {
-                        backgroundColor: '#16293B',
-                        color: '#F6F5F1',
-                        boxShadow: '0 1px 2px rgba(0,0,0,0.14)',
-                      }
-                    : {
-                        backgroundColor: 'transparent',
-                        color: '#8A94A6',
-                      }
-                }
-              >
-                {opt.label}
-              </button>
-            )
-          })}
-        </div>
+        <span className="text-xs font-medium text-slate">Sort:</span>
+        <SegmentedControl
+          options={SORT_OPTIONS}
+          value={sortBy}
+          onChange={setSortBy}
+          ariaLabel="Sort students"
+          disabled={loading}
+        />
       </div>
     </div>
   )
@@ -164,7 +119,7 @@ export default function GapHeatmap({ classId, heatmap, loading = false, error = 
     return (
       <section aria-label="Topic mastery heatmap">
         <div className="mb-4">
-          <h2 className="font-display text-xl font-medium" style={{ color: '#16293B' }}>
+          <h2 className="font-display text-xl font-medium text-ink">
             Topic mastery
           </h2>
         </div>
@@ -174,8 +129,7 @@ export default function GapHeatmap({ classId, heatmap, loading = false, error = 
             <button
               type="button"
               onClick={onRetry}
-              className="text-sm font-semibold underline underline-offset-2 cursor-pointer"
-              style={{ color: '#C0463E' }}
+              className="text-sm font-semibold underline underline-offset-2 cursor-pointer text-brick"
             >
               Try again
             </button>
@@ -194,14 +148,11 @@ export default function GapHeatmap({ classId, heatmap, loading = false, error = 
         <div className="mb-4">
           <HeatmapLegend thresholds={thresholds} />
         </div>
-        <div
-          className="rounded-2xl border overflow-hidden"
-          style={{ backgroundColor: '#FDFCF9', borderColor: '#E2DED8' }}
-        >
+        <div className="rounded-2xl border border-border bg-surface overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full border-collapse min-w-[680px]">
               <thead>
-                <tr className="border-b" style={{ borderColor: '#E2DED8' }}>
+                <tr className="border-b border-border">
                   <th className="text-left px-4 py-3.5 w-48" scope="col">
                     <SkeletonBlock width="72px" height="14px" radius="0.25rem" />
                   </th>
@@ -223,8 +174,7 @@ export default function GapHeatmap({ classId, heatmap, loading = false, error = 
                 {Array.from({ length: skeletonRows }).map((_, rowIdx) => (
                   <tr
                     key={rowIdx}
-                    className="border-b last:border-b-0"
-                    style={{ borderColor: '#EFECE6' }}
+                    className="border-b border-border-subtle last:border-b-0"
                   >
                     <th className="text-left px-4 py-3 font-normal" scope="row">
                       <SkeletonBlock width={rowIdx % 2 === 0 ? '128px' : '110px'} height="16px" radius="0.25rem" />
@@ -253,7 +203,7 @@ export default function GapHeatmap({ classId, heatmap, loading = false, error = 
     return (
       <section aria-label="Topic mastery heatmap">
         <div className="mb-4">
-          <h2 className="font-display text-xl font-medium" style={{ color: '#16293B' }}>
+          <h2 className="font-display text-xl font-medium text-ink">
             Topic mastery
           </h2>
         </div>
@@ -269,7 +219,7 @@ export default function GapHeatmap({ classId, heatmap, loading = false, error = 
     return (
       <section aria-label="Topic mastery heatmap">
         <div className="mb-4">
-          <h2 className="font-display text-xl font-medium" style={{ color: '#16293B' }}>
+          <h2 className="font-display text-xl font-medium text-ink">
             Topic mastery
           </h2>
         </div>
@@ -289,28 +239,17 @@ export default function GapHeatmap({ classId, heatmap, loading = false, error = 
         <HeatmapLegend thresholds={thresholds} />
       </div>
 
-      <div
-        className="relative rounded-2xl border overflow-hidden"
-        style={{ backgroundColor: '#FDFCF9', borderColor: '#E2DED8' }}
-      >
+      <div className="relative rounded-2xl border border-border bg-surface overflow-hidden">
         <div
           ref={scrollRef}
           className="overflow-x-auto max-h-[540px] overflow-y-auto"
         >
           <table className="w-full border-collapse min-w-[680px]">
             <thead>
-              <tr
-                className="border-b"
-                style={{ borderColor: '#E2DED8', backgroundColor: '#FDFCF9' }}
-              >
+              <tr className="border-b border-border bg-surface">
                 <th
                   scope="col"
-                  className="sticky left-0 top-0 z-20 text-left px-4 py-3.5 text-xs font-semibold uppercase tracking-wider min-w-[180px] border-r"
-                  style={{
-                    backgroundColor: '#FDFCF9',
-                    borderColor: '#E2DED8',
-                    color: '#8A94A6',
-                  }}
+                  className="sticky left-0 top-0 z-20 text-left px-4 py-3.5 text-xs font-semibold uppercase tracking-wider min-w-[180px] border-r border-border bg-surface text-slate"
                 >
                   Student
                 </th>
@@ -319,13 +258,11 @@ export default function GapHeatmap({ classId, heatmap, loading = false, error = 
                   <th
                     key={topic.key}
                     scope="col"
-                    className="sticky top-0 z-10 px-3 py-3.5 text-center text-xs font-semibold min-w-[116px]"
-                    style={{ backgroundColor: '#FDFCF9', color: '#16293B' }}
+                    className="sticky top-0 z-10 px-3 py-3.5 text-center text-xs font-semibold min-w-[116px] bg-surface text-ink"
                   >
                     <Link
                       to={`/class/${classId}/insights/topic?key=${encodeURIComponent(topic.key)}`}
-                      className="inline-block underline-offset-4 hover:underline transition-colors duration-150 rounded px-1 py-0.5"
-                      style={{ color: '#16293B' }}
+                      className="inline-block underline-offset-4 hover:underline transition-colors duration-150 rounded px-1 py-0.5 text-ink"
                     >
                       {topic.label}
                     </Link>
@@ -334,8 +271,7 @@ export default function GapHeatmap({ classId, heatmap, loading = false, error = 
 
                 <th
                   scope="col"
-                  className="sticky top-0 z-10 px-4 py-3.5 text-right text-xs font-semibold uppercase tracking-wider w-24"
-                  style={{ backgroundColor: '#FDFCF9', color: '#8A94A6' }}
+                  className="sticky top-0 z-10 px-4 py-3.5 text-right text-xs font-semibold uppercase tracking-wider w-24 bg-surface text-slate"
                 >
                   Overall
                 </th>
@@ -356,22 +292,15 @@ export default function GapHeatmap({ classId, heatmap, loading = false, error = 
                 return (
                   <tr
                     key={student.id}
-                    className="border-b last:border-b-0"
-                    style={{ borderColor: '#EFECE6' }}
+                    className="border-b border-border-subtle last:border-b-0"
                   >
                     <th
                       scope="row"
-                      className="sticky left-0 z-10 text-left px-4 py-2.5 text-sm font-medium border-r whitespace-nowrap"
-                      style={{
-                        backgroundColor: '#FDFCF9',
-                        borderColor: '#E2DED8',
-                        color: '#16293B',
-                      }}
+                      className="sticky left-0 z-10 text-left px-4 py-2.5 text-sm font-medium border-r border-border bg-surface text-ink whitespace-nowrap"
                     >
                       <Link
                         to={`/class/${classId}/insights/students/${student.id}`}
-                        className="underline-offset-4 hover:underline transition-colors duration-150 rounded py-0.5"
-                        style={{ color: '#16293B' }}
+                        className="underline-offset-4 hover:underline transition-colors duration-150 rounded py-0.5 text-ink"
                       >
                         {student.full_name}
                       </Link>
@@ -410,8 +339,7 @@ export default function GapHeatmap({ classId, heatmap, loading = false, error = 
                     })}
 
                     <td
-                      className="px-4 py-2.5 text-right text-xs font-medium tabular-nums"
-                      style={{ color: '#8A94A6' }}
+                      className="px-4 py-2.5 text-right text-xs font-medium tabular-nums text-slate"
                       aria-label={overallAria}
                     >
                       {overallDisplay}
@@ -423,14 +351,10 @@ export default function GapHeatmap({ classId, heatmap, loading = false, error = 
           </table>
         </div>
 
-        {/* Subtle right-edge fade when horizontally scrollable */}
         {showRightFade && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute top-0 right-0 bottom-0 w-8"
-            style={{
-              background: 'linear-gradient(to left, rgba(253, 252, 249, 0.96), rgba(253, 252, 249, 0))',
-            }}
+            className="pointer-events-none absolute top-0 right-0 bottom-0 w-8 bg-gradient-to-l from-surface/95 to-transparent"
           />
         )}
       </div>

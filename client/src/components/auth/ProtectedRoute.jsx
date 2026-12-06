@@ -7,13 +7,16 @@
  *                  user is allowed.
  *
  * Behaviour:
- *  - While loading: render a minimal inline loading indicator (no redirect yet).
+ *  - While loading: render a centered spinner (no redirect yet).
  *  - Not authenticated: redirect to /login.
- *  - Authenticated but wrong role: redirect to /login.
+ *  - Authenticated with a different valid role: redirect to that role's dashboard.
+ *  - Authenticated without a profile row: redirect to /login.
  *  - Authenticated and role matches (or no role required): render children.
  */
 import { Navigate } from 'react-router-dom'
-import { useAuth } from '../../context/AuthContext.jsx'
+import { useAuth } from '../../hooks/useAuth.js'
+import Spinner from '../common/Spinner.jsx'
+import { getDashboardPathForRole } from '../../utils/validation.js'
 
 export default function ProtectedRoute({ children, allowedRole }) {
   const { user, profile, loading } = useAuth()
@@ -21,28 +24,11 @@ export default function ProtectedRoute({ children, allowedRole }) {
   if (loading) {
     return (
       <div
-        style={{
-          minHeight: '100vh',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: '#F6F5F1',
-        }}
+        className="min-h-screen flex items-center justify-center bg-paper"
         aria-label="Loading…"
         role="status"
       >
-        <span
-          className="animate-spin"
-          style={{
-            display: 'inline-block',
-            width: '2rem',
-            height: '2rem',
-            borderRadius: '50%',
-            border: '3px solid #E2DED8',
-            borderTopColor: '#E2963C',
-          }}
-          aria-hidden="true"
-        />
+        <Spinner color="amber" size={28} />
       </div>
     )
   }
@@ -52,7 +38,8 @@ export default function ProtectedRoute({ children, allowedRole }) {
   }
 
   if (allowedRole && profile?.role !== allowedRole) {
-    return <Navigate to="/login" replace />
+    const redirectPath = getDashboardPathForRole(profile?.role)
+    return <Navigate to={redirectPath} replace />
   }
 
   return children

@@ -17,6 +17,7 @@ describe('parseResponse', () => {
       is_correct: false,
       root_gap: 'Inverse operations in linear equations',
       explanation: 'Great try! Remember to subtract 3 from both sides before dividing.',
+      next_step: null,
       teacher_report: 'Student added 3 instead of subtracting 3 when isolating x. Review inverse operations.',
       confidence_score: 0.92,
     });
@@ -30,6 +31,7 @@ describe('parseResponse', () => {
       is_correct: false,
       root_gap: 'Inverse operations in linear equations',
       explanation: 'Great try! Remember to subtract 3 from both sides before dividing.',
+      next_step: null,
       teacher_report: 'Student added 3 instead of subtracting 3 when isolating x. Review inverse operations.',
       confidence_score: 0.92,
     });
@@ -102,5 +104,25 @@ describe('parseResponse', () => {
 
     expect(result.is_correct).toBe(true);
     expect(result.root_gap).toBeNull();
+    expect(result.next_step).toBeNull();
+  });
+
+  it('preserves trimmed next_step when incorrect and clears it when correct', () => {
+    const wrongWithNext = parseResponse(
+      JSON.stringify({
+        ...validPayload,
+        next_step: '  Practice subtracting constants from both sides first.  ',
+      })
+    );
+    expect(wrongWithNext.next_step).toBe('Practice subtracting constants from both sides first.');
+
+    const rightWithNext = parseResponse(
+      JSON.stringify({
+        ...validPayload,
+        is_correct: true,
+        next_step: 'Should be cleared',
+      })
+    );
+    expect(rightWithNext.next_step).toBeNull();
   });
 });
