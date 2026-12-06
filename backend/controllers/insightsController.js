@@ -85,3 +85,28 @@ export const getStudentInsights = async (req, res, next) => {
     return next(err);
   }
 };
+
+/**
+ * GET /insights/:classId/topic?key=<topicKey>
+ * Teacher-only class-wide breakdown for a single topic (accepts either key or label).
+ */
+export const getTopicInsights = async (req, res, next) => {
+  try {
+    const { classId } = req.params;
+    if (!isValidUUID(classId)) {
+      return res.status(400).json({ error: 'Invalid class ID.' });
+    }
+
+    const rawKey = typeof req.query.key === 'string' ? req.query.key.trim() : '';
+    if (!rawKey || rawKey.length > 150) {
+      return res.status(400).json({ error: 'A valid topic key query parameter is required.' });
+    }
+
+    if (!(await authorizeTeacherClassAccess(req, res, classId))) return;
+
+    const detail = await insightsService.getTopicInsights(classId, rawKey);
+    return res.status(200).json(detail);
+  } catch (err) {
+    return next(err);
+  }
+};

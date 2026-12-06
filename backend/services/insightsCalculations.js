@@ -16,6 +16,13 @@ export const INSIGHT_THRESHOLDS = Object.freeze({
 export const FALLBACK_ROOT_GAP_PREFIX = 'Unable to diagnose';
 
 /**
+ * Matches the blank-answer root_gap returned by backend/ai/analyseAnswer.js
+ * ('No answer submitted', confidence_score: 1.00).
+ * Excluded from common_gaps so blank submissions do not masquerade as conceptual gaps.
+ */
+export const BLANK_ANSWER_ROOT_GAP = 'No answer submitted';
+
+/**
  * Normalises a topic string into a canonical key:
  * trims outer whitespace, collapses internal whitespace to a single space, and lowercases.
  *
@@ -234,27 +241,89 @@ export function buildOverview(dataset) {
 }
 
 /**
- * Builds the deduplicated, sorted list of topics from a class's questions.
- * Preserves the first-seen original casing (trimmed) as `label` and sorts by `label` ascending.
+ * Builds a canonical `{ [normalisedKey]: label }` map from a class's questions.
+ * For each normalised topic key, picks the most frequent trimmed original casing;
+ * ties are broken by earliest `created_at` (then earliest encounter order).
  *
- * @param {Array<{topic: string, topic_key?: string}>} questions
+ * @param {Array<{topic: string, topic_key?: string, created_at?: string|null}>} questions
+ * @returns {Record<string, string>}
+ */
+export function buildTopicLabelMap(questions) {
+  // key -> Map<trimmedLabel, { count: number, earliestTs: number, firstIndex: number }>
+  const variantsByKey = new Map();
+
+  (questions || []).forEach((q, idx) => {
+    const key = q.topic_key ?? normaliseTopicKey(q.topic);
+    if (!key) return;
+
+    const trimmed = typeof q.topic === 'string' ? q.topic.trim() : key;
+    const parsedTs = q.created_at ? Date.parse(q.created_at) : Number.POSITIVE_INFINITY;
+    const ts = Number.isNaN(parsedTs) ? Number.POSITIVE_INFINITY : parsedTs;
+
+    if (!variantsByKey.has(key)) {
+      variantsByKey.set(key, new Map());
+    }
+    const variantMap = variantsByKey.get(key);
+    const existing = variantMap.get(trimmed);
+    if (!existing) {
+      variantMap.set(trimmed, { count: 1, earliestTs: ts, firstIndex: idx });
+    } else {
+      existing.count += 1;
+      if (ts < existing.earliestTs) {
+        existing.earliestTs = ts;
+      }
+    }
+  });
+
+  const labelMap = {};
+  for (const [key, variantMap] of variantsByKey.entries()) {
+    let bestLabel = key;
+    let bestStats = null;
+
+    for (const [label, stats] of variantMap.entries()) {
+      if (
+        !bestStats ||
+        stats.count > bestStats.count ||
+        (stats.count === bestStats.count && stats.earliestTs < bestStats.earliestTs) ||
+        (stats.count === bestStats.count &&
+          stats.earliestTs === bestStats.earliestTs &&
+          stats.firstIndex < bestStats.firstIndex)
+      ) {
+        bestLabel = label;
+        bestStats = stats;
+      }
+    }
+
+    labelMap[key] = bestLabel;
+  }
+
+  return labelMap;
+}
+
+/**
+ * Builds the deduplicated, sorted list of topics from a class's questions.
+ * Uses `buildTopicLabelMap` so topic labels are identical across all endpoints.
+ *
+ * @param {Array<{topic: string, topic_key?: string, created_at?: string|null}>} questions
  * @returns {Array<{key: string, label: string, question_count: number}>}
  */
 export function buildTopicList(questions) {
-  const topicMap = new Map();
+  const labelMap = buildTopicLabelMap(questions);
+  const countByKey = new Map();
 
   for (const q of questions || []) {
     const key = q.topic_key ?? normaliseTopicKey(q.topic);
     if (!key) continue;
-
-    if (!topicMap.has(key)) {
-      const label = typeof q.topic === 'string' ? q.topic.trim() : key;
-      topicMap.set(key, { key, label, question_count: 0 });
-    }
-    topicMap.get(key).question_count += 1;
+    countByKey.set(key, (countByKey.get(key) || 0) + 1);
   }
 
-  return [...topicMap.values()].sort((a, b) => a.label.localeCompare(b.label));
+  return [...countByKey.entries()]
+    .map(([key, question_count]) => ({
+      key,
+      label: labelMap[key] ?? key,
+      question_count,
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label));
 }
 
 /**
@@ -371,6 +440,7 @@ export function buildStudentDetail(dataset, studentId) {
   }
 
   const questionIds = new Set(questions.map((q) => q.id));
+  const topicLabelMap = buildTopicLabelMap(questions);
   const topicList = buildTopicList(questions);
   const cellsByStudent = computeStudentTopicCells(dataset);
   const studentCells = cellsByStudent[student.id] || {};
@@ -398,9 +468,11 @@ export function buildStudentDetail(dataset, studentId) {
       }
     }
 
+    const ansTopicKey = ans.topic_key ?? normaliseTopicKey(ans.topic);
+
     return {
       question_id: ans.question_id,
-      topic: ans.topic,
+      topic: topicLabelMap[ansTopicKey] ?? (typeof ans.topic === 'string' ? ans.topic.trim() : ''),
       type: ans.question_type,
       difficulty: ans.difficulty,
       question_text: ans.question_content,
@@ -447,5 +519,187 @@ export function buildStudentDetail(dataset, studentId) {
     },
     topics,
     answers: formattedAnswers,
+  };
+}
+
+/**
+ * Groups and ranks recurring conceptual root gaps from usable incorrect answers.
+ * - Includes only `analysed === true`, `is_correct === false`, and non-empty `root_gap`.
+ * - Excludes AI-failure fallback gaps and `'No answer submitted'`.
+ * - Groups case-insensitively after trimming; displays the most frequent original casing.
+ *
+ * @param {Array<Object>} answers
+ * @param {number} [limit=5]
+ * @returns {Array<{root_gap: string, count: number}>}
+ */
+export function computeCommonGaps(answers, limit = 5) {
+  const blankKey = BLANK_ANSWER_ROOT_GAP.toLowerCase();
+  // groupKey -> { count: number, variants: Map<trimmedLabel, { count: number, firstIndex: number }> }
+  const groups = new Map();
+
+  (answers || []).forEach((ans, idx) => {
+    if (!ans.analysed || ans.is_correct !== false) return;
+    if (typeof ans.root_gap !== 'string') return;
+
+    const trimmed = ans.root_gap.trim();
+    if (!trimmed) return;
+    if (trimmed.startsWith(FALLBACK_ROOT_GAP_PREFIX)) return;
+
+    const groupKey = trimmed.toLowerCase();
+    if (groupKey === blankKey) return;
+
+    if (!groups.has(groupKey)) {
+      groups.set(groupKey, { count: 0, variants: new Map() });
+    }
+    const group = groups.get(groupKey);
+    group.count += 1;
+
+    const existingVariant = group.variants.get(trimmed);
+    if (!existingVariant) {
+      group.variants.set(trimmed, { count: 1, firstIndex: idx });
+    } else {
+      existingVariant.count += 1;
+    }
+  });
+
+  const ranked = [];
+  for (const group of groups.values()) {
+    let bestLabel = '';
+    let bestStats = null;
+    for (const [label, stats] of group.variants.entries()) {
+      if (
+        !bestStats ||
+        stats.count > bestStats.count ||
+        (stats.count === bestStats.count && stats.firstIndex < bestStats.firstIndex)
+      ) {
+        bestLabel = label;
+        bestStats = stats;
+      }
+    }
+    ranked.push({ root_gap: bestLabel, count: group.count });
+  }
+
+  return ranked
+    .sort((a, b) => b.count - a.count || a.root_gap.localeCompare(b.root_gap))
+    .slice(0, limit);
+}
+
+/**
+ * Builds the class-wide topic drill-down payload from a normalised class dataset.
+ * Normalises `rawTopicKey` via `normaliseTopicKey` so callers may pass either the key or label.
+ * Returns null if no question in the class matches that normalised topic.
+ *
+ * @param {Object} dataset
+ * @param {string} rawTopicKey
+ * @returns {Object|null}
+ */
+export function buildTopicDetail(dataset, rawTopicKey) {
+  const topicKey = normaliseTopicKey(rawTopicKey);
+  if (!topicKey) return null;
+
+  const students = dataset?.students || [];
+  const questions = dataset?.questions || [];
+  const answers = dataset?.answers || [];
+
+  const topicQuestions = questions.filter(
+    (q) => (q.topic_key ?? normaliseTopicKey(q.topic)) === topicKey
+  );
+  if (topicQuestions.length === 0) {
+    return null;
+  }
+
+  const topicLabelMap = buildTopicLabelMap(questions);
+  const label = topicLabelMap[topicKey] ?? topicKey;
+
+  const studentIds = new Set(students.map((s) => s.id));
+  const topicQuestionIds = new Set(topicQuestions.map((q) => q.id));
+
+  // Filter answers belonging to enrolled students on this topic's questions
+  const topicAnswers = answers.filter(
+    (ans) => studentIds.has(ans.student_id) && topicQuestionIds.has(ans.question_id)
+  );
+
+  // Per-question usable stats
+  const questionStats = new Map(
+    topicQuestions.map((q) => [q.id, { attempts: 0, correct: 0 }])
+  );
+  let totalAttempts = 0;
+  let totalCorrect = 0;
+
+  for (const ans of topicAnswers) {
+    if (!ans.analysed) continue;
+    totalAttempts += 1;
+    const qStat = questionStats.get(ans.question_id);
+    if (qStat) qStat.attempts += 1;
+    if (ans.is_correct === true) {
+      totalCorrect += 1;
+      if (qStat) qStat.correct += 1;
+    }
+  }
+
+  // Per-student cells for this topic, weakest first, no-data last
+  const cellsByStudent = computeStudentTopicCells(dataset);
+  let studentsAttempted = 0;
+
+  const studentRows = students
+    .map((student) => {
+      const cell = cellsByStudent[student.id]?.[topicKey] || {
+        attempts: 0,
+        correct: 0,
+        accuracy: null,
+        level: 'none',
+      };
+      if (cell.attempts > 0) {
+        studentsAttempted += 1;
+      }
+      return {
+        id: student.id,
+        full_name: student.full_name,
+        attempts: cell.attempts,
+        correct: cell.correct,
+        accuracy: cell.accuracy,
+        level: cell.level,
+      };
+    })
+    .sort((a, b) => {
+      const aHasData = a.accuracy !== null;
+      const bHasData = b.accuracy !== null;
+      if (aHasData && !bHasData) return -1;
+      if (!aHasData && bHasData) return 1;
+      if (aHasData && bHasData && a.accuracy !== b.accuracy) {
+        return a.accuracy - b.accuracy;
+      }
+      return (a.full_name || '').localeCompare(b.full_name || '') || a.id.localeCompare(b.id);
+    });
+
+  const questionRows = topicQuestions.map((q) => {
+    const stat = questionStats.get(q.id) || { attempts: 0, correct: 0 };
+    return {
+      id: q.id,
+      question_text: q.content,
+      type: q.type,
+      difficulty: q.difficulty,
+      attempts: stat.attempts,
+      correct: stat.correct,
+      accuracy: stat.attempts > 0 ? stat.correct / stat.attempts : null,
+    };
+  });
+
+  return {
+    topic: {
+      key: topicKey,
+      label,
+      question_count: topicQuestions.length,
+    },
+    summary: {
+      attempts: totalAttempts,
+      correct: totalCorrect,
+      accuracy: totalAttempts > 0 ? totalCorrect / totalAttempts : null,
+      students_attempted: studentsAttempted,
+      students_total: students.length,
+    },
+    students: studentRows,
+    common_gaps: computeCommonGaps(topicAnswers, 5),
+    questions: questionRows,
   };
 }

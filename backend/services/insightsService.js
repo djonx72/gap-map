@@ -3,6 +3,7 @@ import {
   buildHeatmap,
   buildOverview,
   buildStudentDetail,
+  buildTopicDetail,
   isUsableAnalysis,
   normaliseTopicKey,
 } from './insightsCalculations.js';
@@ -162,7 +163,7 @@ export async function loadClassDataset(classId) {
       (_batch, from, to) =>
         supabaseAdmin
           .from('questions')
-          .select('id, topic, type, difficulty, content, correct_answer, options')
+          .select('id, topic, type, difficulty, content, correct_answer, options, created_at')
           .eq('class_id', classId)
           .order('id', { ascending: true })
           .range(from, to),
@@ -180,6 +181,7 @@ export async function loadClassDataset(classId) {
     content: q.content,
     correct_answer: q.correct_answer,
     options: q.options ?? null,
+    created_at: q.created_at ?? null,
   }));
   const questionIds = questions.map((q) => q.id);
 
@@ -338,6 +340,28 @@ export async function getStudentInsights(classId, studentId) {
     const err = new Error('Student not found in this class.');
     err.statusCode = 404;
     err.publicMessage = 'Student not found in this class.';
+    throw err;
+  }
+
+  return detail;
+}
+
+/**
+ * Loads the class dataset and builds the class-wide drill-down for one topic.
+ * Throws a structured 404 if no question in the class matches the normalised topic key.
+ *
+ * @param {string} classId
+ * @param {string} rawTopicKey
+ * @returns {Promise<Object>}
+ */
+export async function getTopicInsights(classId, rawTopicKey) {
+  const dataset = await loadClassDataset(classId);
+  const detail = buildTopicDetail(dataset, rawTopicKey);
+
+  if (!detail) {
+    const err = new Error('Topic not found in this class.');
+    err.statusCode = 404;
+    err.publicMessage = 'Topic not found in this class.';
     throw err;
   }
 

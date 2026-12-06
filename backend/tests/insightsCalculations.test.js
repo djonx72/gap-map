@@ -7,10 +7,13 @@ import {
   levelFromAccuracy,
   computeStudentTopicCells,
   buildOverview,
+  buildTopicLabelMap,
   buildTopicList,
   computeStudentOverallStats,
   buildHeatmap,
   buildStudentDetail,
+  computeCommonGaps,
+  buildTopicDetail,
 } from '../services/insightsCalculations.js';
 
 describe('insightsCalculations', () => {
@@ -501,6 +504,129 @@ describe('insightsCalculations', () => {
             confidence_score: null,
             submitted_at: '2026-01-02T10:00:00Z',
           },
+        ],
+      });
+    });
+
+    it('uses identical canonical topic labels across heatmap, student topics, student answers, and topic drill-down', () => {
+      const dataset = {
+        class: { id: 'c1', name: 'Math', subject: 'Math' },
+        students: [{ id: 's1', full_name: 'Ben' }],
+        questions: [
+          { id: 'q1', topic: 'Fractions', topic_key: 'fractions', type: 'short', difficulty: 'easy', content: 'Q1', created_at: '2026-01-01T08:00:00Z' },
+          { id: 'q2', topic: 'fractions', topic_key: 'fractions', type: 'short', difficulty: 'medium', content: 'Q2', created_at: '2026-01-02T08:00:00Z' },
+        ],
+        answers: [
+          { submission_id: 'sub1', question_id: 'q1', student_id: 's1', topic: 'Fractions', topic_key: 'fractions', question_type: 'short', difficulty: 'easy', question_content: 'Q1', answer_content: '1/2', correct_answer: '1/2', analysed: true, is_correct: true, submitted_at: '2026-01-03T08:00:00Z' },
+          { submission_id: 'sub2', question_id: 'q2', student_id: 's1', topic: 'fractions', topic_key: 'fractions', question_type: 'short', difficulty: 'medium', question_content: 'Q2', answer_content: '3/4', correct_answer: '3/4', analysed: true, is_correct: true, submitted_at: '2026-01-03T09:00:00Z' },
+        ],
+      };
+
+      const heatmap = buildHeatmap(dataset);
+      const studentDetail = buildStudentDetail(dataset, 's1');
+      const topicDetail = buildTopicDetail(dataset, 'fractions');
+
+      expect(heatmap.topics[0].label).toBe('Fractions');
+      expect(studentDetail.topics[0].label).toBe('Fractions');
+      expect(studentDetail.answers.every((a) => a.topic === 'Fractions')).toBe(true);
+      expect(topicDetail.topic.label).toBe('Fractions');
+    });
+  });
+
+  describe('buildTopicLabelMap', () => {
+    it('picks the most frequent casing and breaks ties by earliest created_at', () => {
+      const map = buildTopicLabelMap([
+        { topic: 'fractions', created_at: '2026-01-01T00:00:00Z' },
+        { topic: 'Fractions', created_at: '2026-01-02T00:00:00Z' },
+        { topic: 'Fractions', created_at: '2026-01-03T00:00:00Z' },
+        // Tie between "Algebra" (later) and "algebra" (earlier) -> earliest created_at wins
+        { topic: 'Algebra', created_at: '2026-01-05T00:00:00Z' },
+        { topic: 'algebra', created_at: '2026-01-01T00:00:00Z' },
+      ]);
+
+      expect(map).toEqual({
+        fractions: 'Fractions',
+        algebra: 'algebra',
+      });
+    });
+  });
+
+  describe('computeCommonGaps', () => {
+    it('groups case-insensitively with trim, excludes blanks and fallbacks, and caps at 5', () => {
+      const answers = [
+        { analysed: true, is_correct: false, root_gap: 'Adding fractions' },
+        { analysed: true, is_correct: false, root_gap: 'adding fractions ' },
+        { analysed: true, is_correct: false, root_gap: 'Adding fractions' },
+        { analysed: true, is_correct: false, root_gap: 'No answer submitted' },
+        { analysed: true, is_correct: false, root_gap: 'Unable to diagnose — AI engine error' },
+        { analysed: false, is_correct: false, root_gap: 'Should be ignored' },
+        { analysed: true, is_correct: true, root_gap: 'Correct answer ignored' },
+        { analysed: true, is_correct: false, root_gap: 'Gap 2' },
+        { analysed: true, is_correct: false, root_gap: 'Gap 2' },
+        { analysed: true, is_correct: false, root_gap: 'Gap 3' },
+        { analysed: true, is_correct: false, root_gap: 'Gap 4' },
+        { analysed: true, is_correct: false, root_gap: 'Gap 5' },
+        { analysed: true, is_correct: false, root_gap: 'Gap 6' },
+      ];
+
+      const gaps = computeCommonGaps(answers, 5);
+      expect(gaps).toHaveLength(5);
+      expect(gaps[0]).toEqual({ root_gap: 'Adding fractions', count: 3 });
+      expect(gaps[1]).toEqual({ root_gap: 'Gap 2', count: 2 });
+    });
+  });
+
+  describe('buildTopicDetail', () => {
+    it('returns null for an unknown topic', () => {
+      expect(
+        buildTopicDetail({ students: [], questions: [{ id: 'q1', topic: 'Fractions' }], answers: [] }, 'Calculus')
+      ).toBeNull();
+    });
+
+    it('computes summary, weakest-first students (no-data last), common_gaps, and per-question stats', () => {
+      const dataset = {
+        students: [
+          { id: 's1', full_name: 'Alice' },
+          { id: 's2', full_name: 'Ben' },
+          { id: 's3', full_name: 'Clara' },
+        ],
+        questions: [
+          { id: 'q1', topic: 'Fractions', topic_key: 'fractions', type: 'mcq', difficulty: 'easy', content: 'Q1', created_at: '2026-01-01T00:00:00Z' },
+          { id: 'q2', topic: 'fractions', topic_key: 'fractions', type: 'short', difficulty: 'medium', content: 'Q2', created_at: '2026-01-02T00:00:00Z' },
+        ],
+        answers: [
+          // Alice: 2/2 (strong)
+          { student_id: 's1', question_id: 'q1', topic_key: 'fractions', analysed: true, is_correct: true, root_gap: null },
+          { student_id: 's1', question_id: 'q2', topic_key: 'fractions', analysed: true, is_correct: true, root_gap: null },
+          // Ben: 0/2 (critical) with two casing variants of same gap
+          { student_id: 's2', question_id: 'q1', topic_key: 'fractions', analysed: true, is_correct: false, root_gap: 'Adding fractions' },
+          { student_id: 's2', question_id: 'q2', topic_key: 'fractions', analysed: true, is_correct: false, root_gap: 'adding fractions ' },
+          // Clara: no submissions
+        ],
+      };
+
+      const byLabel = buildTopicDetail(dataset, 'Fractions');
+      const byKey = buildTopicDetail(dataset, 'fractions');
+      expect(byLabel).toEqual(byKey);
+
+      expect(byLabel).toEqual({
+        topic: { key: 'fractions', label: 'Fractions', question_count: 2 },
+        summary: {
+          attempts: 4,
+          correct: 2,
+          accuracy: 0.5,
+          students_attempted: 2,
+          students_total: 3,
+        },
+        students: [
+          { id: 's2', full_name: 'Ben', attempts: 2, correct: 0, accuracy: 0, level: 'critical' },
+          { id: 's1', full_name: 'Alice', attempts: 2, correct: 2, accuracy: 1, level: 'strong' },
+          { id: 's3', full_name: 'Clara', attempts: 0, correct: 0, accuracy: null, level: 'none' },
+        ],
+        common_gaps: [{ root_gap: 'Adding fractions', count: 2 }],
+        questions: [
+          { id: 'q1', question_text: 'Q1', type: 'mcq', difficulty: 'easy', attempts: 2, correct: 1, accuracy: 0.5 },
+          { id: 'q2', question_text: 'Q2', type: 'short', difficulty: 'medium', attempts: 2, correct: 1, accuracy: 0.5 },
         ],
       });
     });
