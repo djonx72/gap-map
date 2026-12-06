@@ -1,0 +1,66 @@
+import { isValidUUID } from '../validators/classValidators.js';
+import * as profileService from '../services/profileService.js';
+import { verifyClassOwnership } from '../services/questionService.js';
+import * as insightsService from '../services/insightsService.js';
+
+/**
+ * Shared guard enforcing the teacher insights access order:
+ *  1. Validate classId UUID (400)
+ *  2. Load profile via profileService.getProfileById (404 if missing)
+ *  3. Check role === 'teacher' (403 if not)
+ *  4. Verify teacher owns the class via verifyClassOwnership (403 if not)
+ *
+ * Returns true if authorized; otherwise sends the error response and returns false.
+ */
+async function authorizeTeacherClassAccess(req, res, classId) {
+  if (!isValidUUID(classId)) {
+    res.status(400).json({ error: 'Invalid class ID.' });
+    return false;
+  }
+
+  const profile = await profileService.getProfileById(req.user.id);
+  if (!profile) {
+    res.status(404).json({ error: 'Profile not found.' });
+    return false;
+  }
+
+  if (profile.role !== 'teacher') {
+    res.status(403).json({ error: 'Only teachers can view class insights.' });
+    return false;
+  }
+
+  await verifyClassOwnership(classId, req.user.id);
+  return true;
+}
+
+/**
+ * GET /insights/:classId/overview
+ * Returns high-level class mastery metrics for the owning teacher.
+ */
+export const getClassOverview = async (req, res, next) => {
+  try {
+    const { classId } = req.params;
+    if (!(await authorizeTeacherClassAccess(req, res, classId))) return;
+
+    const overview = await insightsService.getClassOverview(classId);
+    return res.status(200).json(overview);
+  } catch (err) {
+    return next(err);
+  }
+};
+
+/**
+ * GET /insights/:classId/heatmap
+ * Returns the aggregate-only students x topics mastery grid for the owning teacher.
+ */
+export const getClassHeatmap = async (req, res, next) => {
+  try {
+    const { classId } = req.params;
+    if (!(await authorizeTeacherClassAccess(req, res, classId))) return;
+
+    const heatmap = await insightsService.getClassHeatmap(classId);
+    return res.status(200).json(heatmap);
+  } catch (err) {
+    return next(err);
+  }
+};

@@ -1,0 +1,366 @@
+import { describe, it, expect } from 'vitest';
+import {
+  INSIGHT_THRESHOLDS,
+  FALLBACK_ROOT_GAP_PREFIX,
+  normaliseTopicKey,
+  isUsableAnalysis,
+  levelFromAccuracy,
+  computeStudentTopicCells,
+  buildOverview,
+  buildTopicList,
+  computeStudentOverallStats,
+  buildHeatmap,
+} from '../services/insightsCalculations.js';
+
+describe('insightsCalculations', () => {
+  describe('constants', () => {
+    it('exposes the expected thresholds and fallback prefix', () => {
+      expect(INSIGHT_THRESHOLDS).toEqual({ strong: 0.8, weak: 0.5 });
+      expect(FALLBACK_ROOT_GAP_PREFIX).toBe('Unable to diagnose');
+    });
+  });
+
+  describe('normaliseTopicKey', () => {
+    it('trims, collapses internal whitespace, and lowercases', () => {
+      expect(normaliseTopicKey('  Linear   Equations \t ')).toBe('linear equations');
+      expect(normaliseTopicKey('Quadratic\n\nFunctions')).toBe('quadratic functions');
+      expect(normaliseTopicKey('Fractions')).toBe('fractions');
+    });
+
+    it('returns empty string for non-strings or whitespace-only input', () => {
+      expect(normaliseTopicKey('')).toBe('');
+      expect(normaliseTopicKey('   ')).toBe('');
+      expect(normaliseTopicKey(null)).toBe('');
+      expect(normaliseTopicKey(undefined)).toBe('');
+    });
+  });
+
+  describe('isUsableAnalysis', () => {
+    it('returns false for missing or non-object analysis', () => {
+      expect(isUsableAnalysis(null)).toBe(false);
+      expect(isUsableAnalysis(undefined)).toBe(false);
+    });
+
+    it('returns false for AI-failure fallback (confidence 0 or fallback prefix)', () => {
+      expect(
+        isUsableAnalysis({
+          is_correct: false,
+          root_gap: 'Unable to diagnose — AI engine error',
+          confidence_score: 0,
+        })
+      ).toBe(false);
+
+      expect(
+        isUsableAnalysis({
+          is_correct: false,
+          root_gap: 'Unable to diagnose — AI engine error',
+          confidence_score: '0.00',
+        })
+      ).toBe(false);
+
+      // Even if confidence_score were non-zero, fallback prefix disqualifies it
+      expect(
+        isUsableAnalysis({
+          is_correct: false,
+          root_gap: 'Unable to diagnose due to timeout',
+          confidence_score: 0.5,
+        })
+      ).toBe(false);
+
+      // Even if root_gap were different, confidence_score === 0 disqualifies it
+      expect(
+        isUsableAnalysis({
+          is_correct: false,
+          root_gap: 'Some gap',
+          confidence_score: 0,
+        })
+      ).toBe(false);
+    });
+
+    it('returns true for blank-answer analysis (No answer submitted, confidence 1.00)', () => {
+      expect(
+        isUsableAnalysis({
+          is_correct: false,
+          root_gap: 'No answer submitted',
+          confidence_score: 1.0,
+        })
+      ).toBe(true);
+    });
+
+    it('returns true for normal correct and incorrect analyses', () => {
+      expect(
+        isUsableAnalysis({
+          is_correct: true,
+          root_gap: null,
+          confidence_score: 0.95,
+        })
+      ).toBe(true);
+
+      expect(
+        isUsableAnalysis({
+          is_correct: false,
+          root_gap: 'Sign error when transposing terms',
+          confidence_score: 0.85,
+        })
+      ).toBe(true);
+    });
+  });
+
+  describe('levelFromAccuracy', () => {
+    it('maps null/undefined/NaN to none', () => {
+      expect(levelFromAccuracy(null)).toBe('none');
+      expect(levelFromAccuracy(undefined)).toBe('none');
+      expect(levelFromAccuracy(Number.NaN)).toBe('none');
+    });
+
+    it('maps boundary values to strong, weak, and critical', () => {
+      expect(levelFromAccuracy(1)).toBe('strong');
+      expect(levelFromAccuracy(0.8)).toBe('strong');
+      expect(levelFromAccuracy(0.7999)).toBe('weak');
+      expect(levelFromAccuracy(0.5)).toBe('weak');
+      expect(levelFromAccuracy(0.4999)).toBe('critical');
+      expect(levelFromAccuracy(0)).toBe('critical');
+    });
+  });
+
+  describe('computeStudentTopicCells', () => {
+    it('computes cells per student per normalised topic, ignoring non-usable analyses', () => {
+      const dataset = {
+        students: [
+          { id: 's1', full_name: 'Student One' },
+          { id: 's2', full_name: 'Student Two' },
+        ],
+        questions: [
+          { id: 'q1', topic: 'Linear   Equations', topic_key: 'linear equations' },
+          { id: 'q2', topic: 'linear equations', topic_key: 'linear equations' },
+          { id: 'q3', topic: 'Fractions', topic_key: 'fractions' },
+        ],
+        answers: [
+          // s1: 2 usable linear equations (1 correct, 1 blank/incorrect) -> 0.5 weak
+          { student_id: 's1', question_id: 'q1', topic: 'Linear   Equations', topic_key: 'linear equations', analysed: true, is_correct: true },
+          { student_id: 's1', question_id: 'q2', topic: 'linear equations', topic_key: 'linear equations', analysed: true, is_correct: false },
+          // s1: fallback analysis on fractions -> ignored -> level 'none'
+          { student_id: 's1', question_id: 'q3', topic: 'Fractions', topic_key: 'fractions', analysed: false, is_correct: null },
+          // s2: 1 usable fractions (incorrect) -> 0 critical
+          { student_id: 's2', question_id: 'q3', topic: 'Fractions', topic_key: 'fractions', analysed: true, is_correct: false },
+        ],
+      };
+
+      const cells = computeStudentTopicCells(dataset);
+
+      expect(cells).toEqual({
+        s1: {
+          'linear equations': { attempts: 2, correct: 1, accuracy: 0.5, level: 'weak' },
+          fractions: { attempts: 0, correct: 0, accuracy: null, level: 'none' },
+        },
+        s2: {
+          'linear equations': { attempts: 0, correct: 0, accuracy: null, level: 'none' },
+          fractions: { attempts: 1, correct: 0, accuracy: 0, level: 'critical' },
+        },
+      });
+    });
+  });
+
+  describe('buildOverview', () => {
+    it('returns zeros and null accuracy for an empty class', () => {
+      const overview = buildOverview({
+        class: { id: 'c1', name: 'Empty Class', subject: 'Math' },
+        students: [],
+        questions: [],
+        answers: [],
+      });
+
+      expect(overview).toEqual({
+        class: { id: 'c1', name: 'Empty Class', subject: 'Math' },
+        student_count: 0,
+        question_count: 0,
+        students_with_submissions: 0,
+        completed_students: 0,
+        total_analysed_answers: 0,
+        pending_analysis_count: 0,
+        class_accuracy: null,
+        students_needing_attention: 0,
+      });
+    });
+
+    it('returns completed_students = 0 when class has students but zero questions', () => {
+      const overview = buildOverview({
+        class: { id: 'c2', name: 'No Questions', subject: 'Science' },
+        students: [{ id: 's1', full_name: 'A' }],
+        questions: [],
+        answers: [],
+      });
+
+      expect(overview.student_count).toBe(1);
+      expect(overview.question_count).toBe(0);
+      expect(overview.completed_students).toBe(0);
+      expect(overview.class_accuracy).toBeNull();
+    });
+
+    it('computes accurate counts with mixed correct, incorrect, blank, and fallback answers', () => {
+      const dataset = {
+        class: { id: 'c3', name: 'Algebra 101', subject: 'Mathematics' },
+        students: [
+          { id: 's1', full_name: 'Student A' },
+          { id: 's2', full_name: 'Student B' },
+          { id: 's3', full_name: 'Student C' },
+        ],
+        questions: [
+          { id: 'q1', topic: 'Algebra', topic_key: 'algebra' },
+          { id: 'q2', topic: 'Geometry', topic_key: 'geometry' },
+        ],
+        answers: [
+          // s1 completed both questions, both usable & correct (100% strong in both topics)
+          { student_id: 's1', question_id: 'q1', topic_key: 'algebra', analysed: true, is_correct: true },
+          { student_id: 's1', question_id: 'q2', topic_key: 'geometry', analysed: true, is_correct: true },
+          // s2 submitted both: q1 usable incorrect (0% critical in algebra), q2 fallback (pending)
+          { student_id: 's2', question_id: 'q1', topic_key: 'algebra', analysed: true, is_correct: false },
+          { student_id: 's2', question_id: 'q2', topic_key: 'geometry', analysed: false, is_correct: null },
+          // s3 has no submissions
+        ],
+      };
+
+      const overview = buildOverview(dataset);
+
+      expect(overview).toEqual({
+        class: { id: 'c3', name: 'Algebra 101', subject: 'Mathematics' },
+        student_count: 3,
+        question_count: 2,
+        students_with_submissions: 2,
+        completed_students: 1, // only s1 has usable analyses for all 2 questions
+        total_analysed_answers: 3, // s1(q1, q2) + s2(q1); fallback excluded
+        pending_analysis_count: 1, // s2(q2) fallback
+        class_accuracy: 2 / 3, // 2 correct / 3 usable analysed
+        students_needing_attention: 1, // s2 has critical in algebra
+      });
+    });
+  });
+
+  describe('buildTopicList', () => {
+    it('deduplicates normalised topics, keeps first-seen casing, counts questions, and sorts by label', () => {
+      const topics = buildTopicList([
+        { id: 'q1', topic: 'Linear   Equations', topic_key: 'linear equations' },
+        { id: 'q2', topic: 'Fractions', topic_key: 'fractions' },
+        { id: 'q3', topic: 'fractions', topic_key: 'fractions' },
+        { id: 'q4', topic: 'linear equations', topic_key: 'linear equations' },
+      ]);
+
+      expect(topics).toEqual([
+        { key: 'fractions', label: 'Fractions', question_count: 2 },
+        { key: 'linear equations', label: 'Linear   Equations', question_count: 2 },
+      ]);
+    });
+  });
+
+  describe('computeStudentOverallStats', () => {
+    it('returns 0 answered and null accuracy when no cells have attempts', () => {
+      expect(
+        computeStudentOverallStats({
+          fractions: { attempts: 0, correct: 0, accuracy: null, level: 'none' },
+        })
+      ).toEqual({ answered_count: 0, overall_accuracy: null });
+    });
+
+    it('aggregates attempts and correct counts across topic cells', () => {
+      expect(
+        computeStudentOverallStats({
+          fractions: { attempts: 2, correct: 1, accuracy: 0.5, level: 'weak' },
+          algebra: { attempts: 2, correct: 2, accuracy: 1, level: 'strong' },
+        })
+      ).toEqual({ answered_count: 4, overall_accuracy: 0.75 });
+    });
+  });
+
+  describe('buildHeatmap', () => {
+    it('builds complete grid with merged topics, sorted students, all-none non-participants, and fallback excluded from cells', () => {
+      const dataset = {
+        class: { id: 'c1', name: 'Math 7', subject: 'Mathematics' },
+        students: [
+          { id: 's3', full_name: 'Zara' },
+          { id: 's1', full_name: 'Alice' },
+          { id: 's2', full_name: 'Ben' },
+        ],
+        questions: [
+          { id: 'q1', topic: 'Fractions', topic_key: 'fractions' },
+          { id: 'q2', topic: 'fractions', topic_key: 'fractions' },
+          { id: 'q3', topic: 'Linear Equations', topic_key: 'linear equations' },
+          { id: 'q4', topic: 'Geometry', topic_key: 'geometry' }, // zero submissions
+        ],
+        answers: [
+          // Alice: 2/2 fractions (strong), 1/1 linear equations (strong)
+          { student_id: 's1', question_id: 'q1', topic_key: 'fractions', analysed: true, is_correct: true },
+          { student_id: 's1', question_id: 'q2', topic_key: 'fractions', analysed: true, is_correct: true },
+          { student_id: 's1', question_id: 'q3', topic_key: 'linear equations', analysed: true, is_correct: true },
+          // Ben: 1/2 fractions (weak), fallback on linear equations (pending only)
+          { student_id: 's2', question_id: 'q1', topic_key: 'fractions', analysed: true, is_correct: true },
+          { student_id: 's2', question_id: 'q2', topic_key: 'fractions', analysed: true, is_correct: false },
+          { student_id: 's2', question_id: 'q3', topic_key: 'linear equations', analysed: false, is_correct: null },
+          // Zara: zero submissions
+        ],
+      };
+
+      const heatmap = buildHeatmap(dataset);
+
+      expect(heatmap.topics).toEqual([
+        { key: 'fractions', label: 'Fractions', question_count: 2 },
+        { key: 'geometry', label: 'Geometry', question_count: 1 },
+        { key: 'linear equations', label: 'Linear Equations', question_count: 1 },
+      ]);
+      expect(heatmap.thresholds).toEqual({ strong: 0.8, weak: 0.5 });
+      expect(heatmap.pending_analysis_count).toBe(1);
+      expect(heatmap.students.map((s) => s.full_name)).toEqual(['Alice', 'Ben', 'Zara']);
+
+      expect(heatmap.students[0]).toEqual({
+        id: 's1',
+        full_name: 'Alice',
+        answered_count: 3,
+        overall_accuracy: 1,
+        cells: {
+          fractions: { attempts: 2, correct: 2, accuracy: 1, level: 'strong' },
+          geometry: { attempts: 0, correct: 0, accuracy: null, level: 'none' },
+          'linear equations': { attempts: 1, correct: 1, accuracy: 1, level: 'strong' },
+        },
+      });
+
+      expect(heatmap.students[1]).toEqual({
+        id: 's2',
+        full_name: 'Ben',
+        answered_count: 2,
+        overall_accuracy: 0.5,
+        cells: {
+          fractions: { attempts: 2, correct: 1, accuracy: 0.5, level: 'weak' },
+          geometry: { attempts: 0, correct: 0, accuracy: null, level: 'none' },
+          'linear equations': { attempts: 0, correct: 0, accuracy: null, level: 'none' },
+        },
+      });
+
+      expect(heatmap.students[2]).toEqual({
+        id: 's3',
+        full_name: 'Zara',
+        answered_count: 0,
+        overall_accuracy: null,
+        cells: {
+          fractions: { attempts: 0, correct: 0, accuracy: null, level: 'none' },
+          geometry: { attempts: 0, correct: 0, accuracy: null, level: 'none' },
+          'linear equations': { attempts: 0, correct: 0, accuracy: null, level: 'none' },
+        },
+      });
+    });
+
+    it('returns topics and empty students array when class has questions but zero students', () => {
+      const heatmap = buildHeatmap({
+        class: { id: 'c2', name: 'Empty', subject: 'Math' },
+        students: [],
+        questions: [{ id: 'q1', topic: 'Fractions', topic_key: 'fractions' }],
+        answers: [],
+      });
+
+      expect(heatmap).toEqual({
+        topics: [{ key: 'fractions', label: 'Fractions', question_count: 1 }],
+        students: [],
+        thresholds: { strong: 0.8, weak: 0.5 },
+        pending_analysis_count: 0,
+      });
+    });
+  });
+});
