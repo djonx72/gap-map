@@ -10,6 +10,8 @@ import StudentDashboardPage from './pages/StudentDashboardPage.jsx'
 import CreateClassPage from './pages/CreateClassPage.jsx'
 import ClassDashboardPage from './pages/ClassDashboardPage.jsx'
 import ClassInsightsPage from './pages/ClassInsightsPage.jsx'
+import StudentInsightsPage from './pages/StudentInsightsPage.jsx'
+import TopicInsightsPage from './pages/TopicInsightsPage.jsx'
 import CreateQuestionPage from './pages/CreateQuestionPage.jsx'
 import StudentClassView from './pages/StudentClassView.jsx'
 import QuizPage from './pages/QuizPage.jsx'
@@ -45,6 +47,22 @@ export default function App() {
           element={
             <ProtectedRoute allowedRole="teacher">
               <ClassInsightsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/class/:classId/insights/students/:studentId"
+          element={
+            <ProtectedRoute allowedRole="teacher">
+              <StudentInsightsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/class/:classId/insights/topic"
+          element={
+            <ProtectedRoute allowedRole="teacher">
+              <TopicInsightsPage />
             </ProtectedRoute>
           }
         />

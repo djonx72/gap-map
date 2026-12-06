@@ -323,7 +323,7 @@ export default function GapHeatmap({ classId, heatmap, loading = false, error = 
                     style={{ backgroundColor: '#FDFCF9', color: '#16293B' }}
                   >
                     <Link
-                      to={`/class/${classId}/insights/topic/${encodeURIComponent(topic.key)}`}
+                      to={`/class/${classId}/insights/topic?key=${encodeURIComponent(topic.key)}`}
                       className="inline-block underline-offset-4 hover:underline transition-colors duration-150 rounded px-1 py-0.5"
                       style={{ color: '#16293B' }}
                     >
@@ -369,7 +369,7 @@ export default function GapHeatmap({ classId, heatmap, loading = false, error = 
                       }}
                     >
                       <Link
-                        to={`/class/${classId}/insights/student/${student.id}`}
+                        to={`/class/${classId}/insights/students/${student.id}`}
                         className="underline-offset-4 hover:underline transition-colors duration-150 rounded py-0.5"
                         style={{ color: '#16293B' }}
                       >
