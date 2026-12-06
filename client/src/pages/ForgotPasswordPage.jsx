@@ -71,7 +71,7 @@ export default function ForgotPasswordPage() {
         <div
           role="status"
           aria-live="polite"
-          className="mb-6 px-4 py-4 rounded-lg text-sm leading-relaxed bg-[#EAF3EA] text-[#3A6E37] border border-[#b8d9b6]"
+          className="mb-6 px-4 py-4 rounded-lg text-sm leading-relaxed bg-sage-light text-sage-dark border border-sage-border"
         >
           <p className="font-semibold mb-1">Check your inbox</p>
           <p>

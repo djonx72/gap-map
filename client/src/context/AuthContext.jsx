@@ -2,98 +2,111 @@
  * AuthContext.jsx — application-wide authentication state.
  *
  * Provides:
- *  - user:    Supabase auth user object, or null if not signed in.
- *  - profile: Row from the `profiles` table for the current user, or null.
- *  - loading: true while the initial session check and profile fetch are in flight.
- *  - logout(): Signs out via Supabase; consuming pages redirect to /login afterward.
+ *  - user:          Supabase auth user object, or null if not signed in.
+ *  - profile:       Row from the `profiles` table for the current user, or null.
+ *  - loading:       true while the initial session check and profile fetch are in flight.
+ *  - logout():      Signs out via Supabase; consuming pages redirect to /login afterward.
+ *  - reloadProfile: Re-fetches the user's profile (accepts an optional explicit userId to
+ *                   avoid stale-closure issues right after signUp / signIn).
  *
  * One Supabase client instance is imported from lib/supabaseClient.js.
- * No JWT or access token is stored in localStorage/sessionStorage by this file —
- * session persistence is handled entirely by the Supabase client's built-in storage.
+ * Profile queries are never awaited inside the `onAuthStateChange` callback
+ * (Supabase recommends keeping the callback synchronous to avoid auth deadlocks).
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef, useCallback } from 'react'
 import supabase from '../lib/supabaseClient.js'
 import { AuthContext } from './authContextValue.js'
+
+async function fetchProfileRow(userId) {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', userId)
+    .single()
+
+  if (error) {
+    return null
+  }
+  return data
+}
 
 export function AuthProvider({ children }) {
   const [user, setUser]       = useState(null)
   const [profile, setProfile] = useState(null)
   const [loading, setLoading] = useState(true)
+  const userRef = useRef(null)
 
-  /**
-   * Fetch the profile row for a given user id.
-   * Returns the profile object or null (never throws — errors are silently swallowed
-   * so a missing profiles row doesn't break the session entirely).
-   */
-  async function fetchProfile(userId) {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', userId)
-      .single()
+  const reloadProfile = useCallback(async (explicitUserId) => {
+    const targetId = explicitUserId || userRef.current?.id
+    if (!targetId) return null
 
-    if (error) {
-      // Row not found (PGRST116) is expected immediately after signUp before the
-      // backend has created the profile. Any other error is unexpected but non-fatal.
-      return null
-    }
-    return data
-  }
-
-  /**
-   * Forces the context to re-fetch the current user's profile from the database.
-   * Crucial for the signup flow where the auth session is created before the 
-   * backend creates the profile row.
-   */
-  async function reloadProfile() {
-    if (user?.id) {
-      const prof = await fetchProfile(user.id)
-      setProfile(prof)
-    }
-  }
+    const prof = await fetchProfileRow(targetId)
+    setProfile(prof)
+    return prof
+  }, [])
 
   useEffect(() => {
-    // 1. Check for an existing session on mount (handles page refresh while logged in).
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      if (session?.user) {
-        setUser(session.user)
-        const prof = await fetchProfile(session.user.id)
-        setProfile(prof)
-      }
-      setLoading(false)
-    })
+    let active = true
 
-    // 2. Subscribe to auth state changes (login, logout, token refresh, signup).
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (_event, session) => {
-        if (session?.user) {
-          setUser(session.user)
-          const prof = await fetchProfile(session.user.id)
-          setProfile(prof)
+    async function initSession() {
+      try {
+        const { data: { session } } = await supabase.auth.getSession()
+        if (!active) return
+
+        const sessionUser = session?.user ?? null
+        userRef.current = sessionUser
+        setUser(sessionUser)
+
+        if (sessionUser) {
+          const prof = await fetchProfileRow(sessionUser.id)
+          if (active) setProfile(prof)
         } else {
-          setUser(null)
           setProfile(null)
         }
-        // After the first getSession() resolves, loading is already false.
-        // Subsequent onAuthStateChange events should not re-enable loading to avoid
-        // flashing the loading state on every token refresh.
-        setLoading(false)
+      } finally {
+        if (active) setLoading(false)
       }
-    )
+    }
+
+    initSession()
+
+    // Keep callback synchronous to avoid Supabase auth lock deadlocks;
+    // defer profile fetch to the next tick when a session user is present.
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return
+
+      const sessionUser = session?.user ?? null
+      userRef.current = sessionUser
+      setUser(sessionUser)
+
+      if (!sessionUser) {
+        setProfile(null)
+        setLoading(false)
+        return
+      }
+
+      setTimeout(() => {
+        if (!active) return
+        fetchProfileRow(sessionUser.id).then((prof) => {
+          if (active && userRef.current?.id === sessionUser.id) {
+            setProfile(prof)
+          }
+        })
+      }, 0)
+    })
 
     return () => {
+      active = false
       subscription.unsubscribe()
     }
   }, [])
 
-  /**
-   * Sign the current user out. The consuming page is responsible for
-   * redirecting to /login after calling this.
-   */
-  async function logout() {
+  const logout = useCallback(async () => {
     await supabase.auth.signOut()
-    // onAuthStateChange fires after signOut and clears user/profile state.
-  }
+    userRef.current = null
+    setUser(null)
+    setProfile(null)
+  }, [])
 
   return (
     <AuthContext.Provider value={{ user, profile, loading, logout, reloadProfile }}>

@@ -1,11 +1,6 @@
 /**
  * ReportPanel — one-click AI class report section with deliberate loading state,
  * ranked GapReportCards, empty states, data-only fallback notice, and aria-live announcements.
- *
- * Props:
- *  - classId: string
- *  - onGenerate: (classId: string) => Promise<Report>
- *  - studentCount: number (optional fallback denominator for evidence line)
  */
 import { useState, useRef, useEffect } from 'react'
 import Button from '../common/Button.jsx'
@@ -76,28 +71,21 @@ export default function ReportPanel({ classId, onGenerate, studentCount }) {
 
   return (
     <section aria-label="Class report" className="flex flex-col gap-5">
-      {/* Live region for screen readers */}
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {announcement}
       </div>
 
-      {/* Section header */}
       <div>
-        <h2
-          className="font-display text-xl font-medium"
-          style={{ color: '#16293B' }}
-        >
+        <h2 className="font-display text-xl font-medium text-ink">
           Class report
         </h2>
-        <p className="text-sm mt-1" style={{ color: '#8A94A6' }}>
+        <p className="text-sm mt-1 text-slate">
           A short summary of where your class is struggling most and what to try next.
         </p>
       </div>
 
-      {/* Error banner strictly above the button */}
       {error && <ErrorBanner>{error}</ErrorBanner>}
 
-      {/* Initial / retry action button */}
       {(!report || error) && !generating && (
         <div>
           <Button onClick={handleGenerate} variant="primary">
@@ -106,15 +94,11 @@ export default function ReportPanel({ classId, onGenerate, studentCount }) {
         </div>
       )}
 
-      {/* Deliberate generating state */}
       {generating && (
         <div className="flex flex-col gap-5" aria-busy="true">
-          <div
-            className="rounded-2xl border py-6 px-6 flex items-center justify-center gap-3 text-center"
-            style={{ backgroundColor: '#FDFCF9', borderColor: '#E2DED8' }}
-          >
+          <div className="rounded-2xl border border-border bg-surface py-6 px-6 flex items-center justify-center gap-3 text-center">
             <Spinner color="amber" size={18} />
-            <p className="text-sm font-medium" style={{ color: '#26313D' }}>
+            <p className="text-sm font-medium text-charcoal">
               Reading your class&apos;s results…
             </p>
           </div>
@@ -123,8 +107,7 @@ export default function ReportPanel({ classId, onGenerate, studentCount }) {
             {[0, 1, 2].map(idx => (
               <div
                 key={idx}
-                className="rounded-2xl border p-6 flex flex-col gap-4"
-                style={{ backgroundColor: '#FDFCF9', borderColor: '#E2DED8' }}
+                className="rounded-2xl border border-border bg-surface p-6 flex flex-col gap-4"
               >
                 <div className="flex items-center gap-3.5">
                   <SkeletonBlock width="24px" height="28px" radius="0.375rem" />
@@ -137,10 +120,7 @@ export default function ReportPanel({ classId, onGenerate, studentCount }) {
                   <SkeletonBlock width="100%" height="14px" radius="0.25rem" />
                   <SkeletonBlock width="88%" height="14px" radius="0.25rem" />
                 </div>
-                <div
-                  className="rounded-r-lg px-4 py-3.5"
-                  style={{ backgroundColor: '#F6F5F1', borderLeft: '3px solid #E2DED8' }}
-                >
+                <div className="rounded-r-lg px-4 py-3.5 bg-paper border-l-[3px] border-border">
                   <SkeletonBlock width="110px" height="12px" radius="0.25rem" className="mb-2" />
                   <SkeletonBlock width="94%" height="14px" radius="0.25rem" />
                 </div>
@@ -150,35 +130,20 @@ export default function ReportPanel({ classId, onGenerate, studentCount }) {
         </div>
       )}
 
-      {/* Report result */}
       {!generating && report && (
         <div className="flex flex-col gap-4">
           {report.reason === 'insufficient_data' ? (
-            <div
-              className="rounded-2xl border px-6 py-8 text-sm leading-relaxed"
-              style={{
-                backgroundColor: '#FDFCF9',
-                borderColor: '#E2DED8',
-                color: '#26313D',
-              }}
-            >
+            <div className="rounded-2xl border border-border bg-surface px-6 py-8 text-sm leading-relaxed text-charcoal">
               There isn&apos;t enough data yet. Reports need at least a few analysed answers.
             </div>
           ) : report.reason === 'no_significant_gaps' ? (
-            <div
-              className="rounded-2xl border px-6 py-8 text-sm font-medium leading-relaxed"
-              style={{
-                backgroundColor: 'color-mix(in srgb, #7A9B76 12%, #FDFCF9)',
-                borderColor: 'color-mix(in srgb, #7A9B76 30%, #E2DED8)',
-                color: 'color-mix(in srgb, #7A9B76 48%, #16293B)',
-              }}
-            >
+            <div className="rounded-2xl border border-sage-border bg-sage-light px-6 py-8 text-sm font-medium leading-relaxed text-sage-dark">
               No significant gaps found — your class is doing well.
             </div>
           ) : (
             <>
               {report.ai_generated === false && (
-                <p className="text-xs" style={{ color: '#8A94A6' }}>
+                <p className="text-xs text-slate">
                   Showing a data-only summary — AI suggestions weren&apos;t available.
                 </p>
               )}
@@ -195,9 +160,8 @@ export default function ReportPanel({ classId, onGenerate, studentCount }) {
             </>
           )}
 
-          {/* Footer metadata + quiet Regenerate button */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs">
-            <span style={{ color: '#8A94A6' }}>
+            <span className="text-slate">
               Generated {formatGeneratedTime(report.generated_at)} from {analysedCount}{' '}
               {analysedCount === 1 ? 'analysed answer' : 'analysed answers'}
             </span>

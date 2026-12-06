@@ -304,6 +304,21 @@ export async function loadClassDataset(classId) {
 }
 
 /**
+ * Loads the class dataset ONCE and returns both overview and heatmap payloads.
+ * Avoids running `loadClassDataset` twice when ClassInsightsPage loads.
+ *
+ * @param {string} classId
+ * @returns {Promise<{ overview: Object, heatmap: Object }>}
+ */
+export async function getClassDashboard(classId) {
+  const dataset = await loadClassDataset(classId);
+  return {
+    overview: buildOverview(dataset),
+    heatmap: buildHeatmap(dataset),
+  };
+}
+
+/**
  * Loads the class dataset and builds the teacher overview metrics.
  *
  * @param {string} classId

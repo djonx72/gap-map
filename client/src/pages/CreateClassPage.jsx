@@ -19,7 +19,7 @@ export default function CreateClassPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
-    
+
     if (!name.trim() || !subject.trim()) {
       setError('Both class name and subject are required.')
       return
@@ -34,7 +34,6 @@ export default function CreateClassPage() {
         subject: subject.trim(),
       })
 
-      // On success, redirect to the new class dashboard
       navigate(`/class/${newClass.id}`)
     } catch (err) {
       setError(err.message)
@@ -43,25 +42,21 @@ export default function CreateClassPage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center p-6" style={{ backgroundColor: '#F6F5F1' }}>
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-sm border p-8" style={{ borderColor: '#E2DED8', backgroundColor: '#FDFCF9' }}>
+    <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-paper">
+      <div className="w-full max-w-md bg-surface rounded-2xl shadow-sm border border-border p-8">
         <div className="mb-8 text-center">
           <div className="flex justify-center mb-6">
             <GapMapLogo size="md" />
           </div>
-          <h1 className="font-display text-2xl font-semibold mb-2" style={{ color: '#16293B' }}>
+          <h1 className="font-display text-2xl font-semibold mb-2 text-ink">
             Create a new class
           </h1>
-          <p className="text-sm" style={{ color: '#8A94A6' }}>
+          <p className="text-sm text-slate">
             Set up a space for your students to join.
           </p>
         </div>
 
-        {error && (
-          <ErrorBanner className="mb-6">
-            {error}
-          </ErrorBanner>
-        )}
+        {error && <ErrorBanner className="mb-6">{error}</ErrorBanner>}
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-5">
           <FormField

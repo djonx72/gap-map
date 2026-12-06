@@ -2,6 +2,7 @@ import supabaseAdmin from '../lib/supabaseAdmin.js';
 import { verifyStudentEnrollment } from './classService.js';
 import { updateStudentProfile } from './studentProfileService.js';
 import { analyseAnswer } from '../ai/analyseAnswer.js';
+import { isUsableAnalysis } from './insightsCalculations.js';
 
 export const QUIZ_AI_CONCURRENCY = 5;
 
@@ -122,13 +123,13 @@ export const processQuizSubmission = async (studentId, answers) => {
     (existingSubsRes.data || []).map((s) => [s.question_id, s])
   );
 
-  // 3. Batch-check which existing submissions already have an AI analysis
+  // 3. Batch-check which existing submissions already have a usable AI analysis
   const existingSubIds = (existingSubsRes.data || []).map((s) => s.id);
   const analyzedSubIds = new Set();
   if (existingSubIds.length > 0) {
     const { data: existingAnalyses, error: analysesError } = await supabaseAdmin
       .from('ai_analyses')
-      .select('submission_id')
+      .select('submission_id, root_gap, confidence_score')
       .in('submission_id', existingSubIds);
 
     if (analysesError) {
@@ -140,7 +141,9 @@ export const processQuizSubmission = async (studentId, answers) => {
     }
 
     for (const row of existingAnalyses || []) {
-      analyzedSubIds.add(row.submission_id);
+      if (isUsableAnalysis(row)) {
+        analyzedSubIds.add(row.submission_id);
+      }
     }
   }
 
@@ -228,6 +231,13 @@ export const processQuizSubmission = async (studentId, answers) => {
           });
         } catch (err) {
           console.error(`[processQuizSubmission] AI call failed for question_id: ${question.id}`, err);
+          return null;
+        }
+
+        if (!isUsableAnalysis(aiResult)) {
+          console.warn(
+            `[processQuizSubmission] AI engine returned unusable fallback for question_id: ${question.id} — skipping ai_analyses insert so submission remains retryable.`
+          );
           return null;
         }
 
@@ -340,7 +350,7 @@ export const getSubmissionStatus = async (classId, studentId) => {
 
   const { data: aiAnalyses, error: analysesError } = await supabaseAdmin
     .from('ai_analyses')
-    .select('submission_id')
+    .select('submission_id, root_gap, confidence_score')
     .in('submission_id', submissionIds);
 
   if (analysesError) {
@@ -351,7 +361,9 @@ export const getSubmissionStatus = async (classId, studentId) => {
     throw err;
   }
 
-  const analyzedIds = new Set(aiAnalyses.map(a => a.submission_id));
+  const analyzedIds = new Set(
+    (aiAnalyses || []).filter((a) => isUsableAnalysis(a)).map((a) => a.submission_id)
+  );
   const answered = submissions.filter(s => analyzedIds.has(s.id)).length;
 
   return { completed: answered >= total, answered, total };
@@ -425,7 +437,7 @@ export const getStudentClassResults = async (classId, studentId) => {
     if (!submission) continue;
 
     const analysis = analysisBySubmissionId.get(submission.id);
-    if (!analysis) continue;
+    if (!analysis || !isUsableAnalysis(analysis)) continue;
 
     results.push({
       question_id: question.id,

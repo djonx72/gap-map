@@ -1,8 +1,6 @@
 import express from 'express';
 import { verifyToken } from '../middleware/verifyToken.js';
-// Rate limiting for /auth/* is applied at the path level in index.js via authLimiter.
-// Do NOT import or re-apply a per-route limiter here — that would stack two
-// differently-configured limiters on the same request and double-count hits.
+import { authLimiter } from '../middleware/rateLimiter.js';
 import * as authController from '../controllers/authController.js';
 
 const router = express.Router();
@@ -111,6 +109,6 @@ const router = express.Router();
  *             schema:
  *               $ref: '#/components/schemas/ErrorResponse'
  */
-router.post('/create-profile', verifyToken, authController.createProfile);
+router.post('/create-profile', verifyToken, authLimiter, authController.createProfile);
 
 export default router;

@@ -11,7 +11,7 @@ export default function JoinClassModal({ isOpen, onClose, onJoinSuccess, presele
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
-  
+
   const inputRef = useRef(null)
 
   useEffect(() => {
@@ -19,7 +19,6 @@ export default function JoinClassModal({ isOpen, onClose, onJoinSuccess, presele
       setCode('')
       setError('')
       setSuccessMsg('')
-      // Small delay to ensure render before focus
       setTimeout(() => inputRef.current?.focus(), 50)
     }
   }, [isOpen])
@@ -51,12 +50,11 @@ export default function JoinClassModal({ isOpen, onClose, onJoinSuccess, presele
       const response = await joinClass({ class_code: code })
 
       setSuccessMsg(`You've joined ${response.class.name}`)
-      
+
       if (onJoinSuccess) {
         onJoinSuccess(response.class.name)
       }
 
-      // Close after a short pause so user can read the success message
       setTimeout(() => {
         onClose()
       }, 1500)
@@ -68,22 +66,20 @@ export default function JoinClassModal({ isOpen, onClose, onJoinSuccess, presele
   }
 
   return (
-    <div 
+    <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm transition-opacity"
       role="dialog"
       aria-modal="true"
       aria-labelledby="join-class-title"
     >
-      <div 
-        className="bg-white rounded-xl shadow-xl w-full max-w-md p-6 overflow-hidden animate-fade-in"
-      >
-        <h2 id="join-class-title" className="text-xl font-semibold mb-2" style={{ color: '#16293B' }}>
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6 overflow-hidden">
+        <h2 id="join-class-title" className="text-xl font-semibold mb-2 text-ink">
           Join a class
         </h2>
-        <p className="text-sm mb-6" style={{ color: '#8A94A6' }}>
-          {preselectedClass 
-            ? `Enter the class code to join ${preselectedClass}.` 
-            : `Enter the class code your teacher gave you.`}
+        <p className="text-sm mb-6 text-slate">
+          {preselectedClass
+            ? `Enter the class code to join ${preselectedClass}.`
+            : 'Enter the class code your teacher gave you.'}
         </p>
 
         {error && (
@@ -93,9 +89,8 @@ export default function JoinClassModal({ isOpen, onClose, onJoinSuccess, presele
         )}
 
         {successMsg && (
-          <div 
-            className="mb-5 px-4 py-3 rounded-lg text-sm font-medium"
-            style={{ backgroundColor: '#EDF2EC', color: '#7A9B76', border: '1px solid #c7d8c5' }}
+          <div
+            className="mb-5 px-4 py-3 rounded-lg text-sm font-medium bg-sage-light text-sage-dark border border-sage-border"
             role="status"
             aria-live="polite"
           >
@@ -105,7 +100,7 @@ export default function JoinClassModal({ isOpen, onClose, onJoinSuccess, presele
 
         <form onSubmit={handleSubmit} noValidate>
           <div className="mb-6">
-            <label htmlFor="join-code-input" className="block text-sm font-medium mb-1.5" style={{ color: '#26313D' }}>
+            <label htmlFor="join-code-input" className="block text-sm font-medium mb-1.5 text-charcoal">
               Class code
             </label>
             <input
@@ -115,20 +110,7 @@ export default function JoinClassModal({ isOpen, onClose, onJoinSuccess, presele
               value={code}
               onChange={(e) => setCode(e.target.value)}
               placeholder="e.g. X7K2P9"
-              className="w-full px-4 py-2.5 rounded-lg border outline-none transition-all duration-150"
-              style={{
-                borderColor: '#E2DED8',
-                backgroundColor: '#FFFFFF',
-                color: '#16293B'
-              }}
-              onFocus={e => {
-                e.currentTarget.style.borderColor = '#16293B'
-                e.currentTarget.style.boxShadow = '0 0 0 1px #16293B'
-              }}
-              onBlur={e => {
-                e.currentTarget.style.borderColor = '#E2DED8'
-                e.currentTarget.style.boxShadow = 'none'
-              }}
+              className="w-full px-4 py-2.5 rounded-lg border border-border bg-white text-ink outline-none transition-all duration-150 focus:border-ink focus:ring-1 focus:ring-ink"
               disabled={loading || !!successMsg}
               required
             />

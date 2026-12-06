@@ -4,12 +4,12 @@ import * as profileService from '../services/profileService.js';
 /**
  * createProfile — POST /auth/create-profile
  *
- * Creates the profiles row for a newly registered user and, for students,
- * validates the class code and performs the enrolment.
+ * Creates the profiles row for a newly registered user after resolving their
+ * school code.
  *
- * Middleware applied before this handler (see app.js & routes/auth.js):
- *  1. authLimiter — rate-limits /auth/* to 10 requests per 15 min per IP
- *  2. verifyToken — validates the Bearer token and sets req.user
+ * Middleware applied before this handler (see routes/auth.js):
+ *  1. verifyToken — validates the Bearer token and sets req.user
+ *  2. authLimiter — rate-limits /auth/create-profile per authenticated user
  *
  * @param {import('express').Request}  req
  * @param {import('express').Response} res

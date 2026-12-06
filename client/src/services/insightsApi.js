@@ -3,6 +3,13 @@
  */
 import { apiRequest } from './apiClient.js'
 
+export async function getDashboard({ accessToken, classId }) {
+  return apiRequest(`/insights/${encodeURIComponent(classId)}/dashboard`, {
+    accessToken,
+    fallbackError: 'Could not load class insights.',
+  })
+}
+
 export async function getOverview({ accessToken, classId }) {
   return apiRequest(`/insights/${encodeURIComponent(classId)}/overview`, {
     accessToken,

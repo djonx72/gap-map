@@ -1,3 +1,5 @@
+const stripHtmlTags = (str) => str.replace(/<[^>]*>/g, '');
+
 export const validateCreateClassInput = (body) => {
   if (!body) return { isValid: false, error: 'Request body is required.' };
   
@@ -6,8 +8,8 @@ export const validateCreateClassInput = (body) => {
   if (!name || typeof name !== 'string') return { isValid: false, error: 'Name is required and must be a string.' };
   if (!subject || typeof subject !== 'string') return { isValid: false, error: 'Subject is required and must be a string.' };
   
-  name = name.trim();
-  subject = subject.trim();
+  name = stripHtmlTags(name).trim();
+  subject = stripHtmlTags(subject).trim();
   
   if (name.length === 0) return { isValid: false, error: 'Name cannot be empty.' };
   if (subject.length === 0) return { isValid: false, error: 'Subject cannot be empty.' };

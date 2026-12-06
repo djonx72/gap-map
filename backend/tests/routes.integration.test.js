@@ -164,5 +164,46 @@ describe('Express routes integration', () => {
 
     expect(res.status).toBe(403);
     expect(res.body.error).toMatch(/own account/i);
+    // RateLimit headers confirm authLimiter ran after verifyToken
+    expect(res.headers['ratelimit-limit']).toBeDefined();
+  });
+
+  it('returns 403 (not 500) when CORS rejects an unlisted origin', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const res = await request(app)
+      .get('/')
+      .set('Origin', 'https://evil-unlisted-origin.example');
+
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe('Origin not allowed.');
+
+    warnSpy.mockRestore();
+    errSpy.mockRestore();
+  });
+
+  it('GET /insights/:classId/dashboard rejects students with 403', async () => {
+    mockGetUser.mockResolvedValueOnce({
+      data: { user: { id: VALID_USER_ID } },
+      error: null,
+    });
+    mockFrom.mockReturnValueOnce({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: { id: VALID_USER_ID, role: 'student', school_id: 's1', full_name: 'Ama' },
+            error: null,
+          }),
+        }),
+      }),
+    });
+
+    const res = await request(app)
+      .get(`/insights/${VALID_CLASS_ID}/dashboard`)
+      .set('Authorization', 'Bearer student-token');
+
+    expect(res.status).toBe(403);
+    expect(res.body.error).toMatch(/Only teachers/i);
   });
 });

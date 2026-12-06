@@ -14,6 +14,8 @@ function renderWithRouter(allowedRole) {
     <MemoryRouter initialEntries={['/protected']}>
       <Routes>
         <Route path="/login" element={<div>Login Page</div>} />
+        <Route path="/student-dashboard" element={<div>Student Dashboard</div>} />
+        <Route path="/teacher-dashboard" element={<div>Teacher Dashboard</div>} />
         <Route
           path="/protected"
           element={
@@ -40,10 +42,20 @@ describe('ProtectedRoute', () => {
     expect(screen.getByText('Login Page')).toBeInTheDocument()
   })
 
-  it('redirects users with a mismatched role to /login', () => {
+  it('redirects users with a mismatched valid role to their own dashboard', () => {
     useAuth.mockReturnValue({
       user: { id: 'u1' },
       profile: { role: 'student' },
+      loading: false,
+    })
+    renderWithRouter('teacher')
+    expect(screen.getByText('Student Dashboard')).toBeInTheDocument()
+  })
+
+  it('redirects authenticated users with no profile to /login', () => {
+    useAuth.mockReturnValue({
+      user: { id: 'u1' },
+      profile: null,
       loading: false,
     })
     renderWithRouter('teacher')

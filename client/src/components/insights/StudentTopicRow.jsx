@@ -1,9 +1,5 @@
 /**
  * StudentTopicRow — single student performance row on TopicInsightsPage.
- *
- * Props:
- *  - classId: string
- *  - student: { id, full_name, attempts, correct, accuracy, level }
  */
 import { Link } from 'react-router-dom'
 import LevelChip from './LevelChip.jsx'
@@ -18,28 +14,23 @@ export default function StudentTopicRow({ classId, student }) {
       : null
 
   return (
-    <div
-      className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b last:border-b-0"
-      style={{ borderColor: '#EFECE6' }}
-    >
+    <div className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-border-subtle last:border-b-0">
       <Link
         to={`/class/${classId}/insights/students/${student.id}`}
-        className="text-sm font-medium underline-offset-4 hover:underline transition-colors duration-150 truncate"
-        style={{ color: noAttempts ? '#8A94A6' : '#16293B' }}
+        className={`text-sm font-medium underline-offset-4 hover:underline transition-colors duration-150 truncate ${
+          noAttempts ? 'text-slate' : 'text-ink'
+        }`}
       >
         {student.full_name}
       </Link>
 
       {noAttempts ? (
-        <span className="text-xs" style={{ color: '#8A94A6' }}>
+        <span className="text-xs text-slate">
           Hasn&apos;t answered yet
         </span>
       ) : (
         <div className="flex items-center gap-3.5 shrink-0">
-          <span
-            className="text-xs font-semibold tabular-nums"
-            style={{ color: '#26313D' }}
-          >
+          <span className="text-xs font-semibold tabular-nums text-charcoal">
             {pct}
           </span>
           <LevelChip level={student.level} />

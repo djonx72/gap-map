@@ -25,6 +25,7 @@ import QuizPage from '../pages/QuizPage.jsx'
 describe('QuizPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    sessionStorage.clear()
   })
 
   it('renders the true DifficultyBadge level, validates non-empty answers, and submits the quiz', async () => {
@@ -91,5 +92,50 @@ describe('QuizPage', () => {
       })
     })
     expect(await screen.findByText('Results Page')).toBeInTheDocument()
+  })
+
+  it('supports navigating back with Previous and persists draft answers in sessionStorage', async () => {
+    const user = userEvent.setup()
+
+    mockGetQuizQuestions.mockResolvedValueOnce([
+      {
+        id: 'q1',
+        topic: 'Fractions',
+        type: 'short',
+        difficulty: 'easy',
+        content: 'What is 1/2 + 1/2?',
+        options: null,
+      },
+      {
+        id: 'q2',
+        topic: 'Algebra',
+        type: 'short',
+        difficulty: 'medium',
+        content: 'Solve 2x = 10',
+        options: null,
+      },
+    ])
+
+    render(
+      <MemoryRouter initialEntries={['/student/class/cls-draft/quiz']}>
+        <Routes>
+          <Route path="/student/class/:id/quiz" element={<QuizPage />} />
+        </Routes>
+      </MemoryRouter>
+    )
+
+    expect(await screen.findByText('What is 1/2 + 1/2?')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /previous/i })).not.toBeInTheDocument()
+
+    await user.type(screen.getByPlaceholderText(/type your answer/i), '1')
+    await user.click(screen.getByRole('button', { name: /next question/i }))
+
+    expect(await screen.findByText('Solve 2x = 10')).toBeInTheDocument()
+    expect(JSON.parse(sessionStorage.getItem('gapmap_quiz_draft_cls-draft'))).toEqual({ q1: '1' })
+
+    // Navigate back with Previous and confirm Q1 answer is preserved
+    await user.click(screen.getByRole('button', { name: /previous/i }))
+    expect(await screen.findByText('What is 1/2 + 1/2?')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText(/type your answer/i)).toHaveValue('1')
   })
 })

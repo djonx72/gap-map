@@ -10,28 +10,29 @@ import AuthButton from '../components/auth/AuthButton.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import supabase from '../lib/supabaseClient.js'
 import { useAuth } from '../hooks/useAuth.js'
+import { getDashboardPathForRole } from '../utils/validation.js'
 
 export default function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { profile } = useAuth()
+  const { user, profile, loading: authLoading, reloadProfile } = useAuth()
   const statusMessage = location.state?.message || ''
 
-  const [email, setEmail]               = useState('')
-  const [password, setPassword]         = useState('')
-  const [showPw, setShowPw]             = useState(false)
-  const [loading, setLoading]           = useState(false)
-  const [error, setError]               = useState('')
-  const [loginSuccess, setLoginSuccess] = useState(false)
+  const [email, setEmail]       = useState('')
+  const [password, setPassword] = useState('')
+  const [showPw, setShowPw]     = useState(false)
+  const [loading, setLoading]   = useState(false)
+  const [error, setError]       = useState('')
 
+  // Redirect already-authenticated users with a valid profile straight to their dashboard
   useEffect(() => {
-    if (loginSuccess && profile) {
-      navigate(
-        profile.role === 'teacher' ? '/teacher-dashboard' : '/student-dashboard',
-        { replace: true }
-      )
+    if (!authLoading && user && profile?.role) {
+      const dest = getDashboardPathForRole(profile.role)
+      if (dest !== '/login') {
+        navigate(dest, { replace: true })
+      }
     }
-  }, [loginSuccess, profile, navigate])
+  }, [authLoading, user, profile, navigate])
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -44,7 +45,7 @@ export default function LoginPage() {
 
     setLoading(true)
 
-    const { error: signInError } = await supabase.auth.signInWithPassword({
+    const { data, error: signInError } = await supabase.auth.signInWithPassword({
       email,
       password,
     })
@@ -55,7 +56,17 @@ export default function LoginPage() {
       return
     }
 
-    setLoginSuccess(true)
+    const loadedProfile = await reloadProfile(data.user?.id)
+    if (!loadedProfile?.role) {
+      await supabase.auth.signOut()
+      setError(
+        'Your account profile is incomplete. Please contact your school administrator or sign up again.'
+      )
+      setLoading(false)
+      return
+    }
+
+    navigate(getDashboardPathForRole(loadedProfile.role), { replace: true })
   }
 
   return (
@@ -79,7 +90,7 @@ export default function LoginPage() {
         <div
           role="status"
           aria-live="polite"
-          className="mb-5 px-4 py-3 rounded-lg text-sm font-medium bg-[#EAF3EA] text-[#3A6E37] border border-[#b8d9b6]"
+          className="mb-5 px-4 py-3 rounded-lg text-sm font-medium bg-sage-light text-sage-dark border border-sage-border"
         >
           {statusMessage}
         </div>

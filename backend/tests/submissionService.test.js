@@ -21,6 +21,7 @@ vi.mock('../services/studentProfileService.js', () => ({
 import {
   mapWithConcurrency,
   processQuizSubmission,
+  getSubmissionStatus,
 } from '../services/submissionService.js';
 
 describe('mapWithConcurrency', () => {
@@ -223,5 +224,142 @@ describe('processQuizSubmission', () => {
     // Both Q1 and Q3 persisted to ai_analyses & updated student_profiles
     expect(insertedAnalyses).toHaveLength(2);
     expect(mockUpdateStudentProfile).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not persist unusable AI fallback analyses so failed submissions remain retryable', async () => {
+    const insertedAnalyses = [];
+
+    mockFrom.mockImplementation((table) => {
+      if (table === 'questions') {
+        return {
+          select: () => ({
+            in: async () => ({
+              data: [
+                {
+                  id: Q1,
+                  class_id: CLASS_ID,
+                  topic: 'Fractions',
+                  type: 'short',
+                  difficulty: 'easy',
+                  content: '1/2 + 1/4',
+                  correct_answer: '3/4',
+                  options: null,
+                },
+              ],
+              error: null,
+            }),
+          }),
+        };
+      }
+      if (table === 'class_enrollments') {
+        return {
+          select: () => ({
+            eq: () => ({
+              in: async () => ({ data: [{ class_id: CLASS_ID }], error: null }),
+            }),
+          }),
+        };
+      }
+      if (table === 'classes') {
+        return {
+          select: () => ({
+            in: async () => ({ data: [{ id: CLASS_ID, subject: 'Mathematics' }], error: null }),
+          }),
+        };
+      }
+      if (table === 'submissions') {
+        return {
+          select: () => ({
+            eq: () => ({
+              in: async () => ({ data: [], error: null }),
+            }),
+          }),
+          insert: () => ({
+            select: () => ({
+              single: async () => ({ data: { id: 'sub-fail-1' }, error: null }),
+            }),
+          }),
+        };
+      }
+      if (table === 'ai_analyses') {
+        return {
+          insert: async (rows) => {
+            insertedAnalyses.push(...rows);
+            return { error: null };
+          },
+        };
+      }
+      throw new Error(`Unexpected table: ${table}`);
+    });
+
+    mockAnalyseAnswer.mockResolvedValueOnce({
+      submission_id: 'sub-fail-1',
+      is_correct: false,
+      root_gap: 'Unable to diagnose — AI engine error',
+      explanation: 'We could not analyse your answer right now.',
+      teacher_report: 'AI engine failed.',
+      confidence_score: 0.0,
+    });
+
+    const results = await processQuizSubmission(STUDENT_ID, [
+      { question_id: Q1, answer_content: '3/4' },
+    ]);
+
+    expect(results).toEqual([]);
+    expect(insertedAnalyses).toHaveLength(0);
+    expect(mockUpdateStudentProfile).not.toHaveBeenCalled();
+  });
+
+  it('getSubmissionStatus only counts usable analyses toward completion', async () => {
+    mockFrom.mockImplementation((table) => {
+      if (table === 'class_enrollments') {
+        return {
+          select: () => ({
+            eq: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({ data: { id: 'enr-1' }, error: null }),
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === 'questions') {
+        return {
+          select: () => ({
+            eq: async () => ({ data: [{ id: Q1 }, { id: Q2 }], error: null }),
+          }),
+        };
+      }
+      if (table === 'submissions') {
+        return {
+          select: () => ({
+            eq: () => ({
+              in: async () => ({ data: [{ id: 's1' }, { id: 's2' }], error: null }),
+            }),
+          }),
+        };
+      }
+      if (table === 'ai_analyses') {
+        return {
+          select: () => ({
+            in: async () => ({
+              data: [
+                { submission_id: 's1', root_gap: null, confidence_score: 0.95 },
+                {
+                  submission_id: 's2',
+                  root_gap: 'Unable to diagnose — AI engine error',
+                  confidence_score: 0.0,
+                },
+              ],
+              error: null,
+            }),
+          }),
+        };
+      }
+      throw new Error(`Unexpected table: ${table}`);
+    });
+
+    const status = await getSubmissionStatus(CLASS_ID, STUDENT_ID);
+    expect(status).toEqual({ completed: false, answered: 1, total: 2 });
   });
 });

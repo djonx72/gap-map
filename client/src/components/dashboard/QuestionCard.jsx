@@ -1,13 +1,5 @@
 /**
  * QuestionCard — a single question bank row.
- *
- * Props:
- *  - type: 'mcq' | 'short' | 'long' | 'math'
- *  - difficulty: 'easy' | 'medium' | 'hard'
- *  - topic: string
- *  - contentPreview: string
- *  - correct_answer: string — the correct answer text (all types)
- *  - options: string[] | undefined — the 4 MCQ option strings [A, B, C, D] (mcq only)
  */
 import { useState } from 'react'
 import TypeBadge from './TypeBadge.jsx'
@@ -17,30 +9,19 @@ export default function QuestionCard({ type, difficulty, topic, contentPreview, 
   const [expanded, setExpanded] = useState(false)
 
   return (
-    <div
-      className="p-5 rounded-xl border flex flex-col sm:flex-row sm:items-start gap-4"
-      style={{
-        backgroundColor: '#FDFCF9',
-        borderColor: '#E2DED8',
-      }}
-    >
+    <div className="p-5 rounded-xl border border-border bg-surface flex flex-col sm:flex-row sm:items-start gap-4">
       <div className="flex-1 min-w-0">
-        {/* ── Collapsed header — unchanged appearance ────────────────────────── */}
         <div className="flex items-center gap-2 mb-2">
           <TypeBadge type={type} />
           <DifficultyBadge level={difficulty} />
-          <span className="text-sm font-medium ml-2" style={{ color: '#8A94A6' }}>
+          <span className="text-sm font-medium ml-2 text-slate">
             {topic}
           </span>
         </div>
-        <p
-          className="text-sm leading-relaxed truncate"
-          style={{ color: '#26313D' }}
-        >
+        <p className="text-sm leading-relaxed truncate text-charcoal">
           {contentPreview}
         </p>
 
-        {/* ── Show/Hide toggle ───────────────────────────────────────────────── */}
         <button
           type="button"
           aria-expanded={expanded}
@@ -50,24 +31,15 @@ export default function QuestionCard({ type, difficulty, topic, contentPreview, 
           {expanded ? 'Hide answer' : 'Show answer'}
         </button>
 
-        {/* ── Expandable answer section ──────────────────────────────────────── */}
         <div
-          style={{
-            display: 'grid',
-            gridTemplateRows: expanded ? '1fr' : '0fr',
-            opacity: expanded ? 1 : 0,
-            transition: 'grid-template-rows 220ms ease, opacity 200ms ease',
-          }}
+          className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+            expanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+          }`}
           aria-hidden={!expanded}
         >
-          {/* Inner wrapper needed for grid-template-rows animation to work */}
-          <div style={{ overflow: 'hidden' }}>
-            <div
-              className="mt-4 pt-4"
-              style={{ borderTop: '1px solid #E4E2D8' }}
-            >
+          <div className="overflow-hidden">
+            <div className="mt-4 pt-4 border-t border-border">
               {type === 'mcq' && Array.isArray(options) ? (
-                // MCQ: show all 4 options, correct one distinguished by weight + sage left border
                 <ul className="flex flex-col gap-2" role="list">
                   {options.map((option, i) => {
                     const label = ['A', 'B', 'C', 'D'][i]
@@ -75,18 +47,16 @@ export default function QuestionCard({ type, difficulty, topic, contentPreview, 
                     return (
                       <li
                         key={label}
-                        className="flex items-start gap-2.5 pl-3 py-0.5 text-sm rounded-sm"
-                        style={{
-                          borderLeft: isCorrect
-                            ? '3px solid #7A9B76'
-                            : '3px solid transparent',
-                          fontWeight: isCorrect ? 600 : 400,
-                          color: isCorrect ? '#26313D' : '#8A94A6',
-                        }}
+                        className={`flex items-start gap-2.5 pl-3 py-0.5 text-sm rounded-sm border-l-[3px] ${
+                          isCorrect
+                            ? 'border-sage font-semibold text-charcoal'
+                            : 'border-transparent font-normal text-slate'
+                        }`}
                       >
                         <span
-                          className="shrink-0 text-xs font-semibold w-4"
-                          style={{ color: isCorrect ? '#7A9B76' : '#8A94A6' }}
+                          className={`shrink-0 text-xs font-semibold w-4 ${
+                            isCorrect ? 'text-sage' : 'text-slate'
+                          }`}
                         >
                           {label}.
                         </span>
@@ -96,15 +66,7 @@ export default function QuestionCard({ type, difficulty, topic, contentPreview, 
                   })}
                 </ul>
               ) : (
-                // short / long / math: show correct_answer text, preserving line breaks for math
-                <p
-                  className="text-sm leading-relaxed"
-                  style={{
-                    color: '#26313D',
-                    whiteSpace: 'pre-wrap',  // preserves step-per-line formatting for math
-                    wordBreak: 'break-word',
-                  }}
-                >
+                <p className="text-sm leading-relaxed text-charcoal whitespace-pre-wrap break-words">
                   {correct_answer}
                 </p>
               )}

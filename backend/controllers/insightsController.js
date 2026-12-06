@@ -34,6 +34,22 @@ async function authorizeTeacherClassAccess(req, res, classId) {
 }
 
 /**
+ * GET /insights/:classId/dashboard
+ * Returns both overview and heatmap from a single dataset load for the owning teacher.
+ */
+export const getClassDashboard = async (req, res, next) => {
+  try {
+    const { classId } = req.params;
+    if (!(await authorizeTeacherClassAccess(req, res, classId))) return;
+
+    const dashboard = await insightsService.getClassDashboard(classId);
+    return res.status(200).json(dashboard);
+  } catch (err) {
+    return next(err);
+  }
+};
+
+/**
  * GET /insights/:classId/overview
  * Returns high-level class mastery metrics for the owning teacher.
  */

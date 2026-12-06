@@ -2,24 +2,19 @@
  * TopicInsightsPage — topic-level insights view for teachers.
  *
  * Route: /class/:classId/insights/topic?key=...
- * Displays:
- *  - DashboardNav
- *  - TopicSummaryHeader
- *  - "Where students are going wrong" (CommonGapsList)
- *  - "Students" (StudentTopicRows, weakest first)
- *  - "Questions on this topic" (QuestionPerformanceRows)
  */
-import { useState, useEffect, useCallback, useRef } from 'react'
-import { useParams, useSearchParams, useNavigate, Link } from 'react-router-dom'
+import { useCallback } from 'react'
+import { useParams, useSearchParams, Link } from 'react-router-dom'
 import DashboardNav from '../components/dashboard/DashboardNav.jsx'
 import EmptyState from '../components/dashboard/EmptyState.jsx'
+import BackLink from '../components/common/BackLink.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import SkeletonBlock from '../components/common/SkeletonBlock.jsx'
 import TopicSummaryHeader from '../components/insights/TopicSummaryHeader.jsx'
 import CommonGapsList from '../components/insights/CommonGapsList.jsx'
 import StudentTopicRow from '../components/insights/StudentTopicRow.jsx'
 import QuestionPerformanceRow from '../components/insights/QuestionPerformanceRow.jsx'
-import { useAuth } from '../hooks/useAuth.js'
+import { useAsync } from '../hooks/useAsync.js'
 import { getTopicDetail } from '../services/insightsApi.js'
 
 const EMPTY_LIST = []
@@ -27,82 +22,30 @@ const EMPTY_LIST = []
 export default function TopicInsightsPage() {
   const { classId } = useParams()
   const [searchParams] = useSearchParams()
-  const topicKey = searchParams.get('key') ?? ''
-  const navigate = useNavigate()
-  const { profile, logout } = useAuth()
+  const topicKey = (searchParams.get('key') ?? '').trim()
 
-  const [data, setData] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
-  const [notFound, setNotFound] = useState(false)
+  const loadTopicFn = useCallback(
+    () => getTopicDetail({ classId, key: topicKey }),
+    [classId, topicKey]
+  )
+  const { data, loading, error, status, reload: loadTopic } = useAsync(loadTopicFn, {
+    enabled: Boolean(topicKey),
+  })
 
-  const mountedRef = useRef(true)
-
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-    }
-  }, [])
-
-  const loadTopic = useCallback(async () => {
-    if (!topicKey.trim()) {
-      setLoading(false)
-      setError(null)
-      setNotFound(true)
-      return
-    }
-    setLoading(true)
-    setError(null)
-    setNotFound(false)
-    try {
-      const result = await getTopicDetail({ classId, key: topicKey })
-      if (mountedRef.current) setData(result)
-    } catch (err) {
-      if (!mountedRef.current) return
-      if (err?.status === 404) {
-        setNotFound(true)
-      } else {
-        setError(err?.message || 'Could not load topic insights.')
-      }
-    } finally {
-      if (mountedRef.current) setLoading(false)
-    }
-  }, [classId, topicKey])
-
-  useEffect(() => {
-    loadTopic()
-  }, [loadTopic])
-
-  async function handleLogout() {
-    await logout()
-    navigate('/login', { replace: true })
-  }
-
-  const userName = profile?.full_name ?? 'Teacher'
-  const userRole = profile?.role ?? 'teacher'
+  const notFound = !topicKey || status === 404
   const commonGaps = data?.common_gaps ?? EMPTY_LIST
   const students = data?.students ?? EMPTY_LIST
   const questions = data?.questions ?? EMPTY_LIST
 
   return (
-    <div
-      className="min-h-screen flex flex-col overflow-x-hidden"
-      style={{ backgroundColor: '#F6F5F1' }}
-    >
-      <DashboardNav userName={userName} role={userRole} onLogout={handleLogout} />
+    <div className="min-h-screen flex flex-col overflow-x-hidden bg-paper">
+      <DashboardNav />
 
       <main className="flex-1 w-full max-w-4xl mx-auto px-6 py-8 md:py-12 min-w-0 flex flex-col gap-10">
         {notFound ? (
           <section className="flex flex-col gap-6">
             <div>
-              <Link
-                to={`/class/${classId}/insights`}
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-slate hover:text-ink transition-colors duration-150"
-              >
-                <span aria-hidden="true">←</span>
-                Back to insights
-              </Link>
+              <BackLink to={`/class/${classId}/insights`}>Back to insights</BackLink>
             </div>
             <EmptyState
               heading="We couldn't find that topic."
@@ -111,8 +54,7 @@ export default function TopicInsightsPage() {
                   There are no questions recorded under this topic in your class.
                   <Link
                     to={`/class/${classId}/insights`}
-                    className="font-medium underline underline-offset-4"
-                    style={{ color: '#16293B' }}
+                    className="font-medium underline underline-offset-4 text-ink"
                   >
                     Return to class insights
                   </Link>
@@ -123,21 +65,14 @@ export default function TopicInsightsPage() {
         ) : error ? (
           <section className="flex flex-col gap-6">
             <div>
-              <Link
-                to={`/class/${classId}/insights`}
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-slate hover:text-ink transition-colors duration-150"
-              >
-                <span aria-hidden="true">←</span>
-                Back to insights
-              </Link>
+              <BackLink to={`/class/${classId}/insights`}>Back to insights</BackLink>
             </div>
             <ErrorBanner className="flex flex-wrap items-center justify-between gap-3">
               <span>{error}</span>
               <button
                 type="button"
                 onClick={loadTopic}
-                className="text-sm font-semibold underline underline-offset-2 cursor-pointer"
-                style={{ color: '#C0463E' }}
+                className="text-sm font-semibold underline underline-offset-2 cursor-pointer text-brick"
               >
                 Try again
               </button>
@@ -152,26 +87,20 @@ export default function TopicInsightsPage() {
               loading={loading}
             />
 
-            {/* Common gaps */}
             <section aria-label="Where students are going wrong">
-              <h2
-                className="font-display text-xl font-medium mb-4"
-                style={{ color: '#16293B' }}
-              >
+              <h2 className="font-display text-xl font-medium mb-4 text-ink">
                 Where students are going wrong
               </h2>
 
               {loading ? (
                 <div
-                  className="rounded-2xl border overflow-hidden"
-                  style={{ backgroundColor: '#FDFCF9', borderColor: '#E2DED8' }}
+                  className="rounded-2xl border border-border bg-surface overflow-hidden"
                   aria-busy="true"
                 >
                   {[0, 1, 2].map(idx => (
                     <div
                       key={idx}
-                      className="px-5 py-4 border-b last:border-b-0 flex flex-col gap-2.5"
-                      style={{ borderColor: '#EFECE6' }}
+                      className="px-5 py-4 border-b border-border-subtle last:border-b-0 flex flex-col gap-2.5"
                     >
                       <div className="flex items-center justify-between gap-4">
                         <SkeletonBlock width="70%" height="16px" radius="0.25rem" />
@@ -186,26 +115,20 @@ export default function TopicInsightsPage() {
               )}
             </section>
 
-            {/* Students */}
             <section aria-label="Students on this topic">
-              <h2
-                className="font-display text-xl font-medium mb-4"
-                style={{ color: '#16293B' }}
-              >
+              <h2 className="font-display text-xl font-medium mb-4 text-ink">
                 Students
               </h2>
 
               {loading ? (
                 <div
-                  className="rounded-2xl border overflow-hidden"
-                  style={{ backgroundColor: '#FDFCF9', borderColor: '#E2DED8' }}
+                  className="rounded-2xl border border-border bg-surface overflow-hidden"
                   aria-busy="true"
                 >
                   {[0, 1, 2, 3, 4, 5].map(idx => (
                     <div
                       key={idx}
-                      className="px-5 py-3.5 flex items-center justify-between gap-4 border-b last:border-b-0"
-                      style={{ borderColor: '#EFECE6' }}
+                      className="px-5 py-3.5 flex items-center justify-between gap-4 border-b border-border-subtle last:border-b-0"
                     >
                       <SkeletonBlock width="140px" height="16px" radius="0.25rem" />
                       <div className="flex items-center gap-3">
@@ -221,10 +144,7 @@ export default function TopicInsightsPage() {
                   body="Once students join and answer questions on this topic, their results will appear here."
                 />
               ) : (
-                <div
-                  className="rounded-2xl border overflow-hidden"
-                  style={{ backgroundColor: '#FDFCF9', borderColor: '#E2DED8' }}
-                >
+                <div className="rounded-2xl border border-border bg-surface overflow-hidden">
                   {students.map(student => (
                     <StudentTopicRow key={student.id} classId={classId} student={student} />
                   ))}
@@ -232,26 +152,20 @@ export default function TopicInsightsPage() {
               )}
             </section>
 
-            {/* Questions on this topic */}
             <section aria-label="Questions on this topic">
-              <h2
-                className="font-display text-xl font-medium mb-4"
-                style={{ color: '#16293B' }}
-              >
+              <h2 className="font-display text-xl font-medium mb-4 text-ink">
                 Questions on this topic
               </h2>
 
               {loading ? (
                 <div
-                  className="rounded-2xl border overflow-hidden"
-                  style={{ backgroundColor: '#FDFCF9', borderColor: '#E2DED8' }}
+                  className="rounded-2xl border border-border bg-surface overflow-hidden"
                   aria-busy="true"
                 >
                   {[0, 1, 2].map(idx => (
                     <div
                       key={idx}
-                      className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b last:border-b-0"
-                      style={{ borderColor: '#EFECE6' }}
+                      className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border-subtle last:border-b-0"
                     >
                       <div className="flex-1 flex flex-col gap-2">
                         <div className="flex items-center gap-2">
@@ -270,10 +184,7 @@ export default function TopicInsightsPage() {
                   body="Add questions tagged with this topic to track how students perform on each one."
                 />
               ) : (
-                <div
-                  className="rounded-2xl border overflow-hidden"
-                  style={{ backgroundColor: '#FDFCF9', borderColor: '#E2DED8' }}
-                >
+                <div className="rounded-2xl border border-border bg-surface overflow-hidden">
                   {questions.map(question => (
                     <QuestionPerformanceRow key={question.id} question={question} />
                   ))}

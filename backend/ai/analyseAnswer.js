@@ -1,5 +1,5 @@
 // backend/ai/analyseAnswer.js
-// Main AI engine function — Jonathan calls this from his submissions route
+// Main AI diagnostic function invoked by submissionService.processQuizSubmission.
 
 import { buildPrompt }   from './buildPrompt.js';
 import { callGemini }    from './geminiClient.js';
@@ -9,7 +9,7 @@ import { parseResponse } from './parseResponse.js';
  * Analyses a student's answer and returns a diagnostic result.
  *
  * @param {Object} submission
- * @param {string} [submission.submission_id] - UUID of the submission (optional; passed through untouched if provided, so Jonathan can save the result straight to ai_analyses without re-merging it himself)
+ * @param {string} [submission.submission_id] - Optional submission UUID, passed through untouched in the result.
  * @param {string} submission.subject        - e.g. 'Mathematics'
  * @param {string} submission.topic          - e.g. 'Linear Equations'
  * @param {string} submission.difficulty     - 'easy' | 'medium' | 'hard'

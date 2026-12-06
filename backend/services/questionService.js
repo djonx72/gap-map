@@ -28,7 +28,7 @@ export const verifyClassOwnership = async (classId, teacherId) => {
 export const createQuestion = async (teacherId, classId, questionData) => {
   await verifyClassOwnership(classId, teacherId);
 
-  const { topic, type, difficulty, content, correct_answer, options } = questionData;
+  const { topic, type, difficulty, content, correct_answer, options, explanation } = questionData;
 
   const { data, error } = await supabaseAdmin
     .from('questions')
@@ -40,7 +40,8 @@ export const createQuestion = async (teacherId, classId, questionData) => {
       difficulty,
       content,
       correct_answer,
-      options: type === 'mcq' ? options : null
+      options: type === 'mcq' ? options : null,
+      explanation: explanation ?? null,
     }])
     .select()
     .single();
@@ -61,7 +62,7 @@ export const getClassQuestions = async (classId, userId) => {
 
   const { data, error } = await supabaseAdmin
     .from('questions')
-    .select('id, class_id, teacher_id, topic, type, difficulty, content, correct_answer, options, created_at')
+    .select('id, class_id, teacher_id, topic, type, difficulty, content, correct_answer, options, explanation, created_at')
     .eq('class_id', classId)
     .order('created_at', { ascending: false });
 

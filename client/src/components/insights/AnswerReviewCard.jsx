@@ -1,14 +1,5 @@
 /**
  * AnswerReviewCard — expandable review card for a single student answer.
- *
- * Collapsed: TypeBadge, topic, truncated question text, verdict chip.
- * Expanded: full question text, MCQ options (when applicable), student's answer,
- * correct answer, and for analysed answers: root gap, student explanation, and
- * the clearly-labelled teacher-only diagnostic note.
- *
- * Props:
- *  - answer: student answer object
- *  - onToggleAnnounce: (message: string) => void
  */
 import { useState, useId } from 'react'
 import TypeBadge from '../dashboard/TypeBadge.jsx'
@@ -16,14 +7,7 @@ import TypeBadge from '../dashboard/TypeBadge.jsx'
 function VerdictChip({ analysed, isCorrect }) {
   if (!analysed) {
     return (
-      <span
-        className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap"
-        style={{
-          backgroundColor: '#F6F5F1',
-          color: '#8A94A6',
-          borderColor: '#E2DED8',
-        }}
-      >
+      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap bg-paper text-slate border-border">
         Awaiting analysis
       </span>
     )
@@ -31,28 +15,14 @@ function VerdictChip({ analysed, isCorrect }) {
 
   if (isCorrect) {
     return (
-      <span
-        className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap"
-        style={{
-          backgroundColor: 'color-mix(in srgb, #7A9B76 18%, #F6F5F1)',
-          color: 'color-mix(in srgb, #7A9B76 48%, #16293B)',
-          borderColor: 'color-mix(in srgb, #7A9B76 34%, #F6F5F1)',
-        }}
-      >
+      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap bg-sage-light text-sage-dark border-sage-border">
         Correct
       </span>
     )
   }
 
   return (
-    <span
-      className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap"
-      style={{
-        backgroundColor: '#EFECE6',
-        color: '#26313D',
-        borderColor: '#D5D2CB',
-      }}
-    >
+    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap bg-border-subtle text-charcoal border-border-input">
       Needs work
     </span>
   )
@@ -91,77 +61,53 @@ export default function AnswerReviewCard({ answer, onToggleAnnounce }) {
   const isMcq = type === 'mcq' && Array.isArray(options) && options.length > 0
 
   return (
-    <article
-      className="rounded-2xl border overflow-hidden transition-colors duration-150"
-      style={{ backgroundColor: '#FDFCF9', borderColor: '#E2DED8' }}
-    >
+    <article className="rounded-2xl border border-border bg-surface overflow-hidden transition-colors duration-150">
       <button
         type="button"
         aria-expanded={expanded}
         aria-controls={panelId}
         onClick={handleToggle}
-        className="w-full text-left px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3 cursor-pointer transition-colors duration-150"
-        style={{ backgroundColor: 'transparent' }}
+        className="w-full text-left px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3 cursor-pointer bg-transparent transition-colors duration-150"
       >
         <div className="flex-1 min-w-0 flex flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <TypeBadge type={type} />
-            <span className="text-xs font-medium" style={{ color: '#8A94A6' }}>
-              {topic}
-            </span>
+            <span className="text-xs font-medium text-slate">{topic}</span>
           </div>
 
-          <p
-            className={`text-sm font-medium ${expanded ? '' : 'truncate'}`}
-            style={{ color: '#16293B' }}
-          >
+          <p className={`text-sm font-medium text-ink ${expanded ? '' : 'truncate'}`}>
             {question_text}
           </p>
         </div>
 
         <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
           <VerdictChip analysed={analysed} isCorrect={is_correct} />
-          <span
-            className="text-xs font-medium whitespace-nowrap"
-            style={{ color: '#8A94A6' }}
-            aria-hidden="true"
-          >
+          <span className="text-xs font-medium whitespace-nowrap text-slate" aria-hidden="true">
             {expanded ? 'Hide' : 'Review'}
           </span>
         </div>
       </button>
 
-      {/* Smooth height transition via CSS grid rows */}
       <div
         id={panelId}
-        className="grid transition-[grid-template-rows] duration-200 ease-out"
-        style={{ gridTemplateRows: expanded ? '1fr' : '0fr' }}
+        className={`grid transition-[grid-template-rows] duration-200 ease-out ${
+          expanded ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
+        }`}
       >
         <div className="overflow-hidden">
-          <div
-            className="px-5 pb-5 pt-4 border-t flex flex-col gap-4"
-            style={{ borderColor: '#EFECE6' }}
-          >
-            {/* Full question text */}
+          <div className="px-5 pb-5 pt-4 border-t border-border-subtle flex flex-col gap-4">
             <div>
-              <p
-                className="text-xs font-semibold uppercase tracking-wider mb-1"
-                style={{ color: '#8A94A6' }}
-              >
+              <p className="text-xs font-semibold uppercase tracking-wider mb-1 text-slate">
                 Question
               </p>
-              <p className="text-sm leading-relaxed" style={{ color: '#16293B' }}>
+              <p className="text-sm leading-relaxed text-ink">
                 {question_text}
               </p>
             </div>
 
-            {/* MCQ options with student pick & correct option marked by color/weight (no icons) */}
             {isMcq && (
               <div>
-                <p
-                  className="text-xs font-semibold uppercase tracking-wider mb-2"
-                  style={{ color: '#8A94A6' }}
-                >
+                <p className="text-xs font-semibold uppercase tracking-wider mb-2 text-slate">
                   Options
                 </p>
                 <ul className="flex flex-col gap-1.5 list-none m-0 p-0">
@@ -170,33 +116,20 @@ export default function AnswerReviewCard({ answer, onToggleAnnounce }) {
                     const isRight = opt === correct_answer
                     const letter = String.fromCharCode(65 + idx)
 
-                    let bg = '#F6F5F1'
-                    let border = '#E2DED8'
-                    let textColor = '#26313D'
-                    let weightClass = 'font-normal'
-
+                    let optionClasses = 'bg-paper border-border text-charcoal font-normal'
                     if (isRight) {
-                      bg = 'color-mix(in srgb, #7A9B76 16%, #F6F5F1)'
-                      border = 'color-mix(in srgb, #7A9B76 42%, #F6F5F1)'
-                      textColor = 'color-mix(in srgb, #7A9B76 48%, #16293B)'
-                      weightClass = 'font-semibold'
+                      optionClasses = 'bg-sage-light border-sage-border text-sage-dark font-semibold'
                     } else if (isPicked && !isRight) {
-                      bg = 'color-mix(in srgb, #E2963C 16%, #F6F5F1)'
-                      border = 'color-mix(in srgb, #E2963C 42%, #F6F5F1)'
-                      textColor = 'color-mix(in srgb, #E2963C 40%, #16293B)'
-                      weightClass = 'font-semibold'
+                      optionClasses = 'bg-amber-light border-amber/40 text-amber-dark font-semibold'
                     }
 
                     return (
                       <li
                         key={`${letter}-${opt}`}
-                        className={`px-3.5 py-2 rounded-lg border text-sm flex flex-wrap items-center justify-between gap-2 ${weightClass}`}
-                        style={{ backgroundColor: bg, borderColor: border, color: textColor }}
+                        className={`px-3.5 py-2 rounded-lg border text-sm flex flex-wrap items-center justify-between gap-2 ${optionClasses}`}
                       >
                         <span>
-                          <span className="mr-2" style={{ color: '#8A94A6' }}>
-                            {letter}.
-                          </span>
+                          <span className="mr-2 text-slate">{letter}.</span>
                           {opt}
                         </span>
 
@@ -216,62 +149,38 @@ export default function AnswerReviewCard({ answer, onToggleAnnounce }) {
               </div>
             )}
 
-            {/* Student's answer & Correct answer blocks */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div
-                className="rounded-lg p-3.5 border"
-                style={{ backgroundColor: '#F6F5F1', borderColor: '#E2DED8' }}
-              >
-                <p
-                  className="text-xs font-semibold uppercase tracking-wider mb-1"
-                  style={{ color: '#8A94A6' }}
-                >
+              <div className="rounded-lg p-3.5 border border-border bg-paper">
+                <p className="text-xs font-semibold uppercase tracking-wider mb-1 text-slate">
                   Student&apos;s answer
                 </p>
-                <p className="text-sm leading-relaxed" style={{ color: '#26313D' }}>
+                <p className="text-sm leading-relaxed text-charcoal">
                   {student_answer}
                 </p>
               </div>
 
-              <div
-                className="rounded-lg p-3.5 border"
-                style={{ backgroundColor: '#F6F5F1', borderColor: '#E2DED8' }}
-              >
-                <p
-                  className="text-xs font-semibold uppercase tracking-wider mb-1"
-                  style={{ color: '#8A94A6' }}
-                >
+              <div className="rounded-lg p-3.5 border border-border bg-paper">
+                <p className="text-xs font-semibold uppercase tracking-wider mb-1 text-slate">
                   Correct answer
                 </p>
-                <p className="text-sm leading-relaxed" style={{ color: '#26313D' }}>
+                <p className="text-sm leading-relaxed text-charcoal">
                   {correct_answer}
                 </p>
               </div>
             </div>
 
-            {/* Diagnostic blocks or awaiting analysis notice */}
             {!analysed ? (
-              <p
-                className="text-sm px-4 py-3 rounded-lg border"
-                style={{
-                  backgroundColor: '#F6F5F1',
-                  borderColor: '#E2DED8',
-                  color: '#8A94A6',
-                }}
-              >
+              <p className="text-sm px-4 py-3 rounded-lg border border-border bg-paper text-slate">
                 This answer hasn&apos;t been analysed yet.
               </p>
             ) : (
               <div className="flex flex-col gap-3">
                 {root_gap && (
                   <div>
-                    <p
-                      className="text-xs font-semibold uppercase tracking-wider mb-1"
-                      style={{ color: '#8A94A6' }}
-                    >
+                    <p className="text-xs font-semibold uppercase tracking-wider mb-1 text-slate">
                       Area to review
                     </p>
-                    <p className="text-sm font-medium leading-relaxed" style={{ color: '#16293B' }}>
+                    <p className="text-sm font-medium leading-relaxed text-ink">
                       {root_gap}
                     </p>
                   </div>
@@ -279,38 +188,26 @@ export default function AnswerReviewCard({ answer, onToggleAnnounce }) {
 
                 {explanation && (
                   <div>
-                    <p
-                      className="text-xs font-semibold uppercase tracking-wider mb-1"
-                      style={{ color: '#8A94A6' }}
-                    >
+                    <p className="text-xs font-semibold uppercase tracking-wider mb-1 text-slate">
                       Explanation given to the student
                     </p>
-                    <p className="text-sm leading-relaxed" style={{ color: '#26313D' }}>
+                    <p className="text-sm leading-relaxed text-charcoal">
                       {explanation}
                     </p>
                   </div>
                 )}
 
                 {teacher_report && (
-                  <div
-                    className="rounded-r-lg px-4 py-3.5"
-                    style={{
-                      backgroundColor: '#F6F5F1',
-                      borderLeft: '3px solid #16293B',
-                    }}
-                  >
+                  <div className="rounded-r-lg px-4 py-3.5 bg-paper border-l-[3px] border-ink">
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                      <p
-                        className="text-xs font-semibold uppercase tracking-wider"
-                        style={{ color: '#16293B' }}
-                      >
+                      <p className="text-xs font-semibold uppercase tracking-wider text-ink">
                         Diagnostic note for you
                       </p>
-                      <span className="text-xs" style={{ color: '#8A94A6' }}>
+                      <span className="text-xs text-slate">
                         Visible only to teachers
                       </span>
                     </div>
-                    <p className="text-sm leading-relaxed" style={{ color: '#26313D' }}>
+                    <p className="text-sm leading-relaxed text-charcoal">
                       {teacher_report}
                     </p>
                   </div>

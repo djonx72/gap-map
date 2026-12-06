@@ -12,6 +12,7 @@ import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import supabase from '../lib/supabaseClient.js'
 import { createProfile } from '../services/authApi.js'
 import { useAuth } from '../hooks/useAuth.js'
+import { validatePassword, getDashboardPathForRole } from '../utils/validation.js'
 
 export default function SignupPage() {
   const navigate = useNavigate()
@@ -33,17 +34,8 @@ export default function SignupPage() {
     if (!fullName.trim()) errs.fullName = 'Please enter your full name.'
     if (!email.trim()) errs.email = 'Please enter your email address.'
 
-    if (!password || password.length < 8) {
-      errs.password = 'Password must be at least 8 characters.'
-    } else if (!/[A-Z]/.test(password)) {
-      errs.password = 'Password must include at least one uppercase letter.'
-    } else if (!/[a-z]/.test(password)) {
-      errs.password = 'Password must include at least one lowercase letter.'
-    } else if (!/[0-9]/.test(password)) {
-      errs.password = 'Password must include at least one number.'
-    } else if (!/[^A-Za-z0-9]/.test(password)) {
-      errs.password = 'Password must include at least one special character.'
-    }
+    const pwErr = validatePassword(password)
+    if (pwErr) errs.password = pwErr
 
     if (!schoolCode.trim()) errs.schoolCode = 'Please enter your school code.'
     return errs
@@ -97,12 +89,12 @@ export default function SignupPage() {
       return
     }
 
-    await reloadProfile()
+    await reloadProfile(userId)
 
     setLoading(false)
     setSuccess(true)
     await new Promise(r => setTimeout(r, 900))
-    navigate(role === 'teacher' ? '/teacher-dashboard' : '/student-dashboard')
+    navigate(getDashboardPathForRole(role), { replace: true })
   }
 
   return (
@@ -127,7 +119,7 @@ export default function SignupPage() {
       {success && (
         <div
           role="status"
-          className="mb-5 px-4 py-3 rounded-lg text-sm font-medium bg-[#EAF3EA] text-[#3A6E37] border border-[#b8d9b6]"
+          className="mb-5 px-4 py-3 rounded-lg text-sm font-medium bg-sage-light text-sage-dark border border-sage-border"
         >
           Account created — taking you to your dashboard…
         </div>

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { BookOpen, RefreshCw } from 'lucide-react'
 import DashboardNav from '../components/dashboard/DashboardNav.jsx'
@@ -9,57 +9,35 @@ import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import SchoolClassCard from '../components/dashboard/SchoolClassCard.jsx'
 import JoinClassModal from '../components/dashboard/JoinClassModal.jsx'
 import { useAuth } from '../hooks/useAuth.js'
+import { useAsync } from '../hooks/useAsync.js'
 import { getSchoolClasses } from '../services/classApi.js'
 
 export default function StudentDashboardPage() {
   const navigate = useNavigate()
-  const { profile, logout } = useAuth()
+  const { profile } = useAuth()
 
-  const [classes, setClasses] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
   const [isJoinModalOpen, setIsJoinModalOpen] = useState(false)
   const [preselectedClassName, setPreselectedClassName] = useState('')
 
-  async function handleLogout() {
-    await logout()
-    navigate('/login', { replace: true })
-  }
-
-  const fetchClasses = async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const classesData = await getSchoolClasses()
-      
-      // Map API response to UI model
-      const mappedClasses = classesData.map(cls => ({
-        id: cls.id,
-        name: cls.name,
-        subject: cls.subject,
-        teacherName: cls.teacher_name,
-        isEnrolled: cls.is_enrolled
-      }))
-
-      setClasses(mappedClasses)
-    } catch (err) {
-      setError(err.message || 'Could not load classes. Please try again.')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    fetchClasses()
+  const loadSchoolClasses = useCallback(async () => {
+    const classesData = await getSchoolClasses()
+    return classesData.map(cls => ({
+      id: cls.id,
+      name: cls.name,
+      subject: cls.subject,
+      teacherName: cls.teacher_name,
+      isEnrolled: cls.is_enrolled,
+    }))
   }, [])
 
-  const handleJoinSuccess = () => {
-    fetchClasses()
-  }
+  const { data: classes, loading, error, reload } = useAsync(loadSchoolClasses, { initialData: [] })
 
   const handleClassClick = (cls) => {
     if (cls.isEnrolled) {
       navigate(`/student/class/${cls.id}`)
+    } else {
+      setPreselectedClassName(cls.name)
+      setIsJoinModalOpen(true)
     }
   }
 
@@ -69,34 +47,22 @@ export default function StudentDashboardPage() {
   }
 
   const name = profile?.full_name ?? ''
-  const role = profile?.role      ?? 'student'
 
   return (
-    <div className="min-h-screen flex flex-col" style={{ backgroundColor: '#F6F5F1' }}>
-      <DashboardNav userName={name} role={role} onLogout={handleLogout} />
+    <div className="min-h-screen flex flex-col bg-paper">
+      <DashboardNav />
 
       <main className="flex-1 w-full max-w-4xl mx-auto px-6 py-12 md:py-16">
-
-        {/* Welcome section */}
         <section className="mb-10" aria-label="Welcome">
-          <h1
-            className="font-display text-3xl md:text-4xl font-semibold leading-tight mb-1"
-            style={{ color: '#16293B' }}
-          >
+          <h1 className="font-display text-3xl md:text-4xl font-semibold leading-tight mb-1 text-ink">
             Hey, {name.split(' ')[0]}.
           </h1>
-          <p className="text-sm" style={{ color: '#8A94A6' }}>
-            Student
-          </p>
+          <p className="text-sm text-slate">Student</p>
         </section>
 
-        {/* Classes in your school section */}
         <section className="mb-12" aria-label="Classes in your school">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-            <h2
-              className="text-xl font-semibold"
-              style={{ color: '#26313D' }}
-            >
+            <h2 className="text-xl font-semibold text-charcoal">
               Classes in your school
             </h2>
             <Button onClick={handleOpenJoinModal}>
@@ -107,10 +73,10 @@ export default function StudentDashboardPage() {
           {error ? (
             <div className="flex flex-col items-start gap-3">
               <ErrorBanner>{error}</ErrorBanner>
-              <button 
-                onClick={fetchClasses} 
-                className="flex items-center gap-1.5 text-sm font-medium transition-colors"
-                style={{ color: '#E2963C' }}
+              <button
+                type="button"
+                onClick={reload}
+                className="flex items-center gap-1.5 text-sm font-medium text-amber hover:text-amber-hover transition-colors cursor-pointer"
               >
                 <RefreshCw size={14} /> Try again
               </button>
@@ -118,7 +84,7 @@ export default function StudentDashboardPage() {
           ) : loading ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
               {[1, 2, 3].map((i) => (
-                <div key={i} className="p-6 bg-white rounded-xl border border-gray-100 flex flex-col h-[150px] justify-between">
+                <div key={i} className="p-6 bg-surface rounded-xl border border-border flex flex-col h-[150px] justify-between">
                   <div>
                     <SkeletonBlock className="h-6 w-3/4 mb-2" />
                     <SkeletonBlock className="h-4 w-1/2 mb-4" />
@@ -129,7 +95,7 @@ export default function StudentDashboardPage() {
             </div>
           ) : classes.length === 0 ? (
             <EmptyState
-              icon={<BookOpen size={22} style={{ color: '#8A94A6' }} aria-hidden="true" />}
+              icon={<BookOpen size={22} className="text-slate" aria-hidden="true" />}
               heading="No classes have been created in your school yet"
               body="When teachers in your school create classes, they will appear here."
             />
@@ -142,22 +108,21 @@ export default function StudentDashboardPage() {
                   subject={cls.subject}
                   teacherName={cls.teacherName}
                   isEnrolled={cls.isEnrolled}
-                  onClick={cls.isEnrolled ? () => handleClassClick(cls) : undefined}
+                  onClick={() => handleClassClick(cls)}
                 />
               ))}
             </div>
           )}
         </section>
-
       </main>
 
-      <JoinClassModal 
-        isOpen={isJoinModalOpen} 
+      <JoinClassModal
+        isOpen={isJoinModalOpen}
         onClose={() => {
           setIsJoinModalOpen(false)
           setPreselectedClassName('')
-        }} 
-        onJoinSuccess={handleJoinSuccess}
+        }}
+        onJoinSuccess={reload}
         preselectedClass={preselectedClassName}
       />
     </div>

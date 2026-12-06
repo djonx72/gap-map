@@ -1,7 +1,6 @@
-// Use the service-role (admin) client for token verification. The anon/publishable
-// client makes a network call that can be spoofed or replayed more easily.
-// The service-role client validates tokens server-side and is the recommended
-// approach for backend token verification.
+// Validate the Bearer JWT with Supabase Auth via the server-side admin client.
+// `auth.getUser(token)` verifies the token's signature and active session status
+// directly against Supabase Auth before attaching `req.user`.
 import supabaseAdmin from '../lib/supabaseAdmin.js';
 
 export const verifyToken = async (req, res, next) => {

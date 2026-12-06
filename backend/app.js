@@ -6,10 +6,7 @@ import logger from './middleware/logger.js';
 import { applySwagger } from './config/swagger.js';
 import authRoutes from './routes/auth.js';
 import { errorHandler } from './middleware/errorHandler.js';
-import {
-  generalLimiter,
-  authLimiter,
-} from './middleware/rateLimiter.js';
+import { generalLimiter } from './middleware/rateLimiter.js';
 import classRoutes from './routes/classes.js';
 import questionRoutes from './routes/questions.js';
 import insightsRoutes from './routes/insights.js';
@@ -93,7 +90,10 @@ export function createApp() {
           `[CORS] Blocked request from unlisted origin: "${requestOrigin}". ` +
           `Allowed origins: ${allowedOrigins.join(', ')}`
         );
-        return callback(new Error(`CORS: origin "${requestOrigin}" is not allowed.`));
+        const err = new Error(`CORS: origin "${requestOrigin}" is not allowed.`);
+        err.statusCode = 403;
+        err.publicMessage = 'Origin not allowed.';
+        return callback(err);
       },
     })
   );
@@ -126,7 +126,9 @@ export function createApp() {
   app.use(generalLimiter);
 
   // ── Routes ──────────────────────────────────────────────────────────────────
-  app.use('/auth', authLimiter, authRoutes);
+  // authLimiter is applied inside routes/auth.js AFTER verifyToken so
+  // keyByUserOrIp keys by authenticated user ID (school-NAT safe).
+  app.use('/auth', authRoutes);
   app.use('/classes', classRoutes);
   app.use('/questions', questionRoutes);
   app.use('/insights', insightsRoutes);
