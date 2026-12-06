@@ -233,9 +233,18 @@ export default function ClassDashboardPage() {
               Question bank
             </h2>
             {isTeacher && (
-              <Button onClick={() => navigate(`/class/${id}/create-question`)} className="py-2 px-4 text-xs">
-                Add question
-              </Button>
+              <div className="flex items-center gap-2.5">
+                <Button
+                  variant="secondary"
+                  onClick={() => navigate(`/class/${id}/insights`)}
+                  className="py-2 px-4 text-xs"
+                >
+                  View insights
+                </Button>
+                <Button onClick={() => navigate(`/class/${id}/create-question`)} className="py-2 px-4 text-xs">
+                  Add question
+                </Button>
+              </div>
             )}
           </div>
 
