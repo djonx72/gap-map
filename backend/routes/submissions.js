@@ -7,5 +7,6 @@ const router = express.Router();
 router.use(verifyToken);
 router.post('/quiz', submissionController.submitQuiz);
 router.get('/status/:classId', submissionController.getStatus);
+router.get('/results/:classId', submissionController.getResults);
 
 export default router;

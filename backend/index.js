@@ -14,7 +14,9 @@ import {
 } from './middleware/rateLimiter.js';
 import classRoutes from './routes/classes.js';
 import questionRoutes from './routes/questions.js';
+import insightsRoutes from './routes/insights.js';
 import submissionRoutes from './routes/submissions.js';
+import analyticsRoutes from './routes/analytics.js';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -164,6 +166,7 @@ app.use('/auth', authLimiter, authRoutes);
 
 app.use('/classes', classRoutes);
 app.use('/questions', questionRoutes);
+app.use('/insights', insightsRoutes);
 
 // aiLimiter is scoped to /submissions/quiz since it triggers calls to the Gemini AI API.
 // A path with a limiter and no route handlers attached does NOT cause startup
@@ -171,6 +174,7 @@ app.use('/questions', questionRoutes);
 // handler if no matching route is registered.
 app.use('/submissions/quiz', aiLimiter);
 app.use('/submissions', submissionRoutes);
+app.use('/analytics', analyticsRoutes);
 
 // ── Error handling (must be last) ─────────────────────────────────────────────
 app.use(errorHandler);

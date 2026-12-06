@@ -84,3 +84,19 @@ export const writeLimiter = rateLimit({
     error: 'You are creating too many items too quickly. Please wait a moment.',
   },
 });
+
+// ── Report — 5 req / 10 min / User ────────────────────────────────────────────
+// Applied exclusively to POST /insights/:classId/report to prevent abuse of
+// class-level Gemini report generation while keeping shared school IPs separate.
+export const reportLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000, // 10 minutes
+  max: 5,
+  keyGenerator: keyByUserOrIp,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error:
+      'You have generated too many class reports recently. ' +
+      'Please wait 10 minutes before trying again.',
+  },
+});

@@ -59,3 +59,23 @@ export async function getSubmissionStatus({ accessToken, classId }) {
 
   return data
 }
+
+export async function getQuizResults({ accessToken, classId }) {
+  const response = await fetch(
+    `${import.meta.env.VITE_API_BASE_URL}/submissions/results/${classId}`,
+    {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      }
+    }
+  )
+
+  const data = await response.json()
+
+  if (!response.ok) {
+    throw new Error(data?.error ?? 'An unexpected error occurred while loading quiz results.')
+  }
+
+  return data.results
+}

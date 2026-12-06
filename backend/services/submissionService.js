@@ -222,3 +222,91 @@ export const getSubmissionStatus = async (classId, studentId) => {
 
   return { completed: answered >= total, answered, total };
 };
+
+export const getStudentClassResults = async (classId, studentId) => {
+  await verifyStudentEnrollment(classId, studentId);
+
+  // 1. Fetch class questions in quiz order (never select correct_answer)
+  const { data: questions, error: questionsError } = await supabaseAdmin
+    .from('questions')
+    .select('id, topic, type, content')
+    .eq('class_id', classId)
+    .order('created_at', { ascending: true });
+
+  if (questionsError) {
+    console.error('[submissionService.getStudentClassResults] questions DB error:', questionsError);
+    const err = new Error('Failed to load quiz results.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to load your quiz results. Please try again.';
+    throw err;
+  }
+
+  if (!questions || questions.length === 0) {
+    return [];
+  }
+
+  const questionIds = questions.map(q => q.id);
+
+  // 2. Fetch this student's submissions for those questions
+  const { data: submissions, error: submissionsError } = await supabaseAdmin
+    .from('submissions')
+    .select('id, question_id, answer_content')
+    .eq('student_id', studentId)
+    .in('question_id', questionIds);
+
+  if (submissionsError) {
+    console.error('[submissionService.getStudentClassResults] submissions DB error:', submissionsError);
+    const err = new Error('Failed to load quiz results.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to load your quiz results. Please try again.';
+    throw err;
+  }
+
+  if (!submissions || submissions.length === 0) {
+    return [];
+  }
+
+  const submissionIds = submissions.map(s => s.id);
+
+  // 3. Fetch student-safe AI analyses (strictly excluding teacher_report)
+  const { data: aiAnalyses, error: analysesError } = await supabaseAdmin
+    .from('ai_analyses')
+    .select('submission_id, is_correct, root_gap, explanation, confidence_score')
+    .in('submission_id', submissionIds);
+
+  if (analysesError) {
+    console.error('[submissionService.getStudentClassResults] ai_analyses DB error:', analysesError);
+    const err = new Error('Failed to load quiz results.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to load your quiz results. Please try again.';
+    throw err;
+  }
+
+  const submissionByQuestionId = new Map(submissions.map(s => [s.question_id, s]));
+  const analysisBySubmissionId = new Map((aiAnalyses || []).map(a => [a.submission_id, a]));
+
+  const results = [];
+  for (const question of questions) {
+    const submission = submissionByQuestionId.get(question.id);
+    if (!submission) continue;
+
+    const analysis = analysisBySubmissionId.get(submission.id);
+    if (!analysis) continue;
+
+    results.push({
+      question_id: question.id,
+      question_text: question.content,
+      question_type: question.type,
+      topic: question.topic,
+      student_answer: submission.answer_content,
+      is_correct: analysis.is_correct,
+      root_gap: analysis.root_gap,
+      explanation: analysis.explanation,
+      confidence_score: analysis.confidence_score !== null && analysis.confidence_score !== undefined
+        ? Number(analysis.confidence_score)
+        : null,
+    });
+  }
+
+  return results;
+};

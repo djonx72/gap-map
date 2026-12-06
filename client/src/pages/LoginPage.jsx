@@ -6,7 +6,7 @@
  * Mobile: Signature collapses to a slim top band; form is the focus.
  */
 import { useState, useEffect } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { Eye, EyeOff } from 'lucide-react'
 import SignaturePanel from '../components/auth/SignaturePanel.jsx'
 import FormField from '../components/auth/FormField.jsx'
@@ -17,7 +17,9 @@ import { useAuth } from '../context/AuthContext.jsx'
 
 export default function LoginPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { profile } = useAuth()
+  const statusMessage = location.state?.message || ''
 
   const [email, setEmail]           = useState('')
   const [password, setPassword]     = useState('')
@@ -107,6 +109,18 @@ export default function LoginPage() {
               </p>
             </div>
 
+            {/* Status message (e.g. after password reset) */}
+            {statusMessage && !error && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mb-5 px-4 py-3 rounded-lg text-sm font-medium"
+                style={{ backgroundColor: '#EAF3EA', color: '#3A6E37', border: '1px solid #b8d9b6' }}
+              >
+                {statusMessage}
+              </div>
+            )}
+
             {/* Form-level error */}
             {error && (
               <div
@@ -158,6 +172,18 @@ export default function LoginPage() {
                   }
                 </button>
               </FormField>
+
+              <div className="flex justify-end -mt-2">
+                <Link
+                  to="/forgot-password"
+                  className="text-xs font-medium transition-colors duration-150"
+                  style={{ color: '#8A94A6' }}
+                  onMouseEnter={e => { e.currentTarget.style.color = '#E2963C' }}
+                  onMouseLeave={e => { e.currentTarget.style.color = '#8A94A6' }}
+                >
+                  Forgot password?
+                </Link>
+              </div>
 
               <div className="pt-1">
                 <AuthButton loading={loading}>
