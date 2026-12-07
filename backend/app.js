@@ -11,6 +11,7 @@ import classRoutes from './routes/classes.js';
 import questionRoutes from './routes/questions.js';
 import insightsRoutes from './routes/insights.js';
 import submissionRoutes from './routes/submissions.js';
+import quizRoutes from './routes/quizzes.js';
 
 export function createApp() {
   const app = express();
@@ -131,6 +132,7 @@ export function createApp() {
   app.use('/auth', authRoutes);
   app.use('/classes', classRoutes);
   app.use('/questions', questionRoutes);
+  app.use('/quizzes', quizRoutes);
   app.use('/insights', insightsRoutes);
   // aiLimiter is applied inside routes/submissions.js AFTER verifyToken so
   // keyByUserOrIp keys by authenticated user ID rather than falling back to IP.

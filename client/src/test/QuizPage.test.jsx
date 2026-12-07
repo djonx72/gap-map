@@ -3,8 +3,8 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 
-const { mockGetQuizQuestions, mockSubmitQuiz } = vi.hoisted(() => ({
-  mockGetQuizQuestions: vi.fn(),
+const { mockTakeQuiz, mockSubmitQuiz } = vi.hoisted(() => ({
+  mockTakeQuiz: vi.fn(),
   mockSubmitQuiz: vi.fn(),
 }))
 
@@ -15,8 +15,11 @@ vi.mock('../hooks/useAuth.js', () => ({
   }),
 }))
 
+vi.mock('../services/quizApi.js', () => ({
+  takeQuiz: mockTakeQuiz,
+}))
+
 vi.mock('../services/submissionApi.js', () => ({
-  getQuizQuestions: mockGetQuizQuestions,
   submitQuiz: mockSubmitQuiz,
 }))
 
@@ -28,43 +31,49 @@ describe('QuizPage', () => {
     sessionStorage.clear()
   })
 
-  it('renders the true DifficultyBadge level, validates non-empty answers, and submits the quiz', async () => {
+  it('renders the true DifficultyBadge level, validates non-empty answers, and submits the quiz with quiz_id', async () => {
     const user = userEvent.setup()
 
-    mockGetQuizQuestions.mockResolvedValueOnce([
-      {
-        id: 'q1',
-        topic: 'Fractions',
-        type: 'mcq',
-        difficulty: 'easy',
-        content: 'What is 1/2 + 1/4?',
-        options: ['1/4', '2/6', '3/4', '1'],
-      },
-      {
-        id: 'q2',
-        topic: 'Algebra',
-        type: 'short',
-        difficulty: 'hard',
-        content: 'Solve 3x - 7 = 14',
-        options: null,
-      },
-    ])
+    mockTakeQuiz.mockResolvedValueOnce({
+      quiz: { id: 'quiz-1', title: 'Quiz 1', status: 'published', due_at: null },
+      questions: [
+        {
+          id: 'q1',
+          topic: 'Fractions',
+          type: 'mcq',
+          difficulty: 'easy',
+          content: 'What is 1/2 + 1/4?',
+          options: ['1/4', '2/6', '3/4', '1'],
+        },
+        {
+          id: 'q2',
+          topic: 'Algebra',
+          type: 'short',
+          difficulty: 'hard',
+          content: 'Solve 3x - 7 = 14',
+          options: null,
+        },
+      ],
+    })
 
     mockSubmitQuiz.mockResolvedValueOnce({
-      results: [{ question_id: 'q1', is_correct: true }],
+      quiz_id: 'quiz-1',
+      total: 2,
+      pending: 1,
     })
 
     render(
-      <MemoryRouter initialEntries={['/student/class/cls-1/quiz']}>
+      <MemoryRouter initialEntries={['/student/class/cls-1/quiz/quiz-1']}>
         <Routes>
-          <Route path="/student/class/:id/quiz" element={<QuizPage />} />
-          <Route path="/student/class/:id/results" element={<div>Results Page</div>} />
+          <Route path="/student/class/:classId/quiz/:quizId" element={<QuizPage />} />
+          <Route path="/student/class/:classId/quiz/:quizId/results" element={<div>Results Page</div>} />
         </Routes>
       </MemoryRouter>
     )
 
     // Question 1 loads with Easy badge (regression check for the difficulty -> level prop fix)
     expect(await screen.findByText('What is 1/2 + 1/4?')).toBeInTheDocument()
+    expect(screen.getByText('Quiz 1')).toBeInTheDocument()
     expect(screen.getByText('Easy')).toBeInTheDocument()
 
     // Trying to advance without selecting an answer shows validation error
@@ -85,6 +94,7 @@ describe('QuizPage', () => {
 
     await waitFor(() => {
       expect(mockSubmitQuiz).toHaveBeenCalledWith({
+        quiz_id: 'quiz-1',
         answers: [
           { question_id: 'q1', answer_content: '3/4' },
           { question_id: 'q2', answer_content: 'x = 7' },
@@ -97,29 +107,32 @@ describe('QuizPage', () => {
   it('supports navigating back with Previous and persists draft answers in sessionStorage', async () => {
     const user = userEvent.setup()
 
-    mockGetQuizQuestions.mockResolvedValueOnce([
-      {
-        id: 'q1',
-        topic: 'Fractions',
-        type: 'short',
-        difficulty: 'easy',
-        content: 'What is 1/2 + 1/2?',
-        options: null,
-      },
-      {
-        id: 'q2',
-        topic: 'Algebra',
-        type: 'short',
-        difficulty: 'medium',
-        content: 'Solve 2x = 10',
-        options: null,
-      },
-    ])
+    mockTakeQuiz.mockResolvedValueOnce({
+      quiz: { id: 'quiz-draft', title: 'Draft Test Quiz', status: 'published', due_at: null },
+      questions: [
+        {
+          id: 'q1',
+          topic: 'Fractions',
+          type: 'short',
+          difficulty: 'easy',
+          content: 'What is 1/2 + 1/2?',
+          options: null,
+        },
+        {
+          id: 'q2',
+          topic: 'Algebra',
+          type: 'short',
+          difficulty: 'medium',
+          content: 'Solve 2x = 10',
+          options: null,
+        },
+      ],
+    })
 
     render(
-      <MemoryRouter initialEntries={['/student/class/cls-draft/quiz']}>
+      <MemoryRouter initialEntries={['/student/class/cls-draft/quiz/quiz-draft']}>
         <Routes>
-          <Route path="/student/class/:id/quiz" element={<QuizPage />} />
+          <Route path="/student/class/:classId/quiz/:quizId" element={<QuizPage />} />
         </Routes>
       </MemoryRouter>
     )
@@ -131,7 +144,7 @@ describe('QuizPage', () => {
     await user.click(screen.getByRole('button', { name: /next question/i }))
 
     expect(await screen.findByText('Solve 2x = 10')).toBeInTheDocument()
-    expect(JSON.parse(sessionStorage.getItem('gapmap_quiz_draft_cls-draft'))).toEqual({ q1: '1' })
+    expect(JSON.parse(sessionStorage.getItem('gapmap_quiz_draft_quiz-draft'))).toEqual({ q1: '1' })
 
     // Navigate back with Previous and confirm Q1 answer is preserved
     await user.click(screen.getByRole('button', { name: /previous/i }))

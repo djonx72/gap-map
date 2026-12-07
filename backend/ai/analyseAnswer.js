@@ -2,6 +2,78 @@
 // Main AI diagnostic function invoked by submissionService.processQuizSubmission.
 
 import { getProvider } from './providers/index.js';
+import { gradeMcq } from './gradeMcq.js';
+
+const MCQ_CORRECT_EXPLANATION = 'Correct — well done.';
+const MCQ_CORRECT_TEACHER_REPORT = 'Answered correctly (graded automatically).';
+
+const MCQ_INVALID_EXPLANATION = "That answer wasn't one of the options.";
+const MCQ_INVALID_TEACHER_REPORT =
+  'The submitted answer did not match any of the question options (graded automatically as incorrect).';
+
+const MCQ_WRONG_FALLBACK_EXPLANATION =
+  "That wasn't the right option this time. Take another look at this topic with your teacher.";
+const MCQ_WRONG_FALLBACK_TEACHER_REPORT =
+  'Graded automatically as incorrect. AI diagnosis was unavailable for this answer.';
+
+/**
+ * Attempts to grade a submission deterministically without calling an AI provider.
+ * Covers blank answers, correct MCQs, and invalid MCQs (option not in list).
+ * Returns a full analysis object when no AI call is needed, or null otherwise.
+ *
+ * @param {Object} submission
+ * @returns {Object|null}
+ */
+function tryGradeLocally(submission) {
+  const submission_id = submission?.submission_id ?? null;
+
+  // Guard: handle empty or blank student answers first
+  if (!submission?.student_answer || String(submission.student_answer).trim() === '') {
+    return {
+      submission_id,
+      is_correct:       false,
+      root_gap:         'No answer submitted',
+      explanation:      'It looks like you did not submit an answer. Give it a try — there are no wrong attempts!',
+      next_step:        'Try writing down what you know about this topic, even if you are unsure.',
+      teacher_report:   'Student submitted a blank answer. No diagnostic possible. Follow up to check if there was a technical issue or if the student chose not to attempt the question.',
+      confidence_score: 1.00
+    };
+  }
+
+  if (submission.question_type === 'mcq') {
+    const verdict = gradeMcq({
+      studentAnswer: submission.student_answer,
+      correctAnswer: submission.correct_answer,
+      options: submission.options,
+    });
+
+    if (verdict === 'correct') {
+      return {
+        submission_id,
+        is_correct:       true,
+        root_gap:         null,
+        explanation:      MCQ_CORRECT_EXPLANATION,
+        next_step:        null,
+        teacher_report:   MCQ_CORRECT_TEACHER_REPORT,
+        confidence_score: 1.00
+      };
+    }
+
+    if (verdict === 'invalid') {
+      return {
+        submission_id,
+        is_correct:       false,
+        root_gap:         null,
+        explanation:      MCQ_INVALID_EXPLANATION,
+        next_step:        null,
+        teacher_report:   MCQ_INVALID_TEACHER_REPORT,
+        confidence_score: 1.00
+      };
+    }
+  }
+
+  return null;
+}
 
 /**
  * Analyses a student's answer and returns a diagnostic result.
@@ -17,7 +89,7 @@ import { getProvider } from './providers/index.js';
  * @param {string} submission.question_type  - 'mcq' | 'short' | 'long' | 'math'
  * @param {Array}  submission.options        - MCQ only: array of 4 option strings [A, B, C, D]
  *
- * @returns {Object} { submission_id, is_correct, root_gap, explanation, teacher_report, confidence_score }
+ * @returns {Object} { submission_id, is_correct, root_gap, explanation, next_step, teacher_report, confidence_score }
  */
 async function analyseAnswer(submission) {
   const VALID_TYPES = ['mcq', 'short', 'long', 'math'];
@@ -52,17 +124,47 @@ async function analyseAnswer(submission) {
     }
   }
 
-  // Guard: handle empty or blank student answers before hitting the API
-  if (!submission.student_answer || submission.student_answer.trim() === '') {
-    return {
-      submission_id,
-      is_correct:       false,
-      root_gap:         'No answer submitted',
-      explanation:      'It looks like you did not submit an answer. Give it a try — there are no wrong attempts!',
-      next_step:        'Try writing down what you know about this topic, even if you are unsure.',
-      teacher_report:   'Student submitted a blank answer. No diagnostic possible. Follow up to check if there was a technical issue or if the student chose not to attempt the question.',
-      confidence_score: 1.00
-    };
+  // Fast path: deterministic local grading (blank, MCQ correct, MCQ invalid)
+  const localResult = tryGradeLocally(submission);
+  if (localResult) {
+    return localResult;
+  }
+
+  // MCQ path for remaining non-local verdicts ('incorrect' or 'ungradable')
+  if (submission.question_type === 'mcq') {
+    const verdict = gradeMcq({
+      studentAnswer: submission.student_answer,
+      correctAnswer: submission.correct_answer,
+      options: submission.options,
+    });
+
+    if (verdict === 'ungradable') {
+      console.warn(
+        '[AI Engine] Ungradable MCQ: correct_answer matched none of the options; falling back to AI grading.'
+      );
+    } else if (verdict === 'incorrect') {
+      try {
+        const result = await getProvider().analyse({
+          ...submission,
+          known_is_correct: false,
+        });
+
+        // Deterministic verdict cannot be flipped by the AI model
+        return { submission_id, ...result, is_correct: false };
+      } catch (err) {
+        console.error('[AI Engine] Error analysing submission:', err.message);
+
+        return {
+          submission_id,
+          is_correct:       false,
+          root_gap:         null,
+          explanation:      MCQ_WRONG_FALLBACK_EXPLANATION,
+          next_step:        null,
+          teacher_report:   MCQ_WRONG_FALLBACK_TEACHER_REPORT,
+          confidence_score: 1.00
+        };
+      }
+    }
   }
 
   try {
@@ -75,7 +177,7 @@ async function analyseAnswer(submission) {
     // Log generic error message only — never expose raw details to frontend
     console.error('[AI Engine] Error analysing submission:', err.message);
 
-    return {
+    const fallback = {
       submission_id,
       is_correct:       false,
       root_gap:         'Unable to diagnose — AI engine error',
@@ -85,7 +187,37 @@ async function analyseAnswer(submission) {
       confidence_score: 0.00,
       ai_failed:        true
     };
+
+    // Attach non-enumerable provider error metadata for the background worker
+    // (retry classification & 4xx config-error logging) without altering the
+    // enumerable shape of the diagnostic object.
+    Object.defineProperty(fallback, 'ai_error_status', {
+      value: typeof err?.status === 'number' ? err.status : null,
+      enumerable: false,
+    });
+    Object.defineProperty(fallback, 'ai_error_reason', {
+      value:
+        typeof err?.status === 'number'
+          ? `AI provider error (status ${err.status})`
+          : /timeout/i.test(String(err?.message || ''))
+            ? 'AI provider timeout'
+            : /network/i.test(String(err?.message || ''))
+              ? 'AI provider network error'
+              : 'AI analysis failed',
+      enumerable: false,
+    });
+
+    return fallback;
   }
 }
 
-export { analyseAnswer };
+export {
+  analyseAnswer,
+  tryGradeLocally,
+  MCQ_CORRECT_EXPLANATION,
+  MCQ_CORRECT_TEACHER_REPORT,
+  MCQ_INVALID_EXPLANATION,
+  MCQ_INVALID_TEACHER_REPORT,
+  MCQ_WRONG_FALLBACK_EXPLANATION,
+  MCQ_WRONG_FALLBACK_TEACHER_REPORT,
+};

@@ -7,6 +7,11 @@ import {
 } from '../validators/classValidators.js';
 import { validateCreateQuestionInput } from '../validators/questionValidators.js';
 import { validateQuizSubmission } from '../validators/submissionValidators.js';
+import {
+  validateCreateQuizInput,
+  validateUpdateQuizInput,
+  validateAddQuizQuestionInput,
+} from '../validators/quizValidators.js';
 
 const VALID_UUID = 'a1b2c3d4-e5f6-4890-abcd-ef1234567890';
 
@@ -112,26 +117,64 @@ describe('questionValidators', () => {
 });
 
 describe('submissionValidators', () => {
-  it('accepts valid quiz submission payloads', () => {
+  it('accepts valid quiz submission payloads with quiz_id', () => {
     const res = validateQuizSubmission({
+      quiz_id: VALID_UUID,
       answers: [{ question_id: VALID_UUID, answer_content: 'x = 4' }],
     });
     expect(res.isValid).toBe(true);
   });
 
-  it('rejects null body, non-object answer entries, non-UUID question_id, and oversized answers', () => {
+  it('rejects null body, missing/invalid quiz_id, non-object answer entries, non-UUID question_id, and oversized answers', () => {
     expect(validateQuizSubmission(null).isValid).toBe(false);
-    expect(validateQuizSubmission({ answers: [] }).isValid).toBe(false);
-    expect(validateQuizSubmission({ answers: [null] }).isValid).toBe(false);
+    expect(validateQuizSubmission({ answers: [{ question_id: VALID_UUID, answer_content: '4' }] }).isValid).toBe(false);
+    expect(validateQuizSubmission({ quiz_id: 'not-a-uuid', answers: [{ question_id: VALID_UUID, answer_content: '4' }] }).isValid).toBe(false);
+    expect(validateQuizSubmission({ quiz_id: VALID_UUID, answers: [] }).isValid).toBe(false);
+    expect(validateQuizSubmission({ quiz_id: VALID_UUID, answers: [null] }).isValid).toBe(false);
     expect(
       validateQuizSubmission({
+        quiz_id: VALID_UUID,
         answers: [{ question_id: 'not-a-uuid', answer_content: '4' }],
       }).isValid
     ).toBe(false);
     expect(
       validateQuizSubmission({
+        quiz_id: VALID_UUID,
         answers: [{ question_id: VALID_UUID, answer_content: 'a'.repeat(2001) }],
       }).isValid
     ).toBe(false);
+  });
+});
+
+describe('quizValidators', () => {
+  it('validates create quiz inputs', () => {
+    expect(
+      validateCreateQuizInput({ class_id: VALID_UUID, title: '  Week 1 Quiz  ', due_at: '2026-12-31T23:59:00Z' })
+    ).toEqual({
+      isValid: true,
+      data: {
+        class_id: VALID_UUID,
+        title: 'Week 1 Quiz',
+        due_at: '2026-12-31T23:59:00.000Z',
+      },
+    });
+    expect(validateCreateQuizInput({ class_id: 'bad', title: 'Quiz 1' }).isValid).toBe(false);
+    expect(validateCreateQuizInput({ class_id: VALID_UUID, title: '   ' }).isValid).toBe(false);
+    expect(validateCreateQuizInput({ class_id: VALID_UUID, title: 'x'.repeat(151) }).isValid).toBe(false);
+    expect(validateCreateQuizInput({ class_id: VALID_UUID, title: 'Quiz 1', due_at: 'not-a-date' }).isValid).toBe(false);
+  });
+
+  it('validates update quiz and add-question inputs', () => {
+    expect(validateUpdateQuizInput({}).isValid).toBe(false);
+    expect(validateUpdateQuizInput({ title: 'Renamed', due_at: null, status: 'published' })).toEqual({
+      isValid: true,
+      data: { title: 'Renamed', due_at: null, status: 'published' },
+    });
+    expect(validateUpdateQuizInput({ status: 'archived' }).isValid).toBe(false);
+    expect(validateAddQuizQuestionInput({ question_id: VALID_UUID })).toEqual({
+      isValid: true,
+      data: { question_id: VALID_UUID },
+    });
+    expect(validateAddQuizQuestionInput({ question_id: 'bad' }).isValid).toBe(false);
   });
 });

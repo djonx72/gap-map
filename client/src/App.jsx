@@ -16,6 +16,7 @@ const ClassInsightsPage    = lazy(() => import('./pages/ClassInsightsPage.jsx'))
 const StudentInsightsPage  = lazy(() => import('./pages/StudentInsightsPage.jsx'))
 const TopicInsightsPage    = lazy(() => import('./pages/TopicInsightsPage.jsx'))
 const CreateQuestionPage   = lazy(() => import('./pages/CreateQuestionPage.jsx'))
+const QuizEditorPage       = lazy(() => import('./pages/QuizEditorPage.jsx'))
 const StudentClassView     = lazy(() => import('./pages/StudentClassView.jsx'))
 const QuizPage             = lazy(() => import('./pages/QuizPage.jsx'))
 const QuizResults          = lazy(() => import('./pages/QuizResults.jsx'))
@@ -91,6 +92,14 @@ export default function App() {
             }
           />
           <Route
+            path="/class/:classId/quizzes/:quizId"
+            element={
+              <ProtectedRoute allowedRole="teacher">
+                <QuizEditorPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
             path="/teacher-dashboard"
             element={
               <ProtectedRoute allowedRole="teacher">
@@ -115,7 +124,7 @@ export default function App() {
             }
           />
           <Route
-            path="/student/class/:id/quiz"
+            path="/student/class/:classId/quiz/:quizId"
             element={
               <ProtectedRoute allowedRole="student">
                 <QuizPage />
@@ -123,7 +132,7 @@ export default function App() {
             }
           />
           <Route
-            path="/student/class/:id/results"
+            path="/student/class/:classId/quiz/:quizId/results"
             element={
               <ProtectedRoute allowedRole="student">
                 <QuizResults />

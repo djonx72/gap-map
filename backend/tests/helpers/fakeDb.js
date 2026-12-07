@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 
 /**
  * Table schemas mirroring supabase/migrations/0001_initial_schema.sql,
- * 0003_ai_analyses_unique_constraint.sql, and 0004_phase1_completion_fields.sql.
+ * 0003_ai_analyses_unique_constraint.sql, 0004_phase1_completion_fields.sql,
+ * and 0003_quizzes.sql.
  */
 const TABLE_SCHEMAS = {
   schools: {
@@ -42,9 +43,19 @@ const TABLE_SCHEMAS = {
     unique: [['id']],
     defaults: (now) => ({ options: null, explanation: null, created_at: now() }),
   },
+  quizzes: {
+    columns: ['id', 'class_id', 'title', 'status', 'due_at', 'created_at'],
+    unique: [['id']],
+    defaults: (now) => ({ status: 'draft', due_at: null, created_at: now() }),
+  },
+  quiz_questions: {
+    columns: ['quiz_id', 'question_id', 'position', 'created_at'],
+    unique: [['quiz_id', 'question_id']],
+    defaults: (now) => ({ created_at: now() }),
+  },
   submissions: {
-    columns: ['id', 'question_id', 'student_id', 'answer_content', 'submitted_at'],
-    unique: [['id'], ['question_id', 'student_id']],
+    columns: ['id', 'quiz_id', 'question_id', 'student_id', 'answer_content', 'submitted_at'],
+    unique: [['id'], ['student_id', 'quiz_id', 'question_id']],
     defaults: (now) => ({ submitted_at: now() }),
   },
   ai_analyses: {
@@ -88,14 +99,41 @@ const TABLE_SCHEMAS = {
       updated_at: now(),
     }),
   },
+  analysis_jobs: {
+    columns: [
+      'id',
+      'submission_id',
+      'status',
+      'attempts',
+      'last_error',
+      'locked_at',
+      'run_after',
+      'created_at',
+      'updated_at',
+    ],
+    unique: [['id'], ['submission_id']],
+    defaults: (now) => ({
+      status: 'pending',
+      attempts: 0,
+      last_error: null,
+      locked_at: null,
+      run_after: new Date(Date.now()).toISOString(),
+      created_at: now(),
+      updated_at: new Date(Date.now()).toISOString(),
+    }),
+  },
 };
 
 const SUPPORTED_METHODS = new Set([
   'select',
   'insert',
+  'upsert',
   'update',
+  'delete',
   'eq',
   'in',
+  'lt',
+  'lte',
   'order',
   'range',
   'limit',
@@ -277,6 +315,7 @@ export function createFakeDb() {
       selectColumns: null,
       returnInsertedOrUpdated: false,
       insertPayload: null,
+      upsertOptions: null,
       updatePayload: null,
       filters: [],
       orders: [],
@@ -303,6 +342,61 @@ export function createFakeDb() {
         }
 
         const projected = newRows.map((r) => projectRow(r, state.selectColumns));
+        return applyCardinality(projected);
+      }
+
+      if (state.operation === 'upsert') {
+        const items = Array.isArray(state.insertPayload)
+          ? state.insertPayload
+          : [state.insertPayload];
+        const conflictCols = (state.upsertOptions?.onConflict || 'id')
+          .split(',')
+          .map((c) => c.trim())
+          .filter(Boolean);
+        for (const col of conflictCols) {
+          assertColumnExists(table, col);
+        }
+        const ignoreDuplicates = Boolean(state.upsertOptions?.ignoreDuplicates);
+        const affectedRows = [];
+
+        for (const item of items) {
+          const candidate = buildRow(table, item);
+          const hasNullConflictKey = conflictCols.some(
+            (col) => candidate[col] === null || candidate[col] === undefined
+          );
+          const existingIndex = hasNullConflictKey
+            ? -1
+            : tables[table].findIndex((row) =>
+                conflictCols.every((col) => row[col] === candidate[col])
+              );
+
+          if (existingIndex !== -1) {
+            if (ignoreDuplicates) {
+              continue;
+            }
+            const existingRow = tables[table][existingIndex];
+            const merged = { ...existingRow, ...cloneValue(item), id: existingRow.id };
+            const uniqueErr = checkUniqueViolation(table, [merged], new Set([existingRow.id]));
+            if (uniqueErr) {
+              return { data: null, error: uniqueErr };
+            }
+            tables[table][existingIndex] = merged;
+            affectedRows.push(merged);
+          } else {
+            const uniqueErr = checkUniqueViolation(table, [candidate]);
+            if (uniqueErr) {
+              return { data: null, error: uniqueErr };
+            }
+            tables[table].push(candidate);
+            affectedRows.push(candidate);
+          }
+        }
+
+        if (!state.returnInsertedOrUpdated) {
+          return { data: null, error: null };
+        }
+
+        const projected = affectedRows.map((r) => projectRow(r, state.selectColumns));
         return applyCardinality(projected);
       }
 
@@ -335,6 +429,26 @@ export function createFakeDb() {
         const projected = updatedCandidates.map((r) =>
           projectRow(r, state.selectColumns)
         );
+        return applyCardinality(projected);
+      }
+
+      if (state.operation === 'delete') {
+        const matching = [];
+        const remaining = [];
+        for (const row of tables[table]) {
+          if (state.filters.every((fn) => fn(row))) {
+            matching.push(row);
+          } else {
+            remaining.push(row);
+          }
+        }
+        tables[table] = remaining;
+
+        if (!state.returnInsertedOrUpdated) {
+          return { data: null, error: null };
+        }
+
+        const projected = matching.map((r) => projectRow(r, state.selectColumns));
         return applyCardinality(projected);
       }
 
@@ -390,7 +504,12 @@ export function createFakeDb() {
     const builder = {
       select(columns) {
         state.selectColumns = parseSelectColumns(table, columns);
-        if (state.operation === 'insert' || state.operation === 'update') {
+        if (
+          state.operation === 'insert' ||
+          state.operation === 'upsert' ||
+          state.operation === 'update' ||
+          state.operation === 'delete'
+        ) {
           state.returnInsertedOrUpdated = true;
         }
         return proxy;
@@ -402,9 +521,21 @@ export function createFakeDb() {
         return proxy;
       },
 
+      upsert(rows, options = {}) {
+        state.operation = 'upsert';
+        state.insertPayload = rows;
+        state.upsertOptions = options;
+        return proxy;
+      },
+
       update(patch) {
         state.operation = 'update';
         state.updatePayload = patch;
+        return proxy;
+      },
+
+      delete() {
+        state.operation = 'delete';
         return proxy;
       },
 
@@ -421,6 +552,22 @@ export function createFakeDb() {
         }
         const set = new Set(values);
         state.filters.push((row) => set.has(row[column]));
+        return proxy;
+      },
+
+      lt(column, value) {
+        assertColumnExists(table, column);
+        state.filters.push(
+          (row) => row[column] !== null && row[column] !== undefined && row[column] < value
+        );
+        return proxy;
+      },
+
+      lte(column, value) {
+        assertColumnExists(table, column);
+        state.filters.push(
+          (row) => row[column] !== null && row[column] !== undefined && row[column] <= value
+        );
         return proxy;
       },
 
@@ -628,7 +775,54 @@ export function createFakeDb() {
     });
   }
 
+  function makeQuiz(overrides = {}) {
+    const { question_ids, ...quizFields } = overrides;
+    const quiz = insertDirect('quizzes', {
+      class_id: quizFields.class_id,
+      title: quizFields.title ?? 'Quiz 1',
+      status: quizFields.status ?? 'draft',
+      due_at: quizFields.due_at ?? null,
+      ...quizFields,
+    });
+
+    if (Array.isArray(question_ids)) {
+      question_ids.forEach((questionId, index) => {
+        insertDirect('quiz_questions', {
+          quiz_id: quiz.id,
+          question_id: questionId,
+          position: index + 1,
+        });
+      });
+    }
+
+    return quiz;
+  }
+
+  function addQuizQuestion(quizIdOrObj, questionId, position) {
+    const payload =
+      typeof quizIdOrObj === 'object' && quizIdOrObj !== null
+        ? {
+            quiz_id: quizIdOrObj.quiz_id ?? quizIdOrObj.quizId,
+            question_id: quizIdOrObj.question_id ?? quizIdOrObj.questionId,
+            position: quizIdOrObj.position,
+          }
+        : { quiz_id: quizIdOrObj, question_id: questionId, position };
+
+    let resolvedPosition = payload.position;
+    if (resolvedPosition === undefined || resolvedPosition === null) {
+      const existing = tables.quiz_questions.filter((r) => r.quiz_id === payload.quiz_id);
+      resolvedPosition = existing.reduce((max, r) => (r.position > max ? r.position : max), 0) + 1;
+    }
+
+    return insertDirect('quiz_questions', {
+      quiz_id: payload.quiz_id,
+      question_id: payload.question_id,
+      position: resolvedPosition,
+    });
+  }
+
   function makeSubmissionWithAnalysis({
+    quiz_id,
     question_id,
     student_id,
     answer_content,
@@ -645,7 +839,33 @@ export function createFakeDb() {
             ? '4'
             : '5';
 
+    let resolvedQuizId = quiz_id;
+    if (!resolvedQuizId) {
+      const existingLink = tables.quiz_questions.find((qq) => qq.question_id === question_id);
+      if (existingLink) {
+        resolvedQuizId = existingLink.quiz_id;
+      } else {
+        const questionRow = tables.questions.find((q) => q.id === question_id);
+        const classQuiz = questionRow
+          ? tables.quizzes.find((qz) => qz.class_id === questionRow.class_id)
+          : null;
+        if (classQuiz) {
+          resolvedQuizId = classQuiz.id;
+        } else if (questionRow) {
+          const createdQuiz = makeQuiz({
+            class_id: questionRow.class_id,
+            title: 'Quiz 1',
+            status: 'published',
+          });
+          resolvedQuizId = createdQuiz.id;
+        } else {
+          resolvedQuizId = randomUUID();
+        }
+      }
+    }
+
     const submission = insertDirect('submissions', {
+      quiz_id: resolvedQuizId,
       question_id,
       student_id,
       answer_content: resolvedAnswer,
@@ -708,6 +928,10 @@ export function createFakeDb() {
     return tables[table].map((row) => cloneValue(row));
   }
 
+  function makeAnalysisJob(overrides = {}) {
+    return insertDirect('analysis_jobs', overrides);
+  }
+
   return {
     client,
     reset,
@@ -718,6 +942,9 @@ export function createFakeDb() {
     makeClass,
     enrollStudent,
     makeQuestion,
+    makeQuiz,
+    addQuizQuestion,
     makeSubmissionWithAnalysis,
+    makeAnalysisJob,
   };
 }

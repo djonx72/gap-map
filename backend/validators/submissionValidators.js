@@ -5,7 +5,11 @@ export const validateQuizSubmission = (body) => {
     return { isValid: false, error: 'No answers were submitted. Please try again.' };
   }
 
-  const { answers } = body;
+  const { quiz_id, answers } = body;
+
+  if (!quiz_id || typeof quiz_id !== 'string' || !isValidUUID(quiz_id.trim())) {
+    return { isValid: false, error: 'A valid quiz ID is required.' };
+  }
 
   if (!answers || !Array.isArray(answers) || answers.length === 0) {
     return { isValid: false, error: 'No answers were submitted. Please try again.' };
@@ -32,5 +36,11 @@ export const validateQuizSubmission = (body) => {
     }
   }
 
-  return { isValid: true, data: body };
+  return {
+    isValid: true,
+    data: {
+      quiz_id: quiz_id.trim(),
+      answers,
+    },
+  };
 };

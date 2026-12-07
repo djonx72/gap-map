@@ -1,44 +1,42 @@
 import supabaseAdmin from '../lib/supabaseAdmin.js';
 import { verifyStudentEnrollment } from './classService.js';
 import { updateStudentProfile } from './studentProfileService.js';
-import { analyseAnswer } from '../ai/analyseAnswer.js';
+import { tryGradeLocally } from '../ai/analyseAnswer.js';
 import { isUsableAnalysis } from './insightsCalculations.js';
 
-export const QUIZ_AI_CONCURRENCY = 5;
+const makeError = (statusCode, publicMessage, internalMessage) => {
+  const err = new Error(internalMessage || publicMessage);
+  err.statusCode = statusCode;
+  err.publicMessage = publicMessage;
+  return err;
+};
 
-/**
- * Runs an async mapper over `items` with at most `concurrency` in-flight tasks,
- * preserving the original input order in the returned array.
- *
- * @template T, R
- * @param {T[]} items
- * @param {number} concurrency
- * @param {(item: T, index: number) => Promise<R>} mapper
- * @returns {Promise<R[]>}
- */
-export async function mapWithConcurrency(items, concurrency, mapper) {
-  if (!Array.isArray(items) || items.length === 0) return [];
-
-  const limit = Math.max(1, Math.min(concurrency, items.length));
-  const output = new Array(items.length);
-  let nextIndex = 0;
-
-  async function worker() {
-    while (true) {
-      const current = nextIndex;
-      nextIndex += 1;
-      if (current >= items.length) break;
-      output[current] = await mapper(items[current], current);
-    }
+export const processQuizSubmission = async (studentId, quizId, answers) => {
+  if (!Array.isArray(answers) || answers.length === 0) {
+    return { quiz_id: quizId, total: 0, pending: 0 };
   }
 
-  await Promise.all(Array.from({ length: limit }, () => worker()));
-  return output;
-}
+  // 1. Verify quiz exists and is published (draft/unknown -> 404, closed -> 403)
+  const { data: quiz, error: quizError } = await supabaseAdmin
+    .from('quizzes')
+    .select('id, class_id, status')
+    .eq('id', quizId)
+    .maybeSingle();
 
-export const processQuizSubmission = async (studentId, answers) => {
-  if (!Array.isArray(answers) || answers.length === 0) {
-    return [];
+  if (quizError) {
+    console.error('[processQuizSubmission] Failed to fetch quiz:', quizError);
+    throw makeError(500, 'Failed to process your quiz submission. Please try again.', 'Failed to load quiz.');
+  }
+
+  if (!quiz || quiz.status === 'draft') {
+    throw makeError(404, 'Quiz not found.');
+  }
+
+  // 2. Verify enrollment ONCE for the quiz's class
+  await verifyStudentEnrollment(quiz.class_id, studentId);
+
+  if (quiz.status === 'closed') {
+    throw makeError(403, 'This quiz is closed.');
   }
 
   // Deduplicate intra-request question_ids (keep first occurrence)
@@ -55,407 +53,514 @@ export const processQuizSubmission = async (studentId, answers) => {
   }
 
   if (uniqueAnswers.length === 0) {
-    return [];
+    return { quiz_id: quizId, total: answers.length, pending: 0 };
+  }
+
+  // 3. Load the quiz's question ID set and reject the whole request with 400
+  //    if ANY submitted question_id is not part of this quiz.
+  const { data: quizQuestionRows, error: qqError } = await supabaseAdmin
+    .from('quiz_questions')
+    .select('question_id')
+    .eq('quiz_id', quizId);
+
+  if (qqError) {
+    console.error('[processQuizSubmission] Failed to load quiz questions:', qqError);
+    throw makeError(500, 'Failed to process your quiz submission. Please try again.', 'Failed to load quiz questions.');
+  }
+
+  const quizQuestionIds = new Set((quizQuestionRows || []).map((r) => r.question_id));
+  for (const item of uniqueAnswers) {
+    if (!quizQuestionIds.has(item.question_id)) {
+      throw makeError(400, 'One or more answers do not belong to this quiz.');
+    }
   }
 
   const questionIds = uniqueAnswers.map((a) => a.question_id);
 
-  // 1. Batch-fetch all referenced questions
-  const { data: questionsData, error: questionsError } = await supabaseAdmin
-    .from('questions')
-    .select('id, class_id, topic, type, difficulty, content, correct_answer, options, explanation')
-    .in('id', questionIds);
-
-  if (questionsError) {
-    console.error('[processQuizSubmission] Failed to batch-fetch questions:', questionsError);
-    const err = new Error('Failed to load quiz questions.');
-    err.statusCode = 500;
-    err.publicMessage = 'Failed to process your quiz submission. Please try again.';
-    throw err;
-  }
-
-  const questionById = new Map((questionsData || []).map((q) => [q.id, q]));
-  const classIds = [...new Set((questionsData || []).map((q) => q.class_id).filter(Boolean))];
-
-  if (classIds.length === 0) {
-    return [];
-  }
-
-  // 2. Batch-verify enrollments & fetch class subjects in parallel
-  const [enrollmentsRes, classesRes, existingSubsRes] = await Promise.all([
+  // 4. Batch-fetch referenced questions, class subject, and existing submissions for (student, quiz)
+  const [questionsRes, classRes, existingSubsRes] = await Promise.all([
     supabaseAdmin
-      .from('class_enrollments')
-      .select('class_id')
-      .eq('student_id', studentId)
-      .in('class_id', classIds),
+      .from('questions')
+      .select('id, class_id, topic, type, difficulty, content, correct_answer, options, explanation')
+      .in('id', questionIds),
     supabaseAdmin
       .from('classes')
       .select('id, subject')
-      .in('id', classIds),
+      .eq('id', quiz.class_id)
+      .maybeSingle(),
     supabaseAdmin
       .from('submissions')
       .select('id, question_id, answer_content')
       .eq('student_id', studentId)
+      .eq('quiz_id', quizId)
       .in('question_id', questionIds),
   ]);
 
-  if (enrollmentsRes.error) {
-    console.error('[processQuizSubmission] Failed to batch-verify enrollments:', enrollmentsRes.error);
-    const err = new Error('Failed to verify class enrollment.');
-    err.statusCode = 500;
-    err.publicMessage = 'Failed to process your quiz submission. Please try again.';
-    throw err;
+  if (questionsRes.error) {
+    console.error('[processQuizSubmission] Failed to batch-fetch questions:', questionsRes.error);
+    throw makeError(500, 'Failed to process your quiz submission. Please try again.', 'Failed to load quiz questions.');
   }
 
   if (existingSubsRes.error) {
     console.error('[processQuizSubmission] Failed to check existing submissions:', existingSubsRes.error);
-    const err = new Error('Failed to check existing submissions.');
-    err.statusCode = 500;
-    err.publicMessage = 'Failed to process your quiz submission. Please try again.';
-    throw err;
+    throw makeError(500, 'Failed to process your quiz submission. Please try again.', 'Failed to check existing submissions.');
   }
 
-  const enrolledClassIds = new Set((enrollmentsRes.data || []).map((e) => e.class_id));
-  const subjectByClassId = new Map(
-    (classesRes.data || []).map((c) => [c.id, c.subject || 'General'])
-  );
+  const questionById = new Map((questionsRes.data || []).map((q) => [q.id, q]));
+  const subject = classRes.data?.subject || 'General';
   const existingSubByQuestionId = new Map(
     (existingSubsRes.data || []).map((s) => [s.question_id, s])
   );
 
-  // 3. Batch-check which existing submissions already have a usable AI analysis
+  // 5. Batch-check existing analyses and jobs for any already-submitted questions
   const existingSubIds = (existingSubsRes.data || []).map((s) => s.id);
-  const analyzedSubIds = new Set();
-  if (existingSubIds.length > 0) {
-    const { data: existingAnalyses, error: analysesError } = await supabaseAdmin
-      .from('ai_analyses')
-      .select('submission_id, root_gap, confidence_score')
-      .in('submission_id', existingSubIds);
+  const existingAnalysisSubIds = new Set();
+  const existingJobBySubId = new Map();
 
-    if (analysesError) {
-      console.error('[processQuizSubmission] Failed to check existing analyses:', analysesError);
-      const err = new Error('Failed to check existing analyses.');
-      err.statusCode = 500;
-      err.publicMessage = 'Failed to process your quiz submission. Please try again.';
-      throw err;
+  if (existingSubIds.length > 0) {
+    const [existingAnalysesRes, existingJobsRes] = await Promise.all([
+      supabaseAdmin
+        .from('ai_analyses')
+        .select('submission_id, root_gap, confidence_score')
+        .in('submission_id', existingSubIds),
+      supabaseAdmin
+        .from('analysis_jobs')
+        .select('id, submission_id, status')
+        .in('submission_id', existingSubIds),
+    ]);
+
+    if (existingAnalysesRes.error) {
+      console.error('[processQuizSubmission] Failed to check existing analyses:', existingAnalysesRes.error);
+      throw makeError(500, 'Failed to process your quiz submission. Please try again.', 'Failed to check existing analyses.');
     }
 
-    for (const row of existingAnalyses || []) {
-      if (isUsableAnalysis(row)) {
-        analyzedSubIds.add(row.submission_id);
-      }
+    if (existingJobsRes.error) {
+      console.error('[processQuizSubmission] Failed to check existing analysis jobs:', existingJobsRes.error);
+      throw makeError(500, 'Failed to process your quiz submission. Please try again.', 'Failed to check existing analysis jobs.');
+    }
+
+    for (const row of existingAnalysesRes.data || []) {
+      existingAnalysisSubIds.add(row.submission_id);
+    }
+    for (const job of existingJobsRes.data || []) {
+      existingJobBySubId.set(job.submission_id, job);
     }
   }
 
-  // 4. Filter to eligible work items (preserving original submission order)
-  const workItems = [];
-  for (const item of uniqueAnswers) {
-    const question = questionById.get(item.question_id);
-    if (!question) {
-      console.warn(`[processQuizSubmission] Question not found: ${item.question_id}`);
-      continue;
-    }
+  // 6. Pre-filter already submitted answers and collect new rows + legacy recovery jobs
+  const newSubmissionRows = [];
+  const jobsToInsert = [];
+  let pendingCount = 0;
 
-    if (!enrolledClassIds.has(question.class_id)) {
-      console.warn(
-        `[processQuizSubmission] Enrollment check failed for studentId: ${studentId}, question_id: ${item.question_id}, classId: ${question.class_id}`
-      );
+  for (const item of uniqueAnswers) {
+    if (!questionById.has(item.question_id)) {
       continue;
     }
 
     const existingSub = existingSubByQuestionId.get(item.question_id);
-    if (existingSub && analyzedSubIds.has(existingSub.id)) {
-      console.warn(
-        `[processQuizSubmission] Genuine duplicate skipped — already analyzed. studentId: ${studentId}, question_id: ${item.question_id}`
-      );
+    if (existingSub) {
+      if (existingAnalysisSubIds.has(existingSub.id)) {
+        // Already analysed — skip
+        continue;
+      }
+
+      const existingJob = existingJobBySubId.get(existingSub.id);
+      if (!existingJob) {
+        // Recovery for legacy stuck submission with no job and no analysis
+        jobsToInsert.push({ submission_id: existingSub.id, status: 'pending' });
+        pendingCount += 1;
+      } else if (existingJob.status === 'pending' || existingJob.status === 'processing') {
+        pendingCount += 1;
+      }
       continue;
     }
 
-    workItems.push({
-      question,
-      subject: subjectByClassId.get(question.class_id) || 'General',
-      existingSub: existingSub || null,
-      cleanAnswer: item.cleanAnswer,
+    newSubmissionRows.push({
+      quiz_id: quizId,
+      question_id: item.question_id,
+      student_id: studentId,
+      answer_content: item.cleanAnswer,
     });
   }
 
-  // 5. Run submission insert + Gemini AI analysis + ai_analyses insert with bounded concurrency
-  const processed = await mapWithConcurrency(
-    workItems,
-    QUIZ_AI_CONCURRENCY,
-    async ({ question, subject, existingSub, cleanAnswer }) => {
-      try {
-        let submission_id;
-        let finalAnswerContent = cleanAnswer;
+  // 7. Insert all new submissions in ONE batched upsert that ignores duplicates
+  const localAnalysesToInsert = [];
+  const localProfileUpdates = [];
 
-        if (existingSub) {
-          console.warn(
-            `[processQuizSubmission] Retrying incomplete submission — no prior analysis found. studentId: ${studentId}, question_id: ${question.id}`
-          );
-          submission_id = existingSub.id;
-          finalAnswerContent = existingSub.answer_content;
-        } else {
-          const { data: newSubmission, error: insertError } = await supabaseAdmin
-            .from('submissions')
-            .insert([{
-              question_id: question.id,
-              student_id: studentId,
-              answer_content: cleanAnswer,
-            }])
-            .select('id')
-            .single();
+  if (newSubmissionRows.length > 0) {
+    const { data: insertedSubs, error: insertError } = await supabaseAdmin
+      .from('submissions')
+      .upsert(newSubmissionRows, {
+        onConflict: 'student_id,quiz_id,question_id',
+        ignoreDuplicates: true,
+      })
+      .select('id, question_id, answer_content');
 
-          if (insertError) {
-            console.error(
-              `[processQuizSubmission] Failed to insert submission for question_id: ${question.id}`,
-              insertError
-            );
-            return null;
-          }
+    if (insertError) {
+      console.error('[processQuizSubmission] Failed to batch-insert submissions:', insertError);
+      throw makeError(500, 'Failed to process your quiz submission. Please try again.', 'Failed to save quiz submissions.');
+    }
 
-          submission_id = newSubmission.id;
-        }
+    // 8. Grade locally where possible (blank, correct MCQ, invalid MCQ); queue the rest
+    for (const sub of insertedSubs || []) {
+      const question = questionById.get(sub.question_id);
+      if (!question) continue;
 
-        let aiResult;
-        try {
-          aiResult = await analyseAnswer({
-            submission_id,
-            subject,
-            topic: question.topic,
-            difficulty: question.difficulty,
-            question: question.content,
-            correct_answer: question.correct_answer,
-            student_answer: finalAnswerContent,
-            question_type: question.type,
-            options: question.options || [],
-            question_explanation: question.explanation || null,
-          });
-        } catch (err) {
-          console.error(`[processQuizSubmission] AI call failed for question_id: ${question.id}`, err);
-          return null;
-        }
+      const localResult = tryGradeLocally({
+        submission_id: sub.id,
+        subject,
+        topic: question.topic,
+        difficulty: question.difficulty,
+        question: question.content,
+        correct_answer: question.correct_answer,
+        student_answer: sub.answer_content,
+        question_type: question.type,
+        options: question.options || [],
+        question_explanation: question.explanation || null,
+      });
 
-        if (!isUsableAnalysis(aiResult)) {
-          console.warn(
-            `[processQuizSubmission] AI engine returned unusable fallback for question_id: ${question.id} — skipping ai_analyses insert so submission remains retryable.`
-          );
-          return null;
-        }
-
-        const { error: aiInsertError } = await supabaseAdmin
-          .from('ai_analyses')
-          .insert([{
-            submission_id,
-            is_correct: aiResult.is_correct,
-            root_gap: aiResult.root_gap,
-            explanation: aiResult.explanation,
-            next_step: aiResult.next_step ?? null,
-            teacher_report: aiResult.teacher_report,
-            confidence_score: aiResult.confidence_score,
-          }]);
-
-        if (aiInsertError) {
-          console.error(
-            `[processQuizSubmission] Failed to insert ai_analysis for submission_id: ${submission_id}`,
-            aiInsertError
-          );
-          return null;
-        }
-
-        return {
-          subject,
-          // Strictly exclude teacher_report from student-facing result
-          result: {
-            question_id: question.id,
-            question_text: question.content,
-            question_type: question.type,
-            topic: question.topic,
-            student_answer: finalAnswerContent,
-            is_correct: aiResult.is_correct,
-            root_gap: aiResult.root_gap,
-            explanation: aiResult.explanation,
-            next_step: aiResult.next_step ?? null,
-            confidence_score: aiResult.confidence_score,
-          },
-        };
-      } catch (err) {
-        console.error(
-          `[processQuizSubmission] Unexpected error processing answer for question_id: ${question.id}`,
-          err
-        );
-        return null;
+      if (localResult) {
+        localAnalysesToInsert.push({
+          submission_id: sub.id,
+          is_correct: localResult.is_correct,
+          root_gap: localResult.root_gap,
+          explanation: localResult.explanation,
+          next_step: localResult.next_step ?? null,
+          teacher_report: localResult.teacher_report,
+          confidence_score: localResult.confidence_score,
+        });
+        jobsToInsert.push({ submission_id: sub.id, status: 'done' });
+        localProfileUpdates.push({
+          topic: question.topic,
+          is_correct: localResult.is_correct,
+        });
+      } else {
+        jobsToInsert.push({ submission_id: sub.id, status: 'pending' });
+        pendingCount += 1;
       }
     }
-  );
+  }
 
-  // 6. Update student_profiles sequentially to prevent read-modify-write races on shared topics
-  const results = [];
-  for (const item of processed) {
-    if (!item) continue;
+  // 9. Batch-insert locally graded analyses
+  if (localAnalysesToInsert.length > 0) {
+    const { error: aiInsertError } = await supabaseAdmin
+      .from('ai_analyses')
+      .upsert(localAnalysesToInsert, {
+        onConflict: 'submission_id',
+        ignoreDuplicates: true,
+      });
 
+    if (aiInsertError) {
+      console.error('[processQuizSubmission] Failed to batch-insert local ai_analyses:', aiInsertError);
+      throw makeError(500, 'Failed to process your quiz submission. Please try again.', 'Failed to save local grading results.');
+    }
+  }
+
+  // 10. Batch-insert analysis_jobs (done for locally graded, pending for AI queue)
+  if (jobsToInsert.length > 0) {
+    const { error: jobsInsertError } = await supabaseAdmin
+      .from('analysis_jobs')
+      .upsert(jobsToInsert, {
+        onConflict: 'submission_id',
+        ignoreDuplicates: true,
+      });
+
+    if (jobsInsertError) {
+      console.error('[processQuizSubmission] Failed to batch-insert analysis_jobs:', jobsInsertError);
+      throw makeError(500, 'Failed to process your quiz submission. Please try again.', 'Failed to queue analysis jobs.');
+    }
+  }
+
+  // 11. Best-effort profile updates for locally graded submissions (serialised per key)
+  for (const item of localProfileUpdates) {
     try {
-      await updateStudentProfile(studentId, item.subject, item.result.topic, item.result.is_correct);
+      await updateStudentProfile(studentId, subject, item.topic, item.is_correct);
     } catch (err) {
       console.error(
-        `[processQuizSubmission] Failed to update student profile for studentId: ${studentId}, topic: ${item.result.topic}`,
+        `[processQuizSubmission] Failed to update student profile for studentId: ${studentId}, topic: ${item.topic}`,
         err
       );
     }
-
-    results.push(item.result);
   }
 
-  return results;
+  return {
+    quiz_id: quizId,
+    total: answers.length,
+    pending: pendingCount,
+  };
 };
 
-export const getSubmissionStatus = async (classId, studentId) => {
-  await verifyStudentEnrollment(classId, studentId);
+export const getSubmissionStatus = async (quizId, studentId) => {
+  const { data: quiz, error: quizError } = await supabaseAdmin
+    .from('quizzes')
+    .select('id, class_id, status')
+    .eq('id', quizId)
+    .maybeSingle();
 
-  const { data: questions, error: questionsError } = await supabaseAdmin
-    .from('questions')
-    .select('id')
-    .eq('class_id', classId);
-
-  if (questionsError) {
-    console.error('[submissionService.getSubmissionStatus] questions DB error:', questionsError);
-    const err = new Error('Failed to check quiz status.');
-    err.statusCode = 500;
-    err.publicMessage = 'Failed to check quiz status. Please try again.';
-    throw err;
+  if (quizError) {
+    console.error('[submissionService.getSubmissionStatus] quiz DB error:', quizError);
+    throw makeError(500, 'Failed to check quiz status. Please try again.');
   }
 
-  const total = questions.length;
-  if (total === 0) {
-    return { completed: false, answered: 0, total: 0 };
+  if (!quiz || quiz.status === 'draft') {
+    throw makeError(404, 'Quiz not found.');
   }
 
-  const questionIds = questions.map(q => q.id);
+  await verifyStudentEnrollment(quiz.class_id, studentId);
 
-  const { data: submissions, error: submissionsError } = await supabaseAdmin
-    .from('submissions')
-    .select('id')
-    .eq('student_id', studentId)
-    .in('question_id', questionIds);
+  const [qqRes, submissionsRes] = await Promise.all([
+    supabaseAdmin
+      .from('quiz_questions')
+      .select('question_id')
+      .eq('quiz_id', quizId),
+    supabaseAdmin
+      .from('submissions')
+      .select('id')
+      .eq('student_id', studentId)
+      .eq('quiz_id', quizId),
+  ]);
 
-  if (submissionsError) {
-    console.error('[submissionService.getSubmissionStatus] submissions DB error:', submissionsError);
-    const err = new Error('Failed to check quiz status.');
-    err.statusCode = 500;
-    err.publicMessage = 'Failed to check quiz status. Please try again.';
-    throw err;
+  if (qqRes.error) {
+    console.error('[submissionService.getSubmissionStatus] quiz_questions DB error:', qqRes.error);
+    throw makeError(500, 'Failed to check quiz status. Please try again.');
   }
 
+  if (submissionsRes.error) {
+    console.error('[submissionService.getSubmissionStatus] submissions DB error:', submissionsRes.error);
+    throw makeError(500, 'Failed to check quiz status. Please try again.');
+  }
+
+  const total = (qqRes.data || []).length;
+  const submissions = submissionsRes.data || [];
+  const submitted = submissions.length;
+
+  if (submitted === 0) {
+    return {
+      total,
+      submitted: 0,
+      done: 0,
+      failed: 0,
+      pending: 0,
+      completed: false,
+    };
+  }
+
+  const submissionIds = submissions.map((s) => s.id);
+
+  const [jobsRes, analysesRes] = await Promise.all([
+    supabaseAdmin
+      .from('analysis_jobs')
+      .select('submission_id, status')
+      .in('submission_id', submissionIds),
+    supabaseAdmin
+      .from('ai_analyses')
+      .select('submission_id, root_gap, confidence_score')
+      .in('submission_id', submissionIds),
+  ]);
+
+  if (jobsRes.error) {
+    console.error('[submissionService.getSubmissionStatus] analysis_jobs DB error:', jobsRes.error);
+    throw makeError(500, 'Failed to check quiz status. Please try again.');
+  }
+
+  if (analysesRes.error) {
+    console.error('[submissionService.getSubmissionStatus] ai_analyses DB error:', analysesRes.error);
+    throw makeError(500, 'Failed to check quiz status. Please try again.');
+  }
+
+  const jobBySubId = new Map((jobsRes.data || []).map((j) => [j.submission_id, j]));
+  const analysisBySubId = new Map((analysesRes.data || []).map((a) => [a.submission_id, a]));
+
+  let done = 0;
+  let failed = 0;
+  let pending = 0;
+
+  for (const sub of submissions) {
+    const job = jobBySubId.get(sub.id);
+    if (job) {
+      if (job.status === 'done') {
+        done += 1;
+      } else if (job.status === 'failed') {
+        failed += 1;
+      } else {
+        // 'pending' or 'processing'
+        pending += 1;
+      }
+      continue;
+    }
+
+    // Fallback when a legacy/seeded submission has no analysis_jobs row
+    const analysis = analysisBySubId.get(sub.id);
+    if (analysis && isUsableAnalysis(analysis)) {
+      done += 1;
+    } else if (analysis) {
+      failed += 1;
+    } else {
+      pending += 1;
+    }
+  }
+
+  return {
+    total,
+    submitted,
+    done,
+    failed,
+    pending,
+    completed: submitted > 0 && pending === 0,
+  };
+};
+
+export const getStudentQuizResults = async (quizId, studentId) => {
+  const { data: quiz, error: quizError } = await supabaseAdmin
+    .from('quizzes')
+    .select('id, class_id, status')
+    .eq('id', quizId)
+    .maybeSingle();
+
+  if (quizError) {
+    console.error('[submissionService.getStudentQuizResults] quiz DB error:', quizError);
+    throw makeError(500, 'Failed to load your quiz results. Please try again.');
+  }
+
+  if (!quiz || quiz.status === 'draft') {
+    throw makeError(404, 'Quiz not found.');
+  }
+
+  await verifyStudentEnrollment(quiz.class_id, studentId);
+
+  // 1. Fetch quiz questions in quiz position order
+  const { data: links, error: linksError } = await supabaseAdmin
+    .from('quiz_questions')
+    .select('question_id, position')
+    .eq('quiz_id', quizId)
+    .order('position', { ascending: true });
+
+  if (linksError) {
+    console.error('[submissionService.getStudentQuizResults] quiz_questions DB error:', linksError);
+    throw makeError(500, 'Failed to load your quiz results. Please try again.');
+  }
+
+  if (!links || links.length === 0) {
+    return [];
+  }
+
+  const questionIds = links.map((l) => l.question_id);
+
+  // 2. Fetch questions (never select correct_answer) and this student's quiz submissions
+  const [questionsRes, submissionsRes] = await Promise.all([
+    supabaseAdmin
+      .from('questions')
+      .select('id, topic, type, content')
+      .in('id', questionIds),
+    supabaseAdmin
+      .from('submissions')
+      .select('id, question_id, answer_content')
+      .eq('student_id', studentId)
+      .eq('quiz_id', quizId),
+  ]);
+
+  if (questionsRes.error) {
+    console.error('[submissionService.getStudentQuizResults] questions DB error:', questionsRes.error);
+    throw makeError(500, 'Failed to load your quiz results. Please try again.');
+  }
+
+  if (submissionsRes.error) {
+    console.error('[submissionService.getStudentQuizResults] submissions DB error:', submissionsRes.error);
+    throw makeError(500, 'Failed to load your quiz results. Please try again.');
+  }
+
+  const submissions = submissionsRes.data || [];
   if (submissions.length === 0) {
-    return { completed: false, answered: 0, total };
-  }
-
-  const submissionIds = submissions.map(s => s.id);
-
-  const { data: aiAnalyses, error: analysesError } = await supabaseAdmin
-    .from('ai_analyses')
-    .select('submission_id, root_gap, confidence_score')
-    .in('submission_id', submissionIds);
-
-  if (analysesError) {
-    console.error('[submissionService.getSubmissionStatus] ai_analyses DB error:', analysesError);
-    const err = new Error('Failed to check quiz status.');
-    err.statusCode = 500;
-    err.publicMessage = 'Failed to check quiz status. Please try again.';
-    throw err;
-  }
-
-  const analyzedIds = new Set(
-    (aiAnalyses || []).filter((a) => isUsableAnalysis(a)).map((a) => a.submission_id)
-  );
-  const answered = submissions.filter(s => analyzedIds.has(s.id)).length;
-
-  return { completed: answered >= total, answered, total };
-};
-
-export const getStudentClassResults = async (classId, studentId) => {
-  await verifyStudentEnrollment(classId, studentId);
-
-  // 1. Fetch class questions in quiz order (never select correct_answer)
-  const { data: questions, error: questionsError } = await supabaseAdmin
-    .from('questions')
-    .select('id, topic, type, content')
-    .eq('class_id', classId)
-    .order('created_at', { ascending: true });
-
-  if (questionsError) {
-    console.error('[submissionService.getStudentClassResults] questions DB error:', questionsError);
-    const err = new Error('Failed to load quiz results.');
-    err.statusCode = 500;
-    err.publicMessage = 'Failed to load your quiz results. Please try again.';
-    throw err;
-  }
-
-  if (!questions || questions.length === 0) {
     return [];
   }
 
-  const questionIds = questions.map(q => q.id);
+  const submissionIds = submissions.map((s) => s.id);
 
-  // 2. Fetch this student's submissions for those questions
-  const { data: submissions, error: submissionsError } = await supabaseAdmin
-    .from('submissions')
-    .select('id, question_id, answer_content')
-    .eq('student_id', studentId)
-    .in('question_id', questionIds);
+  // 3. Fetch student-safe AI analyses (strictly excluding teacher_report) and job statuses
+  const [analysesRes, jobsRes] = await Promise.all([
+    supabaseAdmin
+      .from('ai_analyses')
+      .select('submission_id, is_correct, root_gap, explanation, next_step, confidence_score')
+      .in('submission_id', submissionIds),
+    supabaseAdmin
+      .from('analysis_jobs')
+      .select('submission_id, status')
+      .in('submission_id', submissionIds),
+  ]);
 
-  if (submissionsError) {
-    console.error('[submissionService.getStudentClassResults] submissions DB error:', submissionsError);
-    const err = new Error('Failed to load quiz results.');
-    err.statusCode = 500;
-    err.publicMessage = 'Failed to load your quiz results. Please try again.';
-    throw err;
+  if (analysesRes.error) {
+    console.error('[submissionService.getStudentQuizResults] ai_analyses DB error:', analysesRes.error);
+    throw makeError(500, 'Failed to load your quiz results. Please try again.');
   }
 
-  if (!submissions || submissions.length === 0) {
-    return [];
+  if (jobsRes.error) {
+    console.error('[submissionService.getStudentQuizResults] analysis_jobs DB error:', jobsRes.error);
+    throw makeError(500, 'Failed to load your quiz results. Please try again.');
   }
 
-  const submissionIds = submissions.map(s => s.id);
-
-  // 3. Fetch student-safe AI analyses (strictly excluding teacher_report)
-  const { data: aiAnalyses, error: analysesError } = await supabaseAdmin
-    .from('ai_analyses')
-    .select('submission_id, is_correct, root_gap, explanation, next_step, confidence_score')
-    .in('submission_id', submissionIds);
-
-  if (analysesError) {
-    console.error('[submissionService.getStudentClassResults] ai_analyses DB error:', analysesError);
-    const err = new Error('Failed to load quiz results.');
-    err.statusCode = 500;
-    err.publicMessage = 'Failed to load your quiz results. Please try again.';
-    throw err;
-  }
-
-  const submissionByQuestionId = new Map(submissions.map(s => [s.question_id, s]));
-  const analysisBySubmissionId = new Map((aiAnalyses || []).map(a => [a.submission_id, a]));
+  const questionById = new Map((questionsRes.data || []).map((q) => [q.id, q]));
+  const submissionByQuestionId = new Map(submissions.map((s) => [s.question_id, s]));
+  const analysisBySubmissionId = new Map((analysesRes.data || []).map((a) => [a.submission_id, a]));
+  const jobBySubmissionId = new Map((jobsRes.data || []).map((j) => [j.submission_id, j]));
 
   const results = [];
-  for (const question of questions) {
+  for (const link of links) {
+    const question = questionById.get(link.question_id);
+    if (!question) continue;
+
     const submission = submissionByQuestionId.get(question.id);
     if (!submission) continue;
 
     const analysis = analysisBySubmissionId.get(submission.id);
-    if (!analysis || !isUsableAnalysis(analysis)) continue;
+    const job = jobBySubmissionId.get(submission.id);
 
-    results.push({
-      question_id: question.id,
-      question_text: question.content,
-      question_type: question.type,
-      topic: question.topic,
-      student_answer: submission.answer_content,
-      is_correct: analysis.is_correct,
-      root_gap: analysis.root_gap,
-      explanation: analysis.explanation,
-      next_step: analysis.next_step ?? null,
-      confidence_score: analysis.confidence_score !== null && analysis.confidence_score !== undefined
-        ? Number(analysis.confidence_score)
-        : null,
-    });
+    let status;
+    if (job) {
+      status = job.status === 'processing' ? 'pending' : job.status;
+    } else if (analysis && isUsableAnalysis(analysis)) {
+      status = 'done';
+    } else if (analysis) {
+      status = 'failed';
+    } else {
+      status = 'pending';
+    }
+
+    const analysisAvailable = status === 'done' && Boolean(analysis) && isUsableAnalysis(analysis);
+
+    if (analysisAvailable) {
+      results.push({
+        question_id: question.id,
+        question_text: question.content,
+        question_type: question.type,
+        topic: question.topic,
+        student_answer: submission.answer_content,
+        status: 'done',
+        analysis_available: true,
+        is_correct: analysis.is_correct,
+        root_gap: analysis.root_gap,
+        explanation: analysis.explanation,
+        next_step: analysis.next_step ?? null,
+        confidence_score:
+          analysis.confidence_score !== null && analysis.confidence_score !== undefined
+            ? Number(analysis.confidence_score)
+            : null,
+      });
+    } else {
+      results.push({
+        question_id: question.id,
+        question_text: question.content,
+        question_type: question.type,
+        topic: question.topic,
+        student_answer: submission.answer_content,
+        status,
+        analysis_available: false,
+        is_correct: null,
+        root_gap: null,
+        explanation: null,
+        next_step: null,
+        confidence_score: null,
+      });
+    }
   }
 
   return results;

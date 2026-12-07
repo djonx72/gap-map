@@ -1,6 +1,32 @@
 import supabaseAdmin from '../lib/supabaseAdmin.js';
 
-export const updateStudentProfile = async (studentId, subject, topic, isCorrect) => {
+/**
+ * In-process keyed promise queue so concurrent workers updating the same
+ * (student_id, subject, topic) row do not overwrite each other's read-modify-write.
+ *
+ * NOTE (future work): This lock only serialises updates within a single Node.js
+ * process. If GapMap scales to multiple backend instances, replace the
+ * read-modify-write below with an atomic PostgreSQL function / RPC
+ * (e.g. INSERT ... ON CONFLICT (student_id, subject, topic) DO UPDATE).
+ */
+const profileUpdateChains = new Map();
+
+function enqueueProfileUpdate(key, task) {
+  const previous = profileUpdateChains.get(key) || Promise.resolve();
+  const current = previous.then(task, task);
+
+  const cleanup = () => {
+    if (profileUpdateChains.get(key) === current) {
+      profileUpdateChains.delete(key);
+    }
+  };
+  current.then(cleanup, cleanup);
+  profileUpdateChains.set(key, current);
+
+  return current;
+}
+
+const executeProfileUpdate = async (studentId, subject, topic, isCorrect) => {
   try {
     const { data: existingProfile, error: fetchError } = await supabaseAdmin
       .from('student_profiles')
@@ -17,7 +43,7 @@ export const updateStudentProfile = async (studentId, subject, topic, isCorrect)
     if (existingProfile) {
       const attemptCount = existingProfile.attempt_count;
       const weight = 1 / (attemptCount + 1);
-      
+
       let newStrength = existingProfile.strength_score;
       let newGap = existingProfile.gap_score;
 
@@ -38,7 +64,7 @@ export const updateStudentProfile = async (studentId, subject, topic, isCorrect)
           strength_score: newStrength,
           gap_score: newGap,
           attempt_count: attemptCount + 1,
-          updated_at: new Date().toISOString()
+          updated_at: new Date().toISOString(),
         })
         .eq('id', existingProfile.id);
 
@@ -54,7 +80,7 @@ export const updateStudentProfile = async (studentId, subject, topic, isCorrect)
           topic,
           attempt_count: 1,
           strength_score: isCorrect ? 0.70 : 0.10,
-          gap_score: isCorrect ? 0.10 : 0.70
+          gap_score: isCorrect ? 0.10 : 0.70,
         }]);
 
       if (insertError) {
@@ -68,4 +94,11 @@ export const updateStudentProfile = async (studentId, subject, topic, isCorrect)
     error.publicMessage = 'Failed to update your progress. Please try again.';
     throw error;
   }
+};
+
+export const updateStudentProfile = (studentId, subject, topic, isCorrect) => {
+  const lockKey = `${studentId}:${subject}:${topic}`;
+  return enqueueProfileUpdate(lockKey, () =>
+    executeProfileUpdate(studentId, subject, topic, isCorrect)
+  );
 };

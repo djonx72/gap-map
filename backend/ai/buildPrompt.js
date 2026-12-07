@@ -49,7 +49,7 @@ function buildPrompt(submission) {
     subject, topic, difficulty,
     question, correct_answer,
     student_answer, question_type, options,
-    question_explanation
+    question_explanation, known_is_correct
   } = submission;
 
   // Sanitise helper — XML entity encoding + length cap.
@@ -91,8 +91,14 @@ function buildPrompt(submission) {
     <option_d>${sanitise(options[3], 300)}</option_d>
   </options>`
       : '';
-    typeContext = `${formattedOptions}
+    if (known_is_correct === false) {
+      typeContext = `${formattedOptions}
+  <selected_option>${sanitise(student_answer, 300)}</selected_option>
+  <instruction>This is a multiple choice question. The grading verdict is already known as a given fact: the student's selected option is INCORRECT (you MUST set "is_correct": false). Do NOT re-grade the answer or evaluate whether it is correct. Focus ONLY on diagnosing why this distractor option was chosen and what underlying prerequisite gap it suggests.</instruction>`;
+    } else {
+      typeContext = `${formattedOptions}
   <instruction>This is a multiple choice question. The student selected one option. Check if it matches the correct option and diagnose why they may have chosen incorrectly.</instruction>`;
+    }
   }
 
   if (question_type === 'math') {

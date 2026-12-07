@@ -12,8 +12,20 @@ vi.mock('../ai/providers/index.js', () => ({
   resetProviderForTests: vi.fn(),
 }));
 
-import { analyseAnswer } from '../ai/analyseAnswer.js';
-import { FALLBACK_ROOT_GAP_PREFIX } from '../services/insightsCalculations.js';
+import {
+  analyseAnswer,
+  tryGradeLocally,
+  MCQ_CORRECT_EXPLANATION,
+  MCQ_CORRECT_TEACHER_REPORT,
+  MCQ_INVALID_EXPLANATION,
+  MCQ_INVALID_TEACHER_REPORT,
+  MCQ_WRONG_FALLBACK_EXPLANATION,
+  MCQ_WRONG_FALLBACK_TEACHER_REPORT,
+} from '../ai/analyseAnswer.js';
+import {
+  FALLBACK_ROOT_GAP_PREFIX,
+  isUsableAnalysis,
+} from '../services/insightsCalculations.js';
 
 const validSubmission = {
   submission_id: 'sub-123',
@@ -199,5 +211,178 @@ describe('analyseAnswer', () => {
 
       errorSpy.mockRestore();
     });
+  });
+
+  describe('MCQ deterministic grading & tryGradeLocally', () => {
+    const mcqSubmission = {
+      submission_id: 'sub-mcq-1',
+      subject: 'Mathematics',
+      topic: 'Linear Equations',
+      difficulty: 'medium',
+      question: 'Solve for x: 2x + 3 = 11',
+      correct_answer: 'x = 4',
+      student_answer: 'x = 4',
+      question_type: 'mcq',
+      options: ['x = 2', 'x = 4', 'x = 6', 'x = 8'],
+    };
+
+    it('grades a correct MCQ locally with zero provider calls', async () => {
+      const result = await analyseAnswer(mcqSubmission);
+
+      expect(mockProvider.analyse).not.toHaveBeenCalled();
+      expect(result).toEqual({
+        submission_id: 'sub-mcq-1',
+        is_correct: true,
+        root_gap: null,
+        explanation: MCQ_CORRECT_EXPLANATION,
+        next_step: null,
+        teacher_report: MCQ_CORRECT_TEACHER_REPORT,
+        confidence_score: 1.00,
+      });
+      expect(isUsableAnalysis(result)).toBe(true);
+    });
+
+    it.each(['  X =  4 ', 'x = 4\n', 'X   = 4'])(
+      'grades case/whitespace variant "%s" of the correct option as correct with zero provider calls',
+      async (variant) => {
+        const result = await analyseAnswer({ ...mcqSubmission, student_answer: variant });
+
+        expect(mockProvider.analyse).not.toHaveBeenCalled();
+        expect(result.is_correct).toBe(true);
+        expect(result.root_gap).toBeNull();
+        expect(result.confidence_score).toBe(1.00);
+      }
+    );
+
+    it('handles blank MCQ answers via the blank guard before MCQ grading', async () => {
+      const result = await analyseAnswer({ ...mcqSubmission, student_answer: '   ' });
+
+      expect(mockProvider.analyse).not.toHaveBeenCalled();
+      expect(result.is_correct).toBe(false);
+      expect(result.root_gap).toBe('No answer submitted');
+      expect(result.confidence_score).toBe(1.00);
+    });
+
+    it('grades an invalid MCQ answer (not among options) locally with zero provider calls', async () => {
+      const result = await analyseAnswer({
+        ...mcqSubmission,
+        student_answer: 'x = 99',
+      });
+
+      expect(mockProvider.analyse).not.toHaveBeenCalled();
+      expect(result).toEqual({
+        submission_id: 'sub-mcq-1',
+        is_correct: false,
+        root_gap: null,
+        explanation: MCQ_INVALID_EXPLANATION,
+        next_step: null,
+        teacher_report: MCQ_INVALID_TEACHER_REPORT,
+        confidence_score: 1.00,
+      });
+      expect(isUsableAnalysis(result)).toBe(true);
+    });
+
+    it('calls provider once with known_is_correct: false for a wrong MCQ and forces is_correct: false even if AI says true', async () => {
+      mockProvider.analyse.mockResolvedValueOnce({
+        is_correct: true, // AI erroneously flips verdict
+        root_gap: 'Inverse operations',
+        explanation: 'You added 3 instead of subtracting 3.',
+        next_step: 'Practice inverse operations.',
+        teacher_report: 'Student added constant instead of subtracting.',
+        confidence_score: 0.88,
+      });
+
+      const wrongSubmission = { ...mcqSubmission, student_answer: 'x = 6' };
+      const result = await analyseAnswer(wrongSubmission);
+
+      expect(mockProvider.analyse).toHaveBeenCalledTimes(1);
+      expect(mockProvider.analyse).toHaveBeenCalledWith({
+        ...wrongSubmission,
+        known_is_correct: false,
+      });
+      expect(result.is_correct).toBe(false);
+      expect(result.root_gap).toBe('Inverse operations');
+      expect(result.confidence_score).toBe(0.88);
+      expect(isUsableAnalysis(result)).toBe(true);
+    });
+
+    it('returns deterministic incorrect verdict with confidence 1.00 (not fallback) when provider fails on a wrong MCQ', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      mockProvider.analyse.mockRejectedValueOnce(new Error('AI service error (status 503)'));
+
+      const result = await analyseAnswer({ ...mcqSubmission, student_answer: 'x = 6' });
+
+      expect(mockProvider.analyse).toHaveBeenCalledTimes(1);
+      expect(result).toEqual({
+        submission_id: 'sub-mcq-1',
+        is_correct: false,
+        root_gap: null,
+        explanation: MCQ_WRONG_FALLBACK_EXPLANATION,
+        next_step: null,
+        teacher_report: MCQ_WRONG_FALLBACK_TEACHER_REPORT,
+        confidence_score: 1.00,
+      });
+      expect(result).not.toHaveProperty('ai_failed');
+      expect(isUsableAnalysis(result)).toBe(true);
+
+      errorSpy.mockRestore();
+    });
+
+    it('logs a warning and falls through to normal AI path when correct_answer matches none of the options (ungradable)', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      mockProvider.analyse.mockResolvedValueOnce(mockParsedResult);
+
+      const ungradableSubmission = {
+        ...mcqSubmission,
+        correct_answer: 'B', // legacy bad data not matching any option text
+        student_answer: 'x = 4',
+      };
+      const result = await analyseAnswer(ungradableSubmission);
+
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('Ungradable MCQ')
+      );
+      expect(mockProvider.analyse).toHaveBeenCalledTimes(1);
+      // Must NOT pass known_is_correct on ungradable fallthrough
+      expect(mockProvider.analyse).toHaveBeenCalledWith(ungradableSubmission);
+      expect(result.root_gap).toBe('Inverse operations');
+
+      warnSpy.mockRestore();
+    });
+
+    it('tryGradeLocally returns analysis for blank, correct MCQ, invalid MCQ, and null otherwise', () => {
+      expect(tryGradeLocally({ ...validSubmission, student_answer: '' })?.root_gap).toBe(
+        'No answer submitted'
+      );
+      expect(tryGradeLocally(mcqSubmission)?.is_correct).toBe(true);
+      expect(tryGradeLocally({ ...mcqSubmission, student_answer: 'not-an-option' })?.is_correct).toBe(
+        false
+      );
+      expect(tryGradeLocally({ ...mcqSubmission, student_answer: 'x = 6' })).toBeNull();
+      expect(tryGradeLocally({ ...mcqSubmission, correct_answer: 'B' })).toBeNull();
+      expect(tryGradeLocally(validSubmission)).toBeNull();
+    });
+
+    it.each(['short', 'long', 'math'])(
+      'leaves non-MCQ question_type "%s" unchanged (calls provider without known_is_correct)',
+      async (type) => {
+        mockProvider.analyse.mockResolvedValueOnce({
+          ...mockParsedResult,
+          is_correct: true,
+          root_gap: null,
+        });
+
+        const sub = {
+          ...validSubmission,
+          question_type: type,
+          student_answer: validSubmission.correct_answer,
+        };
+        const result = await analyseAnswer(sub);
+
+        expect(mockProvider.analyse).toHaveBeenCalledTimes(1);
+        expect(mockProvider.analyse).toHaveBeenCalledWith(sub);
+        expect(result.is_correct).toBe(true);
+      }
+    );
   });
 });

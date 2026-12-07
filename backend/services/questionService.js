@@ -77,13 +77,56 @@ export const getClassQuestions = async (classId, userId) => {
   return data || [];
 };
 
+/**
+ * @deprecated Use GET /quizzes/:id/take (quizService.getQuizForTaking) instead.
+ * Restricted to questions belonging to at least one published quiz of the class
+ * so draft-only or unassigned questions can never leak.
+ */
 export const getQuizQuestions = async (classId, studentId) => {
   await verifyStudentEnrollment(classId, studentId);
+
+  const { data: publishedQuizzes, error: quizzesError } = await supabaseAdmin
+    .from('quizzes')
+    .select('id')
+    .eq('class_id', classId)
+    .eq('status', 'published');
+
+  if (quizzesError) {
+    console.error('[questionService.getQuizQuestions] quizzes DB error:', quizzesError);
+    const err = new Error('Failed to fetch quiz questions.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to fetch quiz questions. Please try again.';
+    throw err;
+  }
+
+  if (!publishedQuizzes || publishedQuizzes.length === 0) {
+    return [];
+  }
+
+  const publishedQuizIds = publishedQuizzes.map((q) => q.id);
+  const { data: links, error: linksError } = await supabaseAdmin
+    .from('quiz_questions')
+    .select('question_id')
+    .in('quiz_id', publishedQuizIds);
+
+  if (linksError) {
+    console.error('[questionService.getQuizQuestions] quiz_questions DB error:', linksError);
+    const err = new Error('Failed to fetch quiz questions.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to fetch quiz questions. Please try again.';
+    throw err;
+  }
+
+  const publishedQuestionIds = [...new Set((links || []).map((l) => l.question_id))];
+  if (publishedQuestionIds.length === 0) {
+    return [];
+  }
 
   const { data, error } = await supabaseAdmin
     .from('questions')
     .select('id, topic, type, difficulty, content, options')
     .eq('class_id', classId)
+    .in('id', publishedQuestionIds)
     .order('created_at', { ascending: true });
 
   if (error) {

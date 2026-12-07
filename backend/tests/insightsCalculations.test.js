@@ -109,6 +109,41 @@ describe('insightsCalculations', () => {
         })
       ).toBe(true);
     });
+
+    it('returns true for deterministic MCQ analyses (correct, invalid, wrong-AI-unavailable)', () => {
+      expect(
+        isUsableAnalysis({
+          is_correct: true,
+          root_gap: null,
+          explanation: 'Correct — well done.',
+          teacher_report: 'Answered correctly (graded automatically).',
+          confidence_score: 1.0,
+        })
+      ).toBe(true);
+
+      expect(
+        isUsableAnalysis({
+          is_correct: false,
+          root_gap: null,
+          explanation: "That answer wasn't one of the options.",
+          teacher_report:
+            'The submitted answer did not match any of the question options (graded automatically as incorrect).',
+          confidence_score: 1.0,
+        })
+      ).toBe(true);
+
+      expect(
+        isUsableAnalysis({
+          is_correct: false,
+          root_gap: null,
+          explanation:
+            "That wasn't the right option this time. Take another look at this topic with your teacher.",
+          teacher_report:
+            'Graded automatically as incorrect. AI diagnosis was unavailable for this answer.',
+          confidence_score: 1.0,
+        })
+      ).toBe(true);
+    });
   });
 
   describe('levelFromAccuracy', () => {
@@ -574,6 +609,21 @@ describe('insightsCalculations', () => {
       expect(gaps).toHaveLength(5);
       expect(gaps[0]).toEqual({ root_gap: 'Adding fractions', count: 3 });
       expect(gaps[1]).toEqual({ root_gap: 'Gap 2', count: 2 });
+    });
+
+    it('safely ignores incorrect answers with null root_gap (e.g. invalid or AI-unavailable MCQs)', () => {
+      const answers = [
+        { analysed: true, is_correct: false, root_gap: null },
+        { analysed: true, is_correct: false, root_gap: undefined },
+        { analysed: true, is_correct: false, root_gap: 'Inverse operations' },
+      ];
+
+      expect(computeCommonGaps(answers, 5)).toEqual([
+        { root_gap: 'Inverse operations', count: 1 },
+      ]);
+      expect(computeCommonGaps([{ analysed: true, is_correct: false, root_gap: null }], 5)).toEqual(
+        []
+      );
     });
   });
 
