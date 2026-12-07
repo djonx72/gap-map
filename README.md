@@ -16,7 +16,7 @@ GapMap is an AI-powered learning gap detection platform for teachers and student
 ```text
 gap-map/
 ├── backend/                 # Express 5 REST API & Gemini AI engine
-│   ├── ai/                  # Gemini client, prompt builders, answer & report analysis, parsers
+│   ├── ai/                  # AI provider abstraction (providers/), prompt builders, answer & report analysis, parsers
 │   ├── config/              # Env validation (env.js), Supabase clients, Swagger setup
 │   ├── controllers/         # Route controllers (auth, classes, questions, submissions, insights)
 │   ├── lib/                 # Shared Supabase admin client export
@@ -85,6 +85,7 @@ Open `backend/.env` and fill in every `REPLACE_ME` value:
 - `GEMINI_API_KEY` — from [Google AI Studio](https://aistudio.google.com/apikey)
 - `FRONTEND_URL` — `http://localhost:5173` for local development
 - Optional defaults: `NODE_ENV=development`, `PORT=5000`, `BACKEND_URL` (production only)
+- Optional AI provider & Gemini tuning: `AI_PROVIDER` (default `gemini`), `GEMINI_MODEL` (default `gemini-3.6-flash`), `GEMINI_TIMEOUT_MS` (default `30000`), `GEMINI_MAX_ATTEMPTS` (default `3`, clamped `1–5`), `GEMINI_THINKING_LEVEL` (default `minimal`; set to `""` to omit `thinkingConfig`)
 
 > On startup, `backend/config/env.js` validates all required variables and exits immediately if any are missing.
 

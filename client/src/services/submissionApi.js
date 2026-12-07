@@ -1,34 +1,38 @@
 /**
- * submissionApi.js — talks to the GapMap backend API for student quiz & submission endpoints.
+ * submissionApi.js — talks to the GapMap backend API for student submission endpoints.
  */
 import { apiRequest } from './apiClient.js'
 
-export async function getQuizQuestions({ accessToken, classId }) {
-  const data = await apiRequest(`/questions/${encodeURIComponent(classId)}/quiz`, {
-    accessToken,
-    fallbackError: 'An unexpected error occurred while fetching quiz questions.',
-  })
-  return data.questions
-}
-
-export async function submitQuiz({ accessToken, answers }) {
+/**
+ * Submits quiz answers asynchronously (HTTP 202).
+ * Returns `{ quiz_id, total, pending }`.
+ */
+export async function submitQuiz({ accessToken, quiz_id, answers }) {
   return apiRequest('/submissions/quiz', {
     method: 'POST',
     accessToken,
-    body: { answers },
+    body: { quiz_id, answers },
     fallbackError: 'An unexpected error occurred while submitting the quiz.',
   })
 }
 
-export async function getSubmissionStatus({ accessToken, classId }) {
-  return apiRequest(`/submissions/status/${encodeURIComponent(classId)}`, {
+/**
+ * Polls analysis progress for a student's quiz submission.
+ * Returns `{ total, submitted, done, failed, pending, completed }`.
+ */
+export async function getSubmissionStatus({ accessToken, quizId }) {
+  return apiRequest(`/submissions/status/${encodeURIComponent(quizId)}`, {
     accessToken,
     fallbackError: 'An unexpected error occurred while checking quiz status.',
   })
 }
 
-export async function getQuizResults({ accessToken, classId }) {
-  const data = await apiRequest(`/submissions/results/${encodeURIComponent(classId)}`, {
+/**
+ * Fetches student-safe quiz results in quiz order.
+ * Each item includes `status` ('done' | 'pending' | 'failed') and `analysis_available`.
+ */
+export async function getQuizResults({ accessToken, quizId }) {
+  const data = await apiRequest(`/submissions/results/${encodeURIComponent(quizId)}`, {
     accessToken,
     fallbackError: 'An unexpected error occurred while loading quiz results.',
   })

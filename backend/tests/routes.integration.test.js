@@ -67,7 +67,10 @@ describe('Express routes integration', () => {
     const res = await request(app)
       .post('/submissions/quiz')
       .set('Authorization', 'Bearer valid-token')
-      .send({ answers: [{ question_id: 'not-a-uuid', answer_content: '4' }] });
+      .send({
+        quiz_id: VALID_CLASS_ID,
+        answers: [{ question_id: 'not-a-uuid', answer_content: '4' }],
+      });
 
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/valid question ID/i);

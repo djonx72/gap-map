@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import DashboardNav from '../components/dashboard/DashboardNav.jsx'
+import BackLink from '../components/common/BackLink.jsx'
 import Button from '../components/common/Button.jsx'
 import TypeBadge from '../components/dashboard/TypeBadge.jsx'
 import DifficultyBadge from '../components/dashboard/DifficultyBadge.jsx'
@@ -8,15 +9,16 @@ import Spinner from '../components/common/Spinner.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import MathStepsInput from '../components/quiz/MathStepsInput.jsx'
 import { useAsync } from '../hooks/useAsync.js'
-import { getQuizQuestions, submitQuiz } from '../services/submissionApi.js'
+import { takeQuiz } from '../services/quizApi.js'
+import { submitQuiz } from '../services/submissionApi.js'
 
-function getDraftKey(classId) {
-  return `gapmap_quiz_draft_${classId}`
+function getDraftKey(quizId) {
+  return `gapmap_quiz_draft_${quizId}`
 }
 
-function readDraft(classId) {
+function readDraft(quizId) {
   try {
-    const raw = sessionStorage.getItem(getDraftKey(classId))
+    const raw = sessionStorage.getItem(getDraftKey(quizId))
     if (!raw) return {}
     const parsed = JSON.parse(raw)
     return parsed && typeof parsed === 'object' ? parsed : {}
@@ -25,34 +27,35 @@ function readDraft(classId) {
   }
 }
 
-function writeDraft(classId, answersMap) {
+function writeDraft(quizId, answersMap) {
   try {
-    sessionStorage.setItem(getDraftKey(classId), JSON.stringify(answersMap))
+    sessionStorage.setItem(getDraftKey(quizId), JSON.stringify(answersMap))
   } catch {
     // Ignore storage quota / private-browsing errors
   }
 }
 
-function clearDraft(classId) {
+function clearDraft(quizId) {
   try {
-    sessionStorage.removeItem(getDraftKey(classId))
+    sessionStorage.removeItem(getDraftKey(quizId))
   } catch {
     // Ignore
   }
 }
 
 export default function QuizPage() {
-  const { id: classId } = useParams()
+  const { classId, quizId } = useParams()
   const navigate = useNavigate()
 
-  const loadQuestions = useCallback(() => getQuizQuestions({ classId }), [classId])
-  const { data: questions, loading, error, reload: fetchQuestions } = useAsync(loadQuestions, {
-    initialData: [],
-  })
+  const loadQuiz = useCallback(() => takeQuiz({ quizId }), [quizId])
+  const { data: quizData, loading, error, reload: fetchQuiz } = useAsync(loadQuiz)
+
+  const quiz = quizData?.quiz || null
+  const questions = quizData?.questions || []
 
   const [submitError, setSubmitError] = useState(null)
   const [currentIndex, setCurrentIndex] = useState(0)
-  const [answers, setAnswers] = useState(() => readDraft(classId))
+  const [answers, setAnswers] = useState(() => readDraft(quizId))
   const [currentAnswer, setCurrentAnswer] = useState('')
   const [validationError, setValidationError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -70,7 +73,7 @@ export default function QuizPage() {
     if (!q) return answers
     const updated = { ...answers, [q.id]: nextValue }
     setAnswers(updated)
-    writeDraft(classId, updated)
+    writeDraft(quizId, updated)
     return updated
   }
 
@@ -104,10 +107,10 @@ export default function QuizPage() {
       const finalAnswersArray = Object.entries(finalAnswersMap)
         .map(([qId, aContent]) => ({ question_id: qId, answer_content: aContent }))
 
-      const response = await submitQuiz({ answers: finalAnswersArray })
-      clearDraft(classId)
+      await submitQuiz({ quiz_id: quizId, answers: finalAnswersArray })
+      clearDraft(quizId)
 
-      navigate(`/student/class/${classId}/results`, { state: { results: response.results } })
+      navigate(`/student/class/${classId}/quiz/${quizId}/results`)
     } catch (err) {
       setSubmitError(err.message || 'Failed to submit quiz.')
       setIsSubmitting(false)
@@ -129,11 +132,11 @@ export default function QuizPage() {
         aria-live="assertive"
       >
         <h2 className="font-display text-2xl font-semibold mb-6 text-ink">
-          Analysing your answers...
+          Submitting your answers...
         </h2>
         <Spinner color="ink" />
         <p className="mt-6 text-sm text-slate">
-          This may take a moment. Please don&apos;t close this page.
+          Saving your responses...
         </p>
       </div>
     )
@@ -143,11 +146,10 @@ export default function QuizPage() {
     return (
       <div className="min-h-screen flex flex-col bg-paper">
         <DashboardNav />
-        <main className="flex-1 w-full max-w-3xl mx-auto px-6 py-10 flex flex-col">
-          <ErrorBanner>{error}</ErrorBanner>
-          <div className="mt-4">
-            <Button onClick={fetchQuestions}>Try again</Button>
-          </div>
+        <main className="flex-1 w-full max-w-3xl mx-auto px-6 py-10 flex flex-col items-start gap-4">
+          <BackLink to={`/student/class/${classId}`}>Back to class</BackLink>
+          <ErrorBanner className="w-full">{error}</ErrorBanner>
+          <Button onClick={fetchQuiz} variant="secondary">Try again</Button>
         </main>
       </div>
     )
@@ -157,9 +159,10 @@ export default function QuizPage() {
     return (
       <div className="min-h-screen flex flex-col bg-paper">
         <DashboardNav />
-        <main className="flex-1 w-full max-w-3xl mx-auto px-6 py-10 flex flex-col">
-          <p className="text-center text-lg mt-10 text-slate">
-            No questions available for this class.
+        <main className="flex-1 w-full max-w-3xl mx-auto px-6 py-10 flex flex-col items-start gap-4">
+          <BackLink to={`/student/class/${classId}`}>Back to class</BackLink>
+          <p className="text-center text-lg mt-6 text-slate w-full">
+            No questions available for this quiz.
           </p>
         </main>
       </div>
@@ -257,6 +260,11 @@ export default function QuizPage() {
       <main className="flex-1 w-full max-w-3xl mx-auto px-6 py-10 flex flex-col">
         <div className="mb-8" aria-live="polite">
           <div className="flex items-center justify-between mb-2">
+            {quiz?.title && (
+              <span className="font-display text-base font-semibold text-ink">
+                {quiz.title}
+              </span>
+            )}
             <span className="text-sm font-medium text-slate">
               Question {currentIndex + 1} of {questions.length}
             </span>

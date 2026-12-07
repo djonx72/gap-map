@@ -155,7 +155,7 @@ describe('Questions routes (/questions)', () => {
     expect(valid.status).toBe(201);
   });
 
-  it('student quiz endpoint never returns correct_answer for any type and preserves creation order', async () => {
+  it('student quiz endpoint never returns correct_answer for any type, excludes draft-only questions, and preserves creation order', async () => {
     const school = db.makeSchool();
     const teacher = db.makeTeacher({ school_id: school.id });
     const student = db.makeStudent({ school_id: school.id });
@@ -166,6 +166,21 @@ describe('Questions routes (/questions)', () => {
     const q2 = db.makeQuestion({ class_id: cls.id, teacher_id: teacher.id, type: 'short', content: 'Q2 Short', correct_answer: 'Paris' });
     const q3 = db.makeQuestion({ class_id: cls.id, teacher_id: teacher.id, type: 'long', content: 'Q3 Long', correct_answer: 'Photosynthesis converts light' });
     const q4 = db.makeQuestion({ class_id: cls.id, teacher_id: teacher.id, type: 'math', content: 'Q4 Math', correct_answer: 'x = 5' });
+    const qDraftOnly = db.makeQuestion({ class_id: cls.id, teacher_id: teacher.id, type: 'short', content: 'Draft-only secret', correct_answer: 'hidden' });
+    const qUnassigned = db.makeQuestion({ class_id: cls.id, teacher_id: teacher.id, type: 'short', content: 'Unassigned secret', correct_answer: 'hidden' });
+
+    db.makeQuiz({
+      class_id: cls.id,
+      title: 'Published Quiz',
+      status: 'published',
+      question_ids: [q1.id, q2.id, q3.id, q4.id],
+    });
+    db.makeQuiz({
+      class_id: cls.id,
+      title: 'Draft Quiz',
+      status: 'draft',
+      question_ids: [qDraftOnly.id],
+    });
 
     const res = await request(app)
       .get(`/questions/${cls.id}/quiz`)
@@ -173,6 +188,8 @@ describe('Questions routes (/questions)', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.questions.map((q) => q.id)).toEqual([q1.id, q2.id, q3.id, q4.id]);
+    expect(res.body.questions.map((q) => q.id)).not.toContain(qDraftOnly.id);
+    expect(res.body.questions.map((q) => q.id)).not.toContain(qUnassigned.id);
 
     for (const q of res.body.questions) {
       expect(q).not.toHaveProperty('correct_answer');

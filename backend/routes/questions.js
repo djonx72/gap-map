@@ -91,7 +91,9 @@ router.get('/:classId', questionController.listClassQuestions);
  * @swagger
  * /questions/{classId}/quiz:
  *   get:
- *     summary: Fetch student-safe quiz questions (correct_answer excluded)
+ *     deprecated: true
+ *     summary: "[Deprecated] Fetch student-safe quiz questions belonging to published quizzes (correct_answer excluded)"
+ *     description: Deprecated in favour of GET /quizzes/{id}/take. Restricted to questions in at least one published quiz of the class.
  *     tags: [Questions]
  *     security:
  *       - BearerAuth: []
@@ -104,10 +106,11 @@ router.get('/:classId', questionController.listClassQuestions);
  *           format: uuid
  *     responses:
  *       200:
- *         description: Ordered list of quiz questions without correct answers.
+ *         description: Ordered list of published quiz questions without correct answers.
  *       403:
  *         description: Caller is not an enrolled student.
  */
+// @deprecated Use GET /quizzes/:id/take instead.
 router.get('/:classId/quiz', questionController.getQuizQuestions);
 
 export default router;

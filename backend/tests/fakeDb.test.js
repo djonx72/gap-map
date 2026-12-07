@@ -126,13 +126,31 @@ describe('fakeDb', () => {
       .insert([{ class_id: cls.id, student_id: student.id }]);
     expect(dupEnroll.error?.code).toBe('23505');
 
-    // submissions(question_id, student_id)
+    // quiz_questions(quiz_id, question_id)
     const q = db.makeQuestion({ class_id: cls.id, teacher_id: teacher.id });
-    const { submission } = db.makeSubmissionWithAnalysis({ question_id: q.id, student_id: student.id });
+    const quiz = db.makeQuiz({ class_id: cls.id, status: 'published', question_ids: [q.id] });
+    const dupQq = await db.client
+      .from('quiz_questions')
+      .insert([{ quiz_id: quiz.id, question_id: q.id, position: 2 }]);
+    expect(dupQq.error?.code).toBe('23505');
+
+    // submissions(student_id, quiz_id, question_id)
+    const { submission } = db.makeSubmissionWithAnalysis({
+      quiz_id: quiz.id,
+      question_id: q.id,
+      student_id: student.id,
+    });
     const dupSub = await db.client
       .from('submissions')
-      .insert([{ question_id: q.id, student_id: student.id, answer_content: '4' }]);
+      .insert([{ quiz_id: quiz.id, question_id: q.id, student_id: student.id, answer_content: '4' }]);
     expect(dupSub.error?.code).toBe('23505');
+
+    // Same student + same question in a DIFFERENT quiz is allowed
+    const quiz2 = db.makeQuiz({ class_id: cls.id, title: 'Quiz 2', status: 'published', question_ids: [q.id] });
+    const secondQuizSub = await db.client
+      .from('submissions')
+      .insert([{ quiz_id: quiz2.id, question_id: q.id, student_id: student.id, answer_content: '4' }]);
+    expect(secondQuizSub.error).toBeNull();
 
     // ai_analyses(submission_id)
     const dupAnalysis = await db.client
@@ -157,7 +175,7 @@ describe('fakeDb', () => {
     expect(() => db.client.from('schools').select('id').ilike('school_name', '%accra%')).toThrow(
       /Unsupported operator/i
     );
-    expect(() => db.client.from('schools').delete()).toThrow(
+    expect(() => db.client.from('schools').select('id').or('is_active.eq.true')).toThrow(
       /Unsupported operator/i
     );
   });

@@ -2,7 +2,7 @@
 // Calls Gemini for narrative summaries of pre-ranked topic gaps, validates output,
 // and degrades deterministically on any AI or parse failure (never throws 500).
 
-import { callGemini } from './geminiClient.js';
+import { getProvider } from './providers/index.js';
 import { buildReportPrompt } from './buildReportPrompt.js';
 import { normaliseTopicKey } from '../services/insightsCalculations.js';
 
@@ -51,14 +51,15 @@ export function buildDeterministicSummary(candidate) {
  * @param {string} input.className
  * @param {string} input.subject
  * @param {Array<Object>} input.candidates
- * @param {Function} [input.callModel=callGemini] - Injectable for unit testing.
+ * @param {Function} [input.callModel] - Injectable for unit testing (defaults to getProvider().generateJson).
  * @returns {Promise<{ ai_generated: boolean, gaps: Array<Object> }>}
  */
 export async function generateReportNarrative({
   className,
   subject,
   candidates,
-  callModel = callGemini,
+  callModel = (systemPrompt, userMessage) =>
+    getProvider().generateJson(systemPrompt, userMessage),
 }) {
   const candidateByKey = new Map(
     candidates.map((c) => [c.topic_key ?? normaliseTopicKey(c.topic), c])

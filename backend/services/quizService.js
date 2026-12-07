@@ -1,0 +1,495 @@
+import supabaseAdmin from '../lib/supabaseAdmin.js';
+import { verifyClassOwnership } from './questionService.js';
+import { verifyStudentEnrollment } from './classService.js';
+import { isUsableAnalysis } from './insightsCalculations.js';
+
+const ALLOWED_TRANSITIONS = {
+  draft: new Set(['published']),
+  published: new Set(['closed']),
+  closed: new Set(['published']),
+};
+
+const makeError = (statusCode, publicMessage, internalMessage) => {
+  const err = new Error(internalMessage || publicMessage);
+  err.statusCode = statusCode;
+  err.publicMessage = publicMessage;
+  return err;
+};
+
+const fetchQuizByIdOr404 = async (quizId, context) => {
+  const { data: quiz, error } = await supabaseAdmin
+    .from('quizzes')
+    .select('id, class_id, title, status, due_at, created_at')
+    .eq('id', quizId)
+    .maybeSingle();
+
+  if (error) {
+    console.error(`[quizService.${context}] DB error:`, error);
+    throw makeError(500, 'Something went wrong. Please try again.', 'Failed to fetch quiz.');
+  }
+
+  if (!quiz) {
+    throw makeError(404, 'Quiz not found.');
+  }
+
+  return quiz;
+};
+
+export const createQuiz = async (teacherId, classId, title, dueAt = null) => {
+  await verifyClassOwnership(classId, teacherId);
+
+  const { data, error } = await supabaseAdmin
+    .from('quizzes')
+    .insert([{
+      class_id: classId,
+      title,
+      status: 'draft',
+      due_at: dueAt ?? null,
+    }])
+    .select('id, class_id, title, status, due_at, created_at')
+    .single();
+
+  if (error) {
+    console.error('[quizService.createQuiz] DB error:', error);
+    throw makeError(500, 'Failed to create quiz. Please try again.', 'Failed to create quiz.');
+  }
+
+  return { ...data, question_count: 0 };
+};
+
+export const listQuizzesForTeacher = async (classId, teacherId) => {
+  await verifyClassOwnership(classId, teacherId);
+
+  const { data: quizzes, error: quizzesError } = await supabaseAdmin
+    .from('quizzes')
+    .select('id, class_id, title, status, due_at, created_at')
+    .eq('class_id', classId)
+    .order('created_at', { ascending: true });
+
+  if (quizzesError) {
+    console.error('[quizService.listQuizzesForTeacher] quizzes DB error:', quizzesError);
+    throw makeError(500, 'Failed to load quizzes. Please try again.', 'Failed to load quizzes.');
+  }
+
+  if (!quizzes || quizzes.length === 0) {
+    return [];
+  }
+
+  const quizIds = quizzes.map((q) => q.id);
+  const { data: links, error: linksError } = await supabaseAdmin
+    .from('quiz_questions')
+    .select('quiz_id, question_id')
+    .in('quiz_id', quizIds);
+
+  if (linksError) {
+    console.error('[quizService.listQuizzesForTeacher] quiz_questions DB error:', linksError);
+    throw makeError(500, 'Failed to load quizzes. Please try again.', 'Failed to load quiz questions.');
+  }
+
+  const countByQuizId = new Map();
+  for (const row of links || []) {
+    countByQuizId.set(row.quiz_id, (countByQuizId.get(row.quiz_id) || 0) + 1);
+  }
+
+  return quizzes.map((q) => ({
+    ...q,
+    question_count: countByQuizId.get(q.id) || 0,
+  }));
+};
+
+export const listQuizzesForStudent = async (classId, studentId) => {
+  await verifyStudentEnrollment(classId, studentId);
+
+  const { data: quizzes, error: quizzesError } = await supabaseAdmin
+    .from('quizzes')
+    .select('id, title, status, due_at, created_at')
+    .eq('class_id', classId)
+    .in('status', ['published', 'closed'])
+    .order('created_at', { ascending: true });
+
+  if (quizzesError) {
+    console.error('[quizService.listQuizzesForStudent] quizzes DB error:', quizzesError);
+    throw makeError(500, 'Failed to load quizzes. Please try again.', 'Failed to load quizzes.');
+  }
+
+  if (!quizzes || quizzes.length === 0) {
+    return [];
+  }
+
+  const quizIds = quizzes.map((q) => q.id);
+
+  const [linksRes, subsRes] = await Promise.all([
+    supabaseAdmin
+      .from('quiz_questions')
+      .select('quiz_id, question_id')
+      .in('quiz_id', quizIds),
+    supabaseAdmin
+      .from('submissions')
+      .select('id, quiz_id')
+      .eq('student_id', studentId)
+      .in('quiz_id', quizIds),
+  ]);
+
+  if (linksRes.error) {
+    console.error('[quizService.listQuizzesForStudent] quiz_questions DB error:', linksRes.error);
+    throw makeError(500, 'Failed to load quizzes. Please try again.', 'Failed to load quiz questions.');
+  }
+  if (subsRes.error) {
+    console.error('[quizService.listQuizzesForStudent] submissions DB error:', subsRes.error);
+    throw makeError(500, 'Failed to load quizzes. Please try again.', 'Failed to load submissions.');
+  }
+
+  const questionCountByQuizId = new Map();
+  for (const row of linksRes.data || []) {
+    questionCountByQuizId.set(row.quiz_id, (questionCountByQuizId.get(row.quiz_id) || 0) + 1);
+  }
+
+  const submissions = subsRes.data || [];
+  const analyzedSubIds = new Set();
+  const jobBySubId = new Map();
+
+  if (submissions.length > 0) {
+    const subIds = submissions.map((s) => s.id);
+    const [analysesRes, jobsRes] = await Promise.all([
+      supabaseAdmin
+        .from('ai_analyses')
+        .select('submission_id, root_gap, confidence_score')
+        .in('submission_id', subIds),
+      supabaseAdmin
+        .from('analysis_jobs')
+        .select('submission_id, status')
+        .in('submission_id', subIds),
+    ]);
+
+    if (analysesRes.error) {
+      console.error('[quizService.listQuizzesForStudent] ai_analyses DB error:', analysesRes.error);
+      throw makeError(500, 'Failed to load quizzes. Please try again.', 'Failed to load analyses.');
+    }
+
+    if (jobsRes.error) {
+      console.error('[quizService.listQuizzesForStudent] analysis_jobs DB error:', jobsRes.error);
+      throw makeError(500, 'Failed to load quizzes. Please try again.', 'Failed to load analysis jobs.');
+    }
+
+    for (const a of analysesRes.data || []) {
+      if (isUsableAnalysis(a)) {
+        analyzedSubIds.add(a.submission_id);
+      }
+    }
+    for (const j of jobsRes.data || []) {
+      jobBySubId.set(j.submission_id, j);
+    }
+  }
+
+  const answeredCountByQuizId = new Map();
+  const submittedCountByQuizId = new Map();
+  const pendingCountByQuizId = new Map();
+  for (const sub of submissions) {
+    submittedCountByQuizId.set(sub.quiz_id, (submittedCountByQuizId.get(sub.quiz_id) || 0) + 1);
+    const job = jobBySubId.get(sub.id);
+    if (job) {
+      if (job.status === 'pending' || job.status === 'processing') {
+        pendingCountByQuizId.set(sub.quiz_id, (pendingCountByQuizId.get(sub.quiz_id) || 0) + 1);
+      } else if (job.status === 'done' || analyzedSubIds.has(sub.id)) {
+        answeredCountByQuizId.set(sub.quiz_id, (answeredCountByQuizId.get(sub.quiz_id) || 0) + 1);
+      }
+    } else if (analyzedSubIds.has(sub.id)) {
+      answeredCountByQuizId.set(sub.quiz_id, (answeredCountByQuizId.get(sub.quiz_id) || 0) + 1);
+    }
+  }
+
+  return quizzes.map((q) => {
+    const question_count = questionCountByQuizId.get(q.id) || 0;
+    const answered_count = answeredCountByQuizId.get(q.id) || 0;
+    const submitted_count = submittedCountByQuizId.get(q.id) || 0;
+    const pending_count = pendingCountByQuizId.get(q.id) || 0;
+    return {
+      id: q.id,
+      title: q.title,
+      status: q.status,
+      due_at: q.due_at,
+      question_count,
+      answered_count,
+      submitted_count,
+      pending_count,
+      completed: submitted_count > 0 && pending_count === 0 && (answered_count >= question_count || submitted_count >= question_count),
+    };
+  });
+};
+
+export const getQuizForTeacher = async (quizId, teacherId) => {
+  const quiz = await fetchQuizByIdOr404(quizId, 'getQuizForTeacher');
+  await verifyClassOwnership(quiz.class_id, teacherId);
+
+  const { data: links, error: linksError } = await supabaseAdmin
+    .from('quiz_questions')
+    .select('question_id, position')
+    .eq('quiz_id', quizId)
+    .order('position', { ascending: true });
+
+  if (linksError) {
+    console.error('[quizService.getQuizForTeacher] quiz_questions DB error:', linksError);
+    throw makeError(500, 'Failed to load quiz. Please try again.', 'Failed to load quiz questions.');
+  }
+
+  if (!links || links.length === 0) {
+    return { ...quiz, questions: [] };
+  }
+
+  const questionIds = links.map((l) => l.question_id);
+  const { data: questions, error: questionsError } = await supabaseAdmin
+    .from('questions')
+    .select('id, class_id, teacher_id, topic, type, difficulty, content, correct_answer, options, explanation, created_at')
+    .in('id', questionIds);
+
+  if (questionsError) {
+    console.error('[quizService.getQuizForTeacher] questions DB error:', questionsError);
+    throw makeError(500, 'Failed to load quiz. Please try again.', 'Failed to load questions.');
+  }
+
+  const questionById = new Map((questions || []).map((q) => [q.id, q]));
+  const orderedQuestions = links
+    .map((link) => {
+      const q = questionById.get(link.question_id);
+      if (!q) return null;
+      return { ...q, position: link.position };
+    })
+    .filter(Boolean);
+
+  return { ...quiz, questions: orderedQuestions };
+};
+
+export const updateQuiz = async (quizId, teacherId, patch) => {
+  const quiz = await fetchQuizByIdOr404(quizId, 'updateQuiz');
+  await verifyClassOwnership(quiz.class_id, teacherId);
+
+  const updates = {};
+
+  if (Object.prototype.hasOwnProperty.call(patch, 'title')) {
+    updates.title = patch.title;
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'due_at')) {
+    updates.due_at = patch.due_at;
+  }
+
+  if (Object.prototype.hasOwnProperty.call(patch, 'status') && patch.status !== quiz.status) {
+    const allowed = ALLOWED_TRANSITIONS[quiz.status];
+    if (!allowed || !allowed.has(patch.status)) {
+      throw makeError(
+        409,
+        `Cannot change quiz status from ${quiz.status} to ${patch.status}.`
+      );
+    }
+
+    if (quiz.status === 'draft' && patch.status === 'published') {
+      const { data: links, error: linksError } = await supabaseAdmin
+        .from('quiz_questions')
+        .select('question_id')
+        .eq('quiz_id', quizId)
+        .limit(1);
+
+      if (linksError) {
+        console.error('[quizService.updateQuiz] quiz_questions check DB error:', linksError);
+        throw makeError(500, 'Failed to update quiz. Please try again.', 'Failed to verify quiz questions.');
+      }
+
+      if (!links || links.length === 0) {
+        throw makeError(400, 'Add at least one question before publishing this quiz.');
+      }
+    }
+
+    updates.status = patch.status;
+  }
+
+  if (Object.keys(updates).length === 0) {
+    return quiz;
+  }
+
+  const { data: updated, error: updateError } = await supabaseAdmin
+    .from('quizzes')
+    .update(updates)
+    .eq('id', quizId)
+    .select('id, class_id, title, status, due_at, created_at')
+    .single();
+
+  if (updateError) {
+    console.error('[quizService.updateQuiz] DB update error:', updateError);
+    throw makeError(500, 'Failed to update quiz. Please try again.', 'Failed to update quiz.');
+  }
+
+  return updated;
+};
+
+export const addQuestionToQuiz = async (quizId, teacherId, questionId) => {
+  const quiz = await fetchQuizByIdOr404(quizId, 'addQuestionToQuiz');
+  await verifyClassOwnership(quiz.class_id, teacherId);
+
+  if (quiz.status !== 'draft') {
+    throw makeError(409, "Published quizzes can't be edited.");
+  }
+
+  const { data: question, error: questionError } = await supabaseAdmin
+    .from('questions')
+    .select('id, class_id')
+    .eq('id', questionId)
+    .maybeSingle();
+
+  if (questionError) {
+    console.error('[quizService.addQuestionToQuiz] question DB error:', questionError);
+    throw makeError(500, 'Failed to add question to quiz. Please try again.');
+  }
+
+  if (!question || question.class_id !== quiz.class_id) {
+    throw makeError(400, 'Question does not belong to this class.');
+  }
+
+  const { data: existingLinks, error: linksError } = await supabaseAdmin
+    .from('quiz_questions')
+    .select('question_id, position')
+    .eq('quiz_id', quizId);
+
+  if (linksError) {
+    console.error('[quizService.addQuestionToQuiz] quiz_questions DB error:', linksError);
+    throw makeError(500, 'Failed to add question to quiz. Please try again.');
+  }
+
+  if ((existingLinks || []).some((l) => l.question_id === questionId)) {
+    throw makeError(409, 'Question is already in this quiz.');
+  }
+
+  const maxPos = (existingLinks || []).reduce(
+    (max, row) => (typeof row.position === 'number' && row.position > max ? row.position : max),
+    0
+  );
+  const nextPosition = maxPos + 1;
+
+  const { data: inserted, error: insertError } = await supabaseAdmin
+    .from('quiz_questions')
+    .insert([{
+      quiz_id: quizId,
+      question_id: questionId,
+      position: nextPosition,
+    }])
+    .select('quiz_id, question_id, position, created_at')
+    .single();
+
+  if (insertError) {
+    if (insertError.code === '23505') {
+      throw makeError(409, 'Question is already in this quiz.');
+    }
+    console.error('[quizService.addQuestionToQuiz] DB insert error:', insertError);
+    throw makeError(500, 'Failed to add question to quiz. Please try again.');
+  }
+
+  return inserted;
+};
+
+export const removeQuestionFromQuiz = async (quizId, teacherId, questionId) => {
+  const quiz = await fetchQuizByIdOr404(quizId, 'removeQuestionFromQuiz');
+  await verifyClassOwnership(quiz.class_id, teacherId);
+
+  if (quiz.status !== 'draft') {
+    throw makeError(409, "Published quizzes can't be edited.");
+  }
+
+  const { data: deleted, error: deleteError } = await supabaseAdmin
+    .from('quiz_questions')
+    .delete()
+    .eq('quiz_id', quizId)
+    .eq('question_id', questionId)
+    .select('question_id');
+
+  if (deleteError) {
+    console.error('[quizService.removeQuestionFromQuiz] DB delete error:', deleteError);
+    throw makeError(500, 'Failed to remove question from quiz. Please try again.');
+  }
+
+  if (!deleted || deleted.length === 0) {
+    throw makeError(404, 'Question is not in this quiz.');
+  }
+
+  return { removed: true, question_id: questionId };
+};
+
+export const getQuizForTaking = async (quizId, studentId) => {
+  const { data: quiz, error: quizError } = await supabaseAdmin
+    .from('quizzes')
+    .select('id, class_id, title, status, due_at')
+    .eq('id', quizId)
+    .maybeSingle();
+
+  if (quizError) {
+    console.error('[quizService.getQuizForTaking] quiz DB error:', quizError);
+    throw makeError(500, 'Failed to load quiz. Please try again.');
+  }
+
+  // Unknown or draft quiz: return identical 404
+  if (!quiz || quiz.status === 'draft') {
+    throw makeError(404, 'Quiz not found.');
+  }
+
+  // Check enrollment; non-enrolled students get the SAME 404 to prevent quiz probing
+  const { data: enrollment, error: enrollmentError } = await supabaseAdmin
+    .from('class_enrollments')
+    .select('id')
+    .eq('class_id', quiz.class_id)
+    .eq('student_id', studentId)
+    .maybeSingle();
+
+  if (enrollmentError) {
+    console.error('[quizService.getQuizForTaking] enrollment DB error:', enrollmentError);
+    throw makeError(500, 'Failed to load quiz. Please try again.');
+  }
+
+  if (!enrollment) {
+    throw makeError(404, 'Quiz not found.');
+  }
+
+  if (quiz.status === 'closed') {
+    throw makeError(403, 'This quiz is closed.');
+  }
+
+  const { data: links, error: linksError } = await supabaseAdmin
+    .from('quiz_questions')
+    .select('question_id, position')
+    .eq('quiz_id', quizId)
+    .order('position', { ascending: true });
+
+  if (linksError) {
+    console.error('[quizService.getQuizForTaking] quiz_questions DB error:', linksError);
+    throw makeError(500, 'Failed to load quiz questions. Please try again.');
+  }
+
+  const quizMeta = {
+    id: quiz.id,
+    title: quiz.title,
+    status: quiz.status,
+    due_at: quiz.due_at,
+  };
+
+  if (!links || links.length === 0) {
+    return { quiz: quizMeta, questions: [] };
+  }
+
+  const questionIds = links.map((l) => l.question_id);
+  // Strictly NEVER select correct_answer on student-facing endpoint
+  const { data: questions, error: questionsError } = await supabaseAdmin
+    .from('questions')
+    .select('id, topic, type, difficulty, content, options')
+    .in('id', questionIds);
+
+  if (questionsError) {
+    console.error('[quizService.getQuizForTaking] questions DB error:', questionsError);
+    throw makeError(500, 'Failed to load quiz questions. Please try again.');
+  }
+
+  const questionById = new Map((questions || []).map((q) => [q.id, q]));
+  const orderedQuestions = links
+    .map((link) => questionById.get(link.question_id))
+    .filter(Boolean);
+
+  return {
+    quiz: quizMeta,
+    questions: orderedQuestions,
+  };
+};

@@ -1,0 +1,147 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, act } from '@testing-library/react'
+import { MemoryRouter, Routes, Route } from 'react-router-dom'
+
+const { mockGetStatus, mockGetResults } = vi.hoisted(() => ({
+  mockGetStatus: vi.fn(),
+  mockGetResults: vi.fn(),
+}))
+
+vi.mock('../hooks/useAuth.js', () => ({
+  useAuth: () => ({
+    profile: { full_name: 'Ama Boateng', role: 'student' },
+    logout: vi.fn(),
+  }),
+}))
+
+vi.mock('../services/submissionApi.js', () => ({
+  getSubmissionStatus: mockGetStatus,
+  getQuizResults: mockGetResults,
+}))
+
+import QuizResults from '../pages/QuizResults.jsx'
+
+function renderResults() {
+  return render(
+    <MemoryRouter initialEntries={['/student/class/cls-1/quiz/quiz-1/results']}>
+      <Routes>
+        <Route path="/student/class/:classId/quiz/:quizId/results" element={<QuizResults />} />
+        <Route path="/student/class/:id" element={<div>Class Page</div>} />
+      </Routes>
+    </MemoryRouter>
+  )
+}
+
+describe('QuizResults', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('polls status, displays progress, then loads and renders results with failed items excluded from score', async () => {
+    vi.useFakeTimers()
+
+    mockGetStatus
+      .mockResolvedValueOnce({
+        total: 2,
+        submitted: 2,
+        done: 1,
+        failed: 0,
+        pending: 1,
+        completed: false,
+      })
+      .mockResolvedValueOnce({
+        total: 2,
+        submitted: 2,
+        done: 1,
+        failed: 1,
+        pending: 0,
+        completed: true,
+      })
+
+    mockGetResults.mockResolvedValueOnce([
+      {
+        question_id: 'q1',
+        question_text: 'What is 1/2 + 1/2?',
+        question_type: 'short',
+        topic: 'Fractions',
+        student_answer: '1',
+        status: 'done',
+        analysis_available: true,
+        is_correct: true,
+        root_gap: null,
+        explanation: 'Correct!',
+        next_step: null,
+        confidence_score: 0.95,
+      },
+      {
+        question_id: 'q2',
+        question_text: 'Solve 2x = 8',
+        question_type: 'short',
+        topic: 'Algebra',
+        student_answer: '4',
+        status: 'failed',
+        analysis_available: false,
+        is_correct: null,
+        root_gap: null,
+        explanation: null,
+        next_step: null,
+        confidence_score: null,
+      },
+    ])
+
+    renderResults()
+
+    // Flush initial status poll
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(screen.getByText(/Analysing your answers… 1 of 2/i)).toBeInTheDocument()
+
+    // Advance 2s to trigger next poll -> completed -> fetches results
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000)
+    })
+
+    expect(mockGetResults).toHaveBeenCalledWith({ quizId: 'quiz-1' })
+    expect(screen.getByText('100%')).toBeInTheDocument()
+    expect(screen.getByText(/1 out of 1 correct/i)).toBeInTheDocument()
+    expect(screen.getByText(/Score based on 1 of 2 analysed answers/i)).toBeInTheDocument()
+    expect(screen.getByText(/Analysis unavailable for this question/i)).toBeInTheDocument()
+  })
+
+  it('shows calm timeout message after 3 minutes of pending polling', async () => {
+    vi.useFakeTimers()
+
+    mockGetStatus.mockResolvedValue({
+      total: 5,
+      submitted: 5,
+      done: 2,
+      failed: 0,
+      pending: 3,
+      completed: false,
+    })
+
+    renderResults()
+
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(screen.getByText(/Analysing your answers… 2 of 5/i)).toBeInTheDocument()
+
+    // Advance past 3 minutes (180s)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(185_000)
+    })
+
+    expect(
+      screen.getByText(/This is taking longer than usual\. You can leave this page\. Your results will be waiting in your class\./i)
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /back to class/i })).toBeInTheDocument()
+  })
+})

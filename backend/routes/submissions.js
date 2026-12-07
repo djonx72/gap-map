@@ -18,7 +18,7 @@ router.use(verifyToken);
  * @swagger
  * /submissions/quiz:
  *   post:
- *     summary: Submit quiz answers for AI diagnostic analysis (student only)
+ *     summary: Submit answers for a published quiz for AI diagnostic analysis (student only)
  *     tags: [Submissions]
  *     security:
  *       - BearerAuth: []
@@ -28,8 +28,11 @@ router.use(verifyToken);
  *         application/json:
  *           schema:
  *             type: object
- *             required: [answers]
+ *             required: [quiz_id, answers]
  *             properties:
+ *               quiz_id:
+ *                 type: string
+ *                 format: uuid
  *               answers:
  *                 type: array
  *                 items:
@@ -42,12 +45,14 @@ router.use(verifyToken);
  *                     answer_content:
  *                       type: string
  *     responses:
- *       200:
- *         description: Quiz processed; returns student-safe AI feedback (teacher_report excluded).
+ *       202:
+ *         description: Quiz accepted for asynchronous analysis ({ quiz_id, total, pending }).
  *       400:
- *         description: Invalid submission payload.
+ *         description: Invalid submission payload or question not in quiz.
  *       403:
- *         description: Only students can submit quiz answers.
+ *         description: Only enrolled students can submit answers, or quiz is closed.
+ *       404:
+ *         description: Quiz not found (or still in draft).
  *       429:
  *         description: AI submission rate limit exceeded.
  */
@@ -56,44 +61,52 @@ router.post('/quiz', aiLimiter, submissionController.submitQuiz);
 
 /**
  * @swagger
- * /submissions/status/{classId}:
+ * /submissions/status/{quizId}:
  *   get:
- *     summary: Check whether the authenticated student has completed a class quiz
+ *     summary: Check whether the authenticated student has completed a quiz
  *     tags: [Submissions]
  *     security:
  *       - BearerAuth: []
  *     parameters:
  *       - in: path
- *         name: classId
+ *         name: quizId
  *         required: true
  *         schema:
  *           type: string
  *           format: uuid
  *     responses:
  *       200:
- *         description: Completion status ({ completed, answered, total }).
+ *         description: Completion status ({ total, submitted, done, failed, pending, completed }).
+ *       403:
+ *         description: Only enrolled students can check quiz status.
+ *       404:
+ *         description: Quiz not found (or still in draft).
  */
-router.get('/status/:classId', submissionController.getStatus);
+router.get('/status/:quizId', submissionController.getStatus);
 
 /**
  * @swagger
- * /submissions/results/{classId}:
+ * /submissions/results/{quizId}:
  *   get:
- *     summary: Fetch student-safe quiz results for a class (teacher_report excluded)
+ *     summary: Fetch student-safe quiz results for a quiz (teacher_report excluded)
  *     tags: [Submissions]
  *     security:
  *       - BearerAuth: []
  *     parameters:
  *       - in: path
- *         name: classId
+ *         name: quizId
  *         required: true
  *         schema:
  *           type: string
  *           format: uuid
  *     responses:
  *       200:
- *         description: Array of scored question results.
+ *         description: Array of scored question results in quiz order.
+ *       403:
+ *         description: Only enrolled students can view quiz results.
+ *       404:
+ *         description: Quiz not found (or still in draft).
  */
-router.get('/results/:classId', submissionController.getResults);
+router.get('/results/:quizId', submissionController.getResults);
 
 export default router;

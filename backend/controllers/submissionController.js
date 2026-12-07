@@ -1,5 +1,5 @@
 import { validateQuizSubmission } from '../validators/submissionValidators.js';
-import { validateClassIdParam } from '../validators/questionValidators.js';
+import { isValidUUID } from '../validators/classValidators.js';
 import * as profileService from '../services/profileService.js';
 import * as submissionService from '../services/submissionService.js';
 
@@ -19,14 +19,10 @@ export const submitQuiz = async (req, res, next) => {
       return res.status(400).json({ error: validation.error });
     }
 
-    const results = await submissionService.processQuizSubmission(req.user.id, req.body.answers);
+    const { quiz_id, answers } = validation.data;
+    const summary = await submissionService.processQuizSubmission(req.user.id, quiz_id, answers);
 
-    res.status(200).json({
-      message: 'Quiz submitted successfully',
-      results,
-      total: req.body.answers.length,
-      scored: results.length
-    });
+    res.status(202).json(summary);
   } catch (err) {
     next(err);
   }
@@ -34,9 +30,9 @@ export const submitQuiz = async (req, res, next) => {
 
 export const getStatus = async (req, res, next) => {
   try {
-    const { classId } = req.params;
-    if (!validateClassIdParam(classId)) {
-      return res.status(400).json({ error: 'Invalid class ID' });
+    const { quizId } = req.params;
+    if (!isValidUUID(quizId)) {
+      return res.status(400).json({ error: 'Invalid quiz ID' });
     }
 
     const profile = await profileService.getProfileById(req.user.id);
@@ -48,7 +44,7 @@ export const getStatus = async (req, res, next) => {
       return res.status(403).json({ error: 'Only students can check quiz status.' });
     }
 
-    const result = await submissionService.getSubmissionStatus(classId, req.user.id);
+    const result = await submissionService.getSubmissionStatus(quizId, req.user.id);
     res.status(200).json(result);
   } catch (err) {
     next(err);
@@ -57,9 +53,9 @@ export const getStatus = async (req, res, next) => {
 
 export const getResults = async (req, res, next) => {
   try {
-    const { classId } = req.params;
-    if (!validateClassIdParam(classId)) {
-      return res.status(400).json({ error: 'Invalid class ID' });
+    const { quizId } = req.params;
+    if (!isValidUUID(quizId)) {
+      return res.status(400).json({ error: 'Invalid quiz ID' });
     }
 
     const profile = await profileService.getProfileById(req.user.id);
@@ -71,7 +67,7 @@ export const getResults = async (req, res, next) => {
       return res.status(403).json({ error: 'Only students can view their quiz results.' });
     }
 
-    const results = await submissionService.getStudentClassResults(classId, req.user.id);
+    const results = await submissionService.getStudentQuizResults(quizId, req.user.id);
     res.status(200).json({ results });
   } catch (err) {
     next(err);
