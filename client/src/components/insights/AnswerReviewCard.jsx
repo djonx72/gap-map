@@ -228,8 +228,11 @@ export default function AnswerReviewCard({ answer, onToggleAnnounce }) {
                 >
                   Student&apos;s answer
                 </p>
-                <p className="text-sm leading-relaxed" style={{ color: '#26313D' }}>
-                  {student_answer}
+                <p
+                  className="text-sm leading-relaxed"
+                  style={{ color: student_answer?.trim() ? '#26313D' : '#8A94A6' }}
+                >
+                  {student_answer?.trim() ? student_answer : 'No answer submitted'}
                 </p>
               </div>
 

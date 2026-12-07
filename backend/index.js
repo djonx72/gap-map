@@ -10,13 +10,11 @@ import { errorHandler } from './middleware/errorHandler.js';
 import {
   generalLimiter,
   authLimiter,
-  aiLimiter,
 } from './middleware/rateLimiter.js';
 import classRoutes from './routes/classes.js';
 import questionRoutes from './routes/questions.js';
 import insightsRoutes from './routes/insights.js';
 import submissionRoutes from './routes/submissions.js';
-import analyticsRoutes from './routes/analytics.js';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -116,7 +114,7 @@ app.use(
         `[CORS] Blocked request from unlisted origin: "${requestOrigin}". ` +
         `Allowed origins: ${allowedOrigins.join(', ')}`
       );
-      return callback(new Error(`CORS: origin "${requestOrigin}" is not allowed.`));
+      return callback(null, false);
     },
     // credentials: true removed — the app uses Bearer tokens in Authorization
     // headers, not cookies. Sending cookies cross-origin unnecessarily opens
@@ -167,14 +165,7 @@ app.use('/auth', authLimiter, authRoutes);
 app.use('/classes', classRoutes);
 app.use('/questions', questionRoutes);
 app.use('/insights', insightsRoutes);
-
-// aiLimiter is scoped to /submissions/quiz since it triggers calls to the Gemini AI API.
-// A path with a limiter and no route handlers attached does NOT cause startup
-// or runtime errors — Express simply passes the request through to the 404
-// handler if no matching route is registered.
-app.use('/submissions/quiz', aiLimiter);
 app.use('/submissions', submissionRoutes);
-app.use('/analytics', analyticsRoutes);
 
 // ── Error handling (must be last) ─────────────────────────────────────────────
 app.use(errorHandler);

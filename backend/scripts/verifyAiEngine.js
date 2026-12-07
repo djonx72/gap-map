@@ -1,13 +1,19 @@
-// backend/tests/verifyAI.js
+// backend/scripts/verifyAiEngine.js
 // Runs Elvis's official test cases (from his AI Engine Brief) against analyseAnswer.js
 // and validates the response against the ai_analyses data contract.
 //
-// Usage: node tests/verifyAI.js (run from inside the backend folder)
-// Requires: GEMINI_API_KEY in your .env file.
+// Usage: node backend/scripts/verifyAiEngine.js --confirm [--repeat 3]
+// Requires: GEMINI_API_KEY in backend/.env.
 
-import * as dotenv from 'dotenv';
-dotenv.config();
-import { analyseAnswer } from '../ai/analyseAnswer.js';
+import { requireSafeRun } from './_guard.js';
+
+requireSafeRun({
+  scriptName: 'verifyAiEngine.js',
+  summary:
+    'Calls the live Gemini API with 5 official AI engine test cases and validates schema (creates no Supabase fixtures).',
+});
+
+const { analyseAnswer } = await import('../ai/analyseAnswer.js');
 
 const testCases = [
   {

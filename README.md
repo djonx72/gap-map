@@ -137,7 +137,11 @@ When running the backend in development (`NODE_ENV` unset or `NODE_ENV=developme
 
 ## Database
 
-The PostgreSQL schema, tables, and Row Level Security (RLS) policies are currently managed directly in the Supabase dashboard. Version-controlled SQL migrations will be added under `supabase/` in a future step.
+The PostgreSQL schema, tables, indexes, and Row Level Security (RLS) policies are version-controlled under `supabase/`:
+
+- `supabase/migrations/0001_initial_schema.sql` — creates all 8 `public` tables (`schools`, `profiles`, `classes`, `class_enrollments`, `questions`, `submissions`, `ai_analyses`, `student_profiles`), constraints, and indexes.
+- `supabase/migrations/0002_rls_policies.sql` — enables RLS on every table and applies the live policy set (including deliberate service-role-only guards).
+- `supabase/README.md` — setup instructions for applying migrations to a fresh Supabase project, seeding an initial school, and notes on the RLS posture.
 
 ## Deployment
 

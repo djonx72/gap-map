@@ -25,7 +25,7 @@ CREATE TABLE public.schools (
   school_name text        NOT NULL,
   school_code text        NOT NULL UNIQUE,
   is_active   boolean     NOT NULL DEFAULT true,
-  created_at  timestamptz DEFAULT now()
+  created_at  timestamptz NOT NULL DEFAULT now()
 );
 
 -- -----------------------------------------------------------------------------
