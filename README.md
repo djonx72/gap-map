@@ -1,5 +1,7 @@
 # GapMap
 
+[![CI](https://github.com/djonx72/gap-map/actions/workflows/ci.yml/badge.svg)](https://github.com/djonx72/gap-map/actions/workflows/ci.yml)
+
 GapMap is an AI-powered learning gap detection platform for teachers and students. Teachers create classes and diagnostic questions, students complete quizzes, and Google Gemini analyses student responses to pinpoint underlying prerequisite learning gaps and generate actionable teacher reports.
 
 ## Tech Stack
