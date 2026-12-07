@@ -64,6 +64,7 @@ export default function ClassDashboardPage() {
           ) : null}
         </section>
 
+        {/* Question Bank Section */}
         <section>
           <div className="flex items-center justify-between mb-6">
             <h2 className="text-xl font-semibold text-ink">
