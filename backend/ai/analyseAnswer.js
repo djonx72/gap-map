@@ -1,9 +1,7 @@
 // backend/ai/analyseAnswer.js
 // Main AI diagnostic function invoked by submissionService.processQuizSubmission.
 
-import { buildPrompt }   from './buildPrompt.js';
-import { callGemini }    from './geminiClient.js';
-import { parseResponse } from './parseResponse.js';
+import { getProvider } from './providers/index.js';
 
 /**
  * Analyses a student's answer and returns a diagnostic result.
@@ -68,19 +66,13 @@ async function analyseAnswer(submission) {
   }
 
   try {
-    // Step 1: Build the prompt (type-aware)
-    const { systemPrompt, userMessage } = buildPrompt(submission);
-
-    // Step 2: Call Gemini
-    const rawResponse = await callGemini(systemPrompt, userMessage);
-
-    // Step 3: Parse and validate the response
-    const result = parseResponse(rawResponse);
+    // Delegate prompt building, model call (with retries), and response parsing to the AI provider
+    const result = await getProvider().analyse(submission);
 
     return { submission_id, ...result };
 
   } catch (err) {
-    // Log full error internally — never expose to frontend
+    // Log generic error message only — never expose raw details to frontend
     console.error('[AI Engine] Error analysing submission:', err.message);
 
     return {
@@ -90,7 +82,8 @@ async function analyseAnswer(submission) {
       explanation:      'We could not analyse your answer right now. Your teacher has been notified.',
       next_step:        null,
       teacher_report:   'AI engine failed to analyse this submission. Please try again or contact support.',
-      confidence_score: 0.00
+      confidence_score: 0.00,
+      ai_failed:        true
     };
   }
 }

@@ -1,5 +1,7 @@
 import { vi } from 'vitest';
 import { createFakeDb } from './fakeDb.js';
+import { buildPrompt } from '../../ai/buildPrompt.js';
+import { parseResponse } from '../../ai/parseResponse.js';
 
 const DEFAULT_ANSWER_RESPONSE = JSON.stringify({
   is_correct: true,
@@ -14,21 +16,40 @@ function createAiMock() {
   let handler = async () => DEFAULT_ANSWER_RESPONSE;
   const queuedResponses = [];
 
-  const callGemini = vi.fn(async (systemPrompt, userMessage, options) => {
+  const generateJson = vi.fn(async (systemPrompt, userMessage) => {
     if (queuedResponses.length > 0) {
       const next = queuedResponses.shift();
       if (next instanceof Error) throw next;
       return typeof next === 'function'
-        ? next(systemPrompt, userMessage, options)
+        ? next(systemPrompt, userMessage)
         : next;
     }
-    return handler(systemPrompt, userMessage, options);
+    return handler(systemPrompt, userMessage);
   });
 
+  const analyse = vi.fn(async (input) => {
+    const { systemPrompt, userMessage } = buildPrompt(input);
+    const raw = await generateJson(systemPrompt, userMessage);
+    return parseResponse(raw);
+  });
+
+  const generateQuestions = vi.fn(async () => {
+    throw new Error('not implemented');
+  });
+
+  const provider = {
+    name: 'mock-gemini',
+    analyse,
+    generateJson,
+    generateQuestions,
+  };
+
   return {
-    callGemini,
+    provider,
+    analyse,
+    generateJson,
     get callCount() {
-      return callGemini.mock.calls.length;
+      return generateJson.mock.calls.length;
     },
     setResponse(responseOrFn) {
       handler =
@@ -45,7 +66,9 @@ function createAiMock() {
       };
     },
     reset() {
-      callGemini.mockClear();
+      generateJson.mockClear();
+      analyse.mockClear();
+      generateQuestions.mockClear();
       queuedResponses.length = 0;
       handler = async () => DEFAULT_ANSWER_RESPONSE;
     },
@@ -76,8 +99,9 @@ export async function buildTestApp() {
     supabaseAdmin: db.client,
   }));
 
-  vi.doMock('../../ai/geminiClient.js', () => ({
-    callGemini: aiMock.callGemini,
+  vi.doMock('../../ai/providers/index.js', () => ({
+    getProvider: () => aiMock.provider,
+    resetProviderForTests: () => {},
   }));
 
   const { createApp } = await import('../../app.js');
