@@ -1,11 +1,16 @@
-// backend/tests/test.js
-// Run this to test the AI engine independently
-// Usage: node tests/test.js
+// backend/scripts/manualAiSmoke.js
+// Run this to smoke-test the AI engine independently against the live Gemini API
+// Usage: node backend/scripts/manualAiSmoke.js --confirm
 
-import * as dotenv from 'dotenv';
-dotenv.config();
+import { requireSafeRun } from './_guard.js';
 
-import { analyseAnswer } from '../ai/analyseAnswer.js';
+requireSafeRun({
+  scriptName: 'manualAiSmoke.js',
+  summary:
+    'Calls the live Gemini API with 5 sample student answers (creates no Supabase fixtures).',
+});
+
+const { analyseAnswer } = await import('../ai/analyseAnswer.js');
 
 const testCases = [
   {

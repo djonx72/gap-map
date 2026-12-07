@@ -16,26 +16,12 @@
  *     node backend/scripts/seedInsightsTestData.js --cleanup --class-code ABC123 --confirm
  */
 
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import dotenv from 'dotenv';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-// Load backend/.env regardless of whether the script is invoked from repo root or backend/
-dotenv.config({ path: path.resolve(__dirname, '../.env') });
-
-// ── 1. Non-negotiable production guard ────────────────────────────────────────
-if (process.env.NODE_ENV === 'production') {
-  console.error('REFUSED: seedInsightsTestData.js cannot run when NODE_ENV === "production".');
-  process.exit(1);
-}
+import { requireSafeRun } from './_guard.js';
 
 const SEED_EMAIL_DOMAIN = '@seed.gapmap.test';
 const SEED_NAME_PREFIX = 'Seed ';
 
-// ── 2. CLI argument parsing ───────────────────────────────────────────────────
+// ── 1. CLI argument parsing ───────────────────────────────────────────────────
 function parseArgs(argv) {
   const args = {
     confirm: false,
@@ -61,35 +47,18 @@ function parseArgs(argv) {
 }
 
 const cli = parseArgs(process.argv.slice(2));
-const targetUrl = process.env.SUPABASE_URL || '(SUPABASE_URL not set)';
 
-// ── 3. Non-negotiable --confirm guard (dry-run before touching DB) ────────────
-if (!cli.confirm) {
-  console.log('DRY RUN — no changes made (pass --confirm to execute).');
-  console.log(`Target Supabase URL: ${targetUrl}`);
-  if (cli.cleanup) {
-    console.log(
-      cli.classCode
-        ? `Mode: --cleanup (would delete @seed.gapmap.test users for class code ${cli.classCode})`
-        : 'Mode: --cleanup (would delete ALL @seed.gapmap.test users and cascaded rows)'
-    );
-  } else {
-    console.log(
-      `Mode: seed (class code: ${cli.classCode || '<missing --class-code CODE>'})`
-    );
-  }
-  console.log('\nRe-run with --confirm to proceed:');
-  if (cli.cleanup) {
-    console.log(
-      `  node backend/scripts/seedInsightsTestData.js --cleanup${cli.classCode ? ` --class-code ${cli.classCode}` : ''} --confirm`
-    );
-  } else {
-    console.log(
-      `  node backend/scripts/seedInsightsTestData.js --class-code ${cli.classCode || 'ABC123'} --confirm`
-    );
-  }
-  process.exit(0);
-}
+const runSummary = cli.cleanup
+  ? cli.classCode
+    ? `Deletes @seed.gapmap.test auth users (and cascaded rows) for class ${cli.classCode}.`
+    : 'Deletes ALL @seed.gapmap.test auth users and cascaded rows.'
+  : `Creates 8 @seed.gapmap.test student users, enrollments, submissions, and ai_analyses for class ${cli.classCode || '<missing --class-code CODE>'}.`;
+
+// ── 2. Shared safety guard (NODE_ENV=production refusal + --confirm gate) ─────
+const { host: targetHost } = requireSafeRun({
+  scriptName: 'seedInsightsTestData.js',
+  summary: runSummary,
+});
 
 if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
   console.error('ERROR: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set in backend/.env.');
@@ -264,7 +233,7 @@ function buildSubmissionAndAnalysis({
 
 // ── 5. Cleanup mode ───────────────────────────────────────────────────────────
 async function runCleanup() {
-  console.log(`Cleaning up seed auth users on ${targetUrl}...`);
+  console.log(`Cleaning up seed auth users on ${targetHost}...`);
 
   const targetPrefix = cli.classCode ? `seed.${cli.classCode.toLowerCase()}.` : null;
   const usersToDelete = [];
@@ -317,7 +286,7 @@ async function runSeed() {
     process.exit(1);
   }
 
-  console.log(`Seeding test data on ${targetUrl} for class code ${cli.classCode}...`);
+  console.log(`Seeding test data on ${targetHost} for class code ${cli.classCode}...`);
 
   // Look up existing class
   const { data: classRow, error: classErr } = await supabaseAdmin
@@ -368,133 +337,154 @@ async function runSeed() {
   const classTag = classRow.class_code.toLowerCase();
   const seedPassword = `SeedPass!${Date.now()}`;
   const createdStudents = [];
+  const createdAuthUsers = [];
+  let seedFailed = false;
 
-  for (const spec of SEED_STUDENTS) {
-    const email = `seed.${classTag}.${spec.slug}${SEED_EMAIL_DOMAIN}`;
+  try {
+    for (const spec of SEED_STUDENTS) {
+      const email = `seed.${classTag}.${spec.slug}${SEED_EMAIL_DOMAIN}`;
 
-    const { data: createdAuth, error: authErr } = await supabaseAdmin.auth.admin.createUser({
-      email,
-      password: seedPassword,
-      email_confirm: true,
-      user_metadata: { seed: true, class_code: classRow.class_code },
-    });
-
-    if (authErr) {
-      throw new Error(
-        `Failed to create auth user ${email}: ${authErr.message} ` +
-          '(Tip: run with --cleanup --confirm first if this class was already seeded.)'
-      );
-    }
-
-    const studentId = createdAuth.user.id;
-
-    const { error: profileErr } = await supabaseAdmin.from('profiles').insert([
-      {
-        id: studentId,
-        full_name: spec.fullName,
-        role: 'student',
-        school_id: classRow.school_id,
-        school_name: schoolName,
-      },
-    ]);
-    if (profileErr) {
-      throw new Error(`Failed to insert profile for ${email}: ${profileErr.message}`);
-    }
-
-    const { error: enrollErr } = await supabaseAdmin.from('class_enrollments').insert([
-      {
-        class_id: classRow.id,
-        student_id: studentId,
-      },
-    ]);
-    if (enrollErr) {
-      throw new Error(`Failed to enrol ${email}: ${enrollErr.message}`);
-    }
-
-    createdStudents.push({ id: studentId, email, ...spec });
-  }
-
-  // Insert submissions & matching ai_analyses
-  const counts = {
-    submissions: 0,
-    correct: 0,
-    incorrect: 0,
-    blank: 0,
-    fallback: 0,
-  };
-
-  const baseTime = Date.now() - 60 * 60 * 1000; // 1 hour ago
-
-  for (let sIdx = 0; sIdx < createdStudents.length; sIdx += 1) {
-    const student = createdStudents[sIdx];
-    if (student.profile === 'no_submissions') continue;
-
-    for (let qIdx = 0; qIdx < classQuestions.length; qIdx += 1) {
-      const question = classQuestions[qIdx];
-      const built = buildSubmissionAndAnalysis({
-        studentProfile: student.profile,
-        question,
-        questionIndex: qIdx,
-        primaryWeakTopicKey,
-        secondaryWeakTopicKey,
+      const { data: createdAuth, error: authErr } = await supabaseAdmin.auth.admin.createUser({
+        email,
+        password: seedPassword,
+        email_confirm: true,
+        user_metadata: { seed: true, class_code: classRow.class_code },
       });
 
-      const submittedAt = new Date(baseTime + (sIdx * 10 + qIdx) * 60 * 1000).toISOString();
-
-      const { data: subRow, error: subErr } = await supabaseAdmin
-        .from('submissions')
-        .insert([
-          {
-            question_id: question.id,
-            student_id: student.id,
-            answer_content: built.answer_content,
-            submitted_at: submittedAt,
-          },
-        ])
-        .select('id')
-        .single();
-
-      if (subErr) {
-        throw new Error(`Failed to insert submission for ${student.email}: ${subErr.message}`);
+      if (authErr) {
+        throw new Error(
+          `Failed to create auth user ${email}: ${authErr.message} ` +
+            '(Tip: run with --cleanup --confirm first if this class was already seeded.)'
+        );
       }
 
-      const { error: aiErr } = await supabaseAdmin.from('ai_analyses').insert([
+      const studentId = createdAuth.user.id;
+      createdAuthUsers.push({ id: studentId, email });
+
+      const { error: profileErr } = await supabaseAdmin.from('profiles').insert([
         {
-          submission_id: subRow.id,
-          ...built.analysis,
+          id: studentId,
+          full_name: spec.fullName,
+          role: 'student',
+          school_id: classRow.school_id,
+          school_name: schoolName,
         },
       ]);
-
-      if (aiErr) {
-        throw new Error(`Failed to insert ai_analysis for ${student.email}: ${aiErr.message}`);
+      if (profileErr) {
+        throw new Error(`Failed to insert profile for ${email}: ${profileErr.message}`);
       }
 
-      counts.submissions += 1;
-      counts[built.outcome] += 1;
+      const { error: enrollErr } = await supabaseAdmin.from('class_enrollments').insert([
+        {
+          class_id: classRow.id,
+          student_id: studentId,
+        },
+      ]);
+      if (enrollErr) {
+        throw new Error(`Failed to enrol ${email}: ${enrollErr.message}`);
+      }
+
+      createdStudents.push({ id: studentId, email, ...spec });
+    }
+
+    // Insert submissions & matching ai_analyses
+    const counts = {
+      submissions: 0,
+      correct: 0,
+      incorrect: 0,
+      blank: 0,
+      fallback: 0,
+    };
+
+    const baseTime = Date.now() - 60 * 60 * 1000; // 1 hour ago
+
+    for (let sIdx = 0; sIdx < createdStudents.length; sIdx += 1) {
+      const student = createdStudents[sIdx];
+      if (student.profile === 'no_submissions') continue;
+
+      for (let qIdx = 0; qIdx < classQuestions.length; qIdx += 1) {
+        const question = classQuestions[qIdx];
+        const built = buildSubmissionAndAnalysis({
+          studentProfile: student.profile,
+          question,
+          questionIndex: qIdx,
+          primaryWeakTopicKey,
+          secondaryWeakTopicKey,
+        });
+
+        const submittedAt = new Date(baseTime + (sIdx * 10 + qIdx) * 60 * 1000).toISOString();
+
+        const { data: subRow, error: subErr } = await supabaseAdmin
+          .from('submissions')
+          .insert([
+            {
+              question_id: question.id,
+              student_id: student.id,
+              answer_content: built.answer_content,
+              submitted_at: submittedAt,
+            },
+          ])
+          .select('id')
+          .single();
+
+        if (subErr) {
+          throw new Error(`Failed to insert submission for ${student.email}: ${subErr.message}`);
+        }
+
+        const { error: aiErr } = await supabaseAdmin.from('ai_analyses').insert([
+          {
+            submission_id: subRow.id,
+            ...built.analysis,
+          },
+        ]);
+
+        if (aiErr) {
+          throw new Error(`Failed to insert ai_analysis for ${student.email}: ${aiErr.message}`);
+        }
+
+        counts.submissions += 1;
+        counts[built.outcome] += 1;
+      }
+    }
+
+    // Summary output
+    console.log('\nSeed complete!');
+    console.log(`  Class       : ${classRow.name} (${classRow.subject}) [${classRow.class_code}]`);
+    console.log(`  Class ID    : ${classRow.id}`);
+    console.log(`  Questions   : ${classQuestions.length} across ${uniqueTopicKeys.length} topic(s)`);
+    console.log(`  Students    : ${createdStudents.length} created and enrolled (@seed.gapmap.test)`);
+    console.log(
+      `  Submissions : ${counts.submissions} total ` +
+        `(correct: ${counts.correct}, incorrect: ${counts.incorrect}, blank: ${counts.blank}, fallback: ${counts.fallback})`
+    );
+    if (classQuestions.length === 0) {
+      console.log('  Note        : Class had 0 questions, so no submissions or ai_analyses were inserted.');
+    }
+    console.log('\nSeeded student archetypes:');
+    for (const s of createdStudents) {
+      console.log(`  - ${s.fullName} (${s.profile})`);
+    }
+    console.log('\nTo clean up these seed records later:');
+    console.log(
+      `  node backend/scripts/seedInsightsTestData.js --cleanup --class-code ${classRow.class_code} --confirm`
+    );
+  } catch (err) {
+    seedFailed = true;
+    throw err;
+  } finally {
+    if (seedFailed && createdAuthUsers.length > 0) {
+      console.error(
+        `Rolling back ${createdAuthUsers.length} partially created @seed.gapmap.test user(s)...`
+      );
+      for (const u of createdAuthUsers) {
+        if (!u.email.toLowerCase().endsWith(SEED_EMAIL_DOMAIN)) continue;
+        const { error: delErr } = await supabaseAdmin.auth.admin.deleteUser(u.id);
+        if (delErr) {
+          console.error(`  Rollback failed for ${u.email}: ${delErr.message}`);
+        }
+      }
     }
   }
-
-  // Summary output
-  console.log('\nSeed complete!');
-  console.log(`  Class       : ${classRow.name} (${classRow.subject}) [${classRow.class_code}]`);
-  console.log(`  Class ID    : ${classRow.id}`);
-  console.log(`  Questions   : ${classQuestions.length} across ${uniqueTopicKeys.length} topic(s)`);
-  console.log(`  Students    : ${createdStudents.length} created and enrolled (@seed.gapmap.test)`);
-  console.log(
-    `  Submissions : ${counts.submissions} total ` +
-      `(correct: ${counts.correct}, incorrect: ${counts.incorrect}, blank: ${counts.blank}, fallback: ${counts.fallback})`
-  );
-  if (classQuestions.length === 0) {
-    console.log('  Note        : Class had 0 questions, so no submissions or ai_analyses were inserted.');
-  }
-  console.log('\nSeeded student archetypes:');
-  for (const s of createdStudents) {
-    console.log(`  - ${s.fullName} (${s.profile})`);
-  }
-  console.log('\nTo clean up these seed records later:');
-  console.log(
-    `  node backend/scripts/seedInsightsTestData.js --cleanup --class-code ${classRow.class_code} --confirm`
-  );
 }
 
 // ── 7. Main entry ─────────────────────────────────────────────────────────────

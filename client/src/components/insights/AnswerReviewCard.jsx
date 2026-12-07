@@ -154,8 +154,8 @@ export default function AnswerReviewCard({ answer, onToggleAnnounce }) {
                 <p className="text-xs font-semibold uppercase tracking-wider mb-1 text-slate">
                   Student&apos;s answer
                 </p>
-                <p className="text-sm leading-relaxed text-charcoal">
-                  {student_answer}
+                <p className={`text-sm leading-relaxed ${student_answer?.trim() ? 'text-charcoal' : 'text-slate'}`}>
+                  {student_answer?.trim() ? student_answer : 'No answer submitted'}
                 </p>
               </div>
 
