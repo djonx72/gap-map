@@ -1,6 +1,8 @@
 -- =============================================================================
 -- GapMap — 0003_ai_analyses_unique_constraint.sql
 -- =============================================================================
+-- Prerequisites: 0001_initial_schema.sql, 0002_rls_policies.sql
+--
 -- Enforces a 1-to-1 relationship between submissions and ai_analyses at the
 -- database level so duplicate analyses for the same submission are impossible.
 --

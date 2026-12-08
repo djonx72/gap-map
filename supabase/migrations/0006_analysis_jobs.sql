@@ -1,6 +1,10 @@
 -- =============================================================================
--- GapMap — 0004_analysis_jobs.sql
+-- GapMap — 0006_analysis_jobs.sql
 -- =============================================================================
+-- Prerequisites: 0001_initial_schema.sql, 0002_rls_policies.sql,
+--                0003_ai_analyses_unique_constraint.sql,
+--                0004_phase1_completion_fields.sql, 0005_quizzes.sql
+--
 -- Introduces the `public.analysis_jobs` queue table for asynchronous AI quiz
 -- analysis so POST /submissions/quiz responds 202 immediately without blocking
 -- on sequential Gemini calls.
@@ -92,7 +96,7 @@ BEGIN
 
   IF duplicate_submission_count > 0 THEN
     RAISE EXCEPTION
-      'Aborting 0004_analysis_jobs: found % submission_id(s) with duplicate rows in public.ai_analyses. Resolve duplicates before adding UNIQUE (submission_id).',
+      'Aborting 0006_analysis_jobs: found % submission_id(s) with duplicate rows in public.ai_analyses. Resolve duplicates before adding UNIQUE (submission_id).',
       duplicate_submission_count;
   END IF;
 

@@ -1,6 +1,8 @@
 -- =============================================================================
 -- GapMap — 0001_initial_schema.sql
 -- =============================================================================
+-- Prerequisites: None (must be applied first on an empty database).
+--
 -- Baseline schema capturing the current live Supabase database state built
 -- incrementally across Chunks 2, 3, 4, and the schools/multi-tenancy work.
 --

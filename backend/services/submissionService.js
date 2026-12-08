@@ -12,8 +12,10 @@ const makeError = (statusCode, publicMessage, internalMessage) => {
 };
 
 export const processQuizSubmission = async (studentId, quizId, answers) => {
+  const noopAfterResponse = async () => {};
+
   if (!Array.isArray(answers) || answers.length === 0) {
-    return { quiz_id: quizId, total: 0, pending: 0 };
+    return { quiz_id: quizId, total: 0, pending: 0, afterResponse: noopAfterResponse };
   }
 
   // 1. Verify quiz exists and is published (draft/unknown -> 404, closed -> 403)
@@ -53,7 +55,7 @@ export const processQuizSubmission = async (studentId, quizId, answers) => {
   }
 
   if (uniqueAnswers.length === 0) {
-    return { quiz_id: quizId, total: answers.length, pending: 0 };
+    return { quiz_id: quizId, total: answers.length, pending: 0, afterResponse: noopAfterResponse };
   }
 
   // 3. Load the quiz's question ID set and reject the whole request with 400
@@ -271,22 +273,35 @@ export const processQuizSubmission = async (studentId, quizId, answers) => {
     }
   }
 
-  // 11. Best-effort profile updates for locally graded submissions (serialised per key)
-  for (const item of localProfileUpdates) {
-    try {
-      await updateStudentProfile(studentId, subject, item.topic, item.is_correct);
-    } catch (err) {
+  // 11. Defer best-effort student_profiles updates for locally graded submissions
+  //     until AFTER the 202 response is sent so request latency is independent of
+  //     quiz size. Trade-off: a process crash before afterResponse completes can
+  //     skip a profile update, but it can never double-count one (submissions,
+  //     ai_analyses, and 'done' analysis_jobs are already committed and idempotent).
+  const afterResponse = async () => {
+    if (localProfileUpdates.length === 0) return;
+
+    let failedCount = 0;
+    for (const item of localProfileUpdates) {
+      try {
+        await updateStudentProfile(studentId, subject, item.topic, item.is_correct);
+      } catch {
+        failedCount += 1;
+      }
+    }
+
+    if (failedCount > 0) {
       console.error(
-        `[processQuizSubmission] Failed to update student profile for studentId: ${studentId}, topic: ${item.topic}`,
-        err
+        `[processQuizSubmission] Deferred student_profiles updates had ${failedCount}/${localProfileUpdates.length} failure(s) for quiz ${quizId}.`
       );
     }
-  }
+  };
 
   return {
     quiz_id: quizId,
     total: answers.length,
     pending: pendingCount,
+    afterResponse,
   };
 };
 

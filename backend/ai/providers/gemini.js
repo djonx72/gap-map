@@ -40,14 +40,27 @@ function isRetryableStatus(status) {
   return status === 429 || (status >= 500 && status <= 599);
 }
 
-function parseRetryAfterMs(headers) {
+function parseRetryAfterSeconds(headers) {
   if (!headers || typeof headers.get !== 'function') return null;
   const raw = headers.get('retry-after') ?? headers.get('Retry-After');
   if (raw === null || raw === undefined || String(raw).trim() === '') {
     return null;
   }
-  const seconds = Number(String(raw).trim());
-  if (!Number.isFinite(seconds) || seconds < 0) return null;
+  const trimmed = String(raw).trim();
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return seconds;
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    return Math.max(0, Math.ceil((dateMs - Date.now()) / 1000));
+  }
+  return null;
+}
+
+function parseRetryAfterMs(headers) {
+  const seconds = parseRetryAfterSeconds(headers);
+  if (seconds === null) return null;
   return Math.min(MAX_RETRY_AFTER_MS, Math.round(seconds * 1000));
 }
 
@@ -59,11 +72,15 @@ function scrubAndTruncate(text, apiKey) {
   return cleaned.slice(0, MAX_LOG_BODY_CHARS);
 }
 
-function createProviderError(message, { status = null, retryable = false, attempts = 1 }) {
+function createProviderError(
+  message,
+  { status = null, retryable = false, attempts = 1, retryAfterSeconds = null }
+) {
   const err = new Error(message);
   err.status = status;
   err.retryable = retryable;
   err.attempts = attempts;
+  err.retryAfterSeconds = retryAfterSeconds;
   return err;
 }
 
@@ -195,6 +212,7 @@ export function createGeminiProvider(options = {}) {
 
           const status = response.status;
           const retryable = isRetryableStatus(status);
+          const retryAfterSeconds = parseRetryAfterSeconds(response.headers);
 
           console.error(
             `[AI Provider: gemini] Attempt ${attempt}/${configuredMaxAttempts} failed with status ${status}:`,
@@ -205,6 +223,7 @@ export function createGeminiProvider(options = {}) {
             status,
             retryable,
             attempts: attempt,
+            retryAfterSeconds,
           });
 
           if (!retryable || attempt >= configuredMaxAttempts) {

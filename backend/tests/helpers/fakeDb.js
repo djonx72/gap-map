@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 /**
  * Table schemas mirroring supabase/migrations/0001_initial_schema.sql,
  * 0003_ai_analyses_unique_constraint.sql, 0004_phase1_completion_fields.sql,
- * and 0003_quizzes.sql.
+ * 0005_quizzes.sql, and 0006_analysis_jobs.sql.
  */
 const TABLE_SCHEMAS = {
   schools: {
@@ -247,6 +247,22 @@ export function createFakeDb() {
     return code;
   }
 
+  let queryCount = 0;
+  let queryLog = [];
+
+  function resetCallCount() {
+    queryCount = 0;
+    queryLog = [];
+  }
+
+  function getCallCount() {
+    return queryCount;
+  }
+
+  function getCallLog() {
+    return [...queryLog];
+  }
+
   function reset() {
     tables = {};
     for (const name of Object.keys(TABLE_SCHEMAS)) {
@@ -254,6 +270,7 @@ export function createFakeDb() {
     }
     tick = 0;
     codeCounter = 1;
+    resetCallCount();
   }
 
   reset();
@@ -325,6 +342,9 @@ export function createFakeDb() {
     };
 
     function execute() {
+      queryCount += 1;
+      queryLog.push({ table, operation: state.operation });
+
       if (state.operation === 'insert') {
         const items = Array.isArray(state.insertPayload)
           ? state.insertPayload
@@ -935,6 +955,9 @@ export function createFakeDb() {
   return {
     client,
     reset,
+    getCallCount,
+    resetCallCount,
+    getCallLog,
     getTable,
     makeSchool,
     makeTeacher,

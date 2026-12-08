@@ -85,7 +85,10 @@ Open `backend/.env` and fill in every `REPLACE_ME` value:
 - `GEMINI_API_KEY` — from [Google AI Studio](https://aistudio.google.com/apikey)
 - `FRONTEND_URL` — `http://localhost:5173` for local development
 - Optional defaults: `NODE_ENV=development`, `PORT=5000`, `BACKEND_URL` (production only)
-- Optional AI provider & Gemini tuning: `AI_PROVIDER` (default `gemini`), `GEMINI_MODEL` (default `gemini-3.6-flash`), `GEMINI_TIMEOUT_MS` (default `30000`), `GEMINI_MAX_ATTEMPTS` (default `3`, clamped `1–5`), `GEMINI_THINKING_LEVEL` (default `minimal`; set to `""` to omit `thinkingConfig`)
+- Optional AI provider & Gemini tuning: `AI_PROVIDER` (default `gemini`), `GEMINI_MODEL` (default `gemini-3.6-flash`), `GEMINI_TIMEOUT_MS` (default `30000`), `GEMINI_MAX_ATTEMPTS` (default `3`, clamped `1–5`), `GEMINI_THINKING_LEVEL` (default `minimal`; set to `""` to omit `thinkingConfig`), `GEMINI_MAX_RPM` (default `0` = unlimited; token-bucket rate limit applied in the analysis worker before each Gemini call — e.g. set to `4` for free-tier testing)
+- Optional background analysis worker tuning: `ANALYSIS_WORKER_ENABLED` (default `true`), `ANALYSIS_CONCURRENCY` (default `5`, clamped `1–10`), `ANALYSIS_POLL_INTERVAL_MS` (default `2000`), `ANALYSIS_MAX_ATTEMPTS` (default `3`)
+
+> **Gemini billing warning:** The Gemini free tier (5 requests/min, 20/day) cannot support a pilot. Enable billing on the Google project and set a budget alert before running a pilot.
 
 > On startup, `backend/config/env.js` validates all required variables and exits immediately if any are missing.
 
@@ -117,9 +120,19 @@ Open `client/.env` and fill in:
   ```bash
   npm start
   ```
-- **Tests**:
+- **Tests & migration check**:
   ```bash
   npm test
+  npm run check:migrations
+  ```
+- **Requeue failed AI analysis jobs** (dry-run by default; never prints student answer text; refuses under `NODE_ENV=production` unless `--confirm` is passed explicitly):
+  ```bash
+  # Dry-run: list failed jobs grouped by last_error
+  node scripts/requeueFailedJobs.mjs
+
+  # Requeue all failed jobs (or scope to a single quiz with --quiz <uuid>)
+  node scripts/requeueFailedJobs.mjs --confirm
+  node scripts/requeueFailedJobs.mjs --quiz <quiz-uuid> --confirm
   ```
 
 The backend runs on `http://localhost:5000` by default (health check at `GET /`).
@@ -152,13 +165,18 @@ When running the backend in development (`NODE_ENV` unset or `NODE_ENV=developme
 
 ## Database
 
-Version-controlled PostgreSQL migrations and Row Level Security (RLS) policies live under `supabase/`:
+Version-controlled PostgreSQL migrations and Row Level Security (RLS) policies live under `supabase/migrations/`. Apply them in strict numeric order:
 
-- `supabase/migrations/0001_initial_schema.sql` — core tables, constraints, and indexes
-- `supabase/migrations/0002_rls_policies.sql` — defense-in-depth RLS policies across all tables
-- `supabase/migrations/0003_ai_analyses_unique_constraint.sql` — 1-to-1 unique constraint on `ai_analyses(submission_id)`
-- `supabase/migrations/0004_phase1_completion_fields.sql` — optional `questions.explanation` and AI-generated `ai_analyses.next_step`
-- `supabase/README.md` — setup instructions for applying migrations to a fresh Supabase project, seeding an initial school, and notes on the RLS posture
+1. `supabase/migrations/0001_initial_schema.sql` — core tables, constraints, and indexes
+2. `supabase/migrations/0002_rls_policies.sql` — defense-in-depth RLS policies across all tables
+3. `supabase/migrations/0003_ai_analyses_unique_constraint.sql` — 1-to-1 unique constraint on `ai_analyses(submission_id)`
+4. `supabase/migrations/0004_phase1_completion_fields.sql` — optional `questions.explanation` and AI-generated `ai_analyses.next_step`
+5. `supabase/migrations/0005_quizzes.sql` — quizzes, ordered quiz questions, and `submissions.quiz_id` backfill
+6. `supabase/migrations/0006_analysis_jobs.sql` — async AI analysis job queue and backfill
+7. `supabase/migrations/0007_table_grants.sql` — explicit `service_role` and minimal `authenticated` table grants (plus default privileges)
+8. `supabase/migrations/0008_revoke_excess_grants.sql` — revokes excess `anon`/`authenticated` table grants (and default privileges), retains only `SELECT` on `public.profiles` for `authenticated`, and drops the unused profile self-update policy
+
+See `supabase/README.md` for step-by-step setup instructions, seeding an initial school, and notes on the RLS posture. Run `npm run check:migrations` in `backend/` to verify migration numbering and table coverage.
 
 ## Deployment
 

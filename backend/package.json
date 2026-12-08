@@ -23,6 +23,7 @@
   "scripts": {
     "test": "vitest run",
     "test:live": "vitest run --config vitest.live.config.js",
+    "check:migrations": "node scripts/checkMigrations.mjs",
     "start": "node index.js",
     "dev": "nodemon index.js"
   },
