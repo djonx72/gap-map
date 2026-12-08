@@ -174,6 +174,7 @@ Version-controlled PostgreSQL migrations and Row Level Security (RLS) policies l
 5. `supabase/migrations/0005_quizzes.sql` — quizzes, ordered quiz questions, and `submissions.quiz_id` backfill
 6. `supabase/migrations/0006_analysis_jobs.sql` — async AI analysis job queue and backfill
 7. `supabase/migrations/0007_table_grants.sql` — explicit `service_role` and minimal `authenticated` table grants (plus default privileges)
+8. `supabase/migrations/0008_revoke_excess_grants.sql` — revokes excess `anon`/`authenticated` table grants (and default privileges), retains only `SELECT` on `public.profiles` for `authenticated`, and drops the unused profile self-update policy
 
 See `supabase/README.md` for step-by-step setup instructions, seeding an initial school, and notes on the RLS posture. Run `npm run check:migrations` in `backend/` to verify migration numbering and table coverage.
 
