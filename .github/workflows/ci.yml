@@ -67,5 +67,8 @@ jobs:
       - name: Lint client code
         run: npm run lint
 
+      - name: Run client tests
+        run: npm test
+
       - name: Build client bundle
         run: npm run build
