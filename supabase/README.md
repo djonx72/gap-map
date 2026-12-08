@@ -12,8 +12,8 @@ They exist so the database can be rebuilt cleanly from scratch if the Supabase p
 | `migrations/0002_rls_policies.sql` | Enables Row Level Security on every baseline table and applies the intentional policy set (including deliberate service-role-only gaps and safety-net policies). |
 | `migrations/0003_ai_analyses_unique_constraint.sql` | Deduplicates any historical `ai_analyses` rows and adds `UNIQUE (submission_id)` on `ai_analyses`. |
 | `migrations/0004_phase1_completion_fields.sql` | Adds `questions.explanation` and `ai_analyses.next_step`. |
-| `migrations/0003_quizzes.sql` | Adds `quizzes` and `quiz_questions`, adds `submissions.quiz_id`, backfills `'Quiz 1'` for classes with existing questions, replaces `submissions` uniqueness with `UNIQUE (student_id, quiz_id, question_id)`, and adds safety-net RLS policies. |
-| `migrations/0004_analysis_jobs.sql` | Adds `analysis_jobs` async AI queue table with `(status, run_after)` index, service-role-only RLS (zero policies), backfills `'pending'`/`'done'` jobs for all existing submissions, and non-destructively guards/ensures `UNIQUE (submission_id)` on `ai_analyses`. |
+| `migrations/0005_quizzes.sql` | Adds `quizzes` and `quiz_questions`, adds `submissions.quiz_id`, backfills `'Quiz 1'` for classes with existing questions, replaces `submissions` uniqueness with `UNIQUE (student_id, quiz_id, question_id)`, and adds safety-net RLS policies. |
+| `migrations/0006_analysis_jobs.sql` | Adds `analysis_jobs` async AI queue table with `(status, run_after)` index, service-role-only RLS (zero policies), backfills `'pending'`/`'done'` jobs for all existing submissions, and non-destructively guards/ensures `UNIQUE (submission_id)` on `ai_analyses`. |
 
 ---
 
@@ -21,12 +21,12 @@ They exist so the database can be rebuilt cleanly from scratch if the Supabase p
 
 Run the migrations in this order:
 
-1. `0001_initial_schema.sql`
-2. `0002_rls_policies.sql`
-3. `0003_ai_analyses_unique_constraint.sql`
-4. `0004_phase1_completion_fields.sql`
-5. `0003_quizzes.sql` (named `0003_quizzes.sql` per the Phase 0 Step 8 spec; apply in the Supabase SQL Editor after `0004_phase1_completion_fields.sql` on existing projects)
-6. `0004_analysis_jobs.sql` (apply in the Supabase SQL Editor after `0003_quizzes.sql`)
+1. `0001_initial_schema.sql` — creates the 8 baseline `public` tables, foreign keys, constraints, and indexes.
+2. `0002_rls_policies.sql` — enables RLS on all baseline tables and applies the intentional policy set.
+3. `0003_ai_analyses_unique_constraint.sql` — deduplicates historical `ai_analyses` rows and adds `UNIQUE (submission_id)`.
+4. `0004_phase1_completion_fields.sql` — adds optional `questions.explanation` and `ai_analyses.next_step`.
+5. `0005_quizzes.sql` — adds `quizzes` and `quiz_questions`, backfills `'Quiz 1'` and `submissions.quiz_id`, updates submission uniqueness, and enables quiz RLS.
+6. `0006_analysis_jobs.sql` — adds the `analysis_jobs` async AI queue table, backfills jobs for existing submissions, and idempotently verifies `UNIQUE (submission_id)` on `ai_analyses`.
 
 ### Option A: Supabase Dashboard SQL Editor
 
@@ -44,9 +44,9 @@ supabase db push
 
 ---
 
-## `0003_quizzes.sql` backfill behaviour
+## `0005_quizzes.sql` backfill behaviour
 
-`0003_quizzes.sql` runs inside a single `BEGIN ... COMMIT` transaction:
+`0005_quizzes.sql` runs inside a single `BEGIN ... COMMIT` transaction:
 
 - **Guard:** Aborts with `RAISE EXCEPTION` if `public.quizzes` already has any rows.
 - **Classes with questions:** Every class that has **at least one question** receives a single `published` quiz titled `'Quiz 1'`. Classes with zero questions deliberately receive **no** quiz.
@@ -56,7 +56,7 @@ supabase db push
 
 ### Post-migration verification SQL (read-only)
 
-Run these read-only checks in the Supabase SQL Editor after applying `0003_quizzes.sql`:
+Run these read-only checks in the Supabase SQL Editor after applying `0005_quizzes.sql`:
 
 ```sql
 -- 1. Every class with questions has exactly one quiz (expect 0 rows returned)
@@ -92,9 +92,9 @@ SELECT
 
 ---
 
-## `0004_analysis_jobs.sql` backfill behaviour
+## `0006_analysis_jobs.sql` backfill behaviour
 
-`0004_analysis_jobs.sql` runs inside a single `BEGIN ... COMMIT` transaction:
+`0006_analysis_jobs.sql` runs inside a single `BEGIN ... COMMIT` transaction:
 
 - **Queue table:** Creates `public.analysis_jobs` with `UNIQUE (submission_id)`, `status IN ('pending', 'processing', 'done', 'failed')`, and index `idx_analysis_jobs_status_run_after` on `(status, run_after)`.
 - **RLS:** Enables RLS with **zero policies** (service-role only), matching `public.schools`.
@@ -103,7 +103,7 @@ SELECT
 
 ### Post-migration verification SQL (read-only)
 
-Run these read-only checks in the Supabase SQL Editor after applying `0004_analysis_jobs.sql`:
+Run these read-only checks in the Supabase SQL Editor after applying `0006_analysis_jobs.sql`:
 
 ```sql
 -- 1. Every submission has exactly one analysis_jobs row (expect 0)

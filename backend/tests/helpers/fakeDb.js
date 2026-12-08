@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 /**
  * Table schemas mirroring supabase/migrations/0001_initial_schema.sql,
  * 0003_ai_analyses_unique_constraint.sql, 0004_phase1_completion_fields.sql,
- * and 0003_quizzes.sql.
+ * 0005_quizzes.sql, and 0006_analysis_jobs.sql.
  */
 const TABLE_SCHEMAS = {
   schools: {

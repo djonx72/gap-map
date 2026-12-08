@@ -1,6 +1,8 @@
 -- =============================================================================
 -- GapMap — 0002_rls_policies.sql
 -- =============================================================================
+-- Prerequisites: 0001_initial_schema.sql
+--
 -- Row Level Security (RLS) posture capturing the current, intentional live
 -- configuration across all 8 tables.
 --

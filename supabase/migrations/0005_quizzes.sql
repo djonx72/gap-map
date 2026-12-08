@@ -1,6 +1,10 @@
 -- =============================================================================
--- GapMap — 0003_quizzes.sql
+-- GapMap — 0005_quizzes.sql
 -- =============================================================================
+-- Prerequisites: 0001_initial_schema.sql, 0002_rls_policies.sql,
+--                0003_ai_analyses_unique_constraint.sql,
+--                0004_phase1_completion_fields.sql
+--
 -- Introduces the `quizzes` and `quiz_questions` entities so teachers can group
 -- questions into named, ordered quizzes inside a class and add new questions
 -- later without invalidating students' completed quizzes.
@@ -74,7 +78,7 @@ CREATE INDEX idx_submissions_quiz_id
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM public.quizzes) THEN
-    RAISE EXCEPTION 'Aborting 0003_quizzes backfill: public.quizzes already contains rows.';
+    RAISE EXCEPTION 'Aborting 0005_quizzes backfill: public.quizzes already contains rows.';
   END IF;
 END $$;
 
