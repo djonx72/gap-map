@@ -20,9 +20,23 @@ export const submitQuiz = async (req, res, next) => {
     }
 
     const { quiz_id, answers } = validation.data;
-    const summary = await submissionService.processQuizSubmission(req.user.id, quiz_id, answers);
+    const { afterResponse, ...summary } = await submissionService.processQuizSubmission(
+      req.user.id,
+      quiz_id,
+      answers
+    );
 
     res.status(202).json(summary);
+
+    if (typeof afterResponse === 'function') {
+      Promise.resolve()
+        .then(() => afterResponse())
+        .catch(() => {
+          console.error(
+            `[submissionController.submitQuiz] afterResponse failed for quiz_id=${quiz_id} (total=${summary.total}, pending=${summary.pending})`
+          );
+        });
+    }
   } catch (err) {
     next(err);
   }
