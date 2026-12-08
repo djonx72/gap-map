@@ -185,16 +185,13 @@ describe('Async quiz submission, analysis worker, and keyed profile lock', () =>
         answers: [{ question_id: questions[0].id, answer_content: 'Secret student text' }],
       });
 
-    const err403 = Object.assign(new Error('AI service error (status 403)'), { status: 403 });
-    aiMock.setError(err403);
+    const err503 = Object.assign(new Error('AI service error (status 503)'), { status: 503 });
+    aiMock.setError(err503);
 
     const worker = createAnalysisWorker({ db: db.client, concurrency: 2, maxAttempts: 3 });
 
-    // Attempt 1 (also verifies 4xx provider configuration error log)
+    // Attempt 1 -> 10s backoff
     await worker.pollOnce();
-    expect(console.error).toHaveBeenCalledWith(
-      expect.stringContaining('AI provider configuration error')
-    );
 
     vi.advanceTimersByTime(11_000);
     await worker.pollOnce();
@@ -364,5 +361,252 @@ describe('Async quiz submission, analysis worker, and keyed profile lock', () =>
     const profiles = db.getTable('student_profiles');
     expect(profiles).toHaveLength(1);
     expect(profiles[0].attempt_count).toBe(6);
+  });
+
+  it('429 does not consume attempts, triggers one worker-wide cooldown, and caps at 20 releases', async () => {
+    vi.useFakeTimers();
+    const t0 = new Date('2026-06-01T12:00:00.000Z');
+    vi.setSystemTime(t0);
+
+    const { app, db, tokenFor, aiMock } = await buildTestApp();
+    const { createAnalysisWorker } = await import('../workers/analysisWorker.js');
+    const { student, questions, quiz } = seedQuiz(db, 2, 'short');
+
+    await request(app)
+      .post('/submissions/quiz')
+      .set('Authorization', `Bearer ${tokenFor(student)}`)
+      .send({
+        quiz_id: quiz.id,
+        answers: questions.map((q) => ({ question_id: q.id, answer_content: 'my answer' })),
+      });
+
+    const err429 = Object.assign(new Error('AI service error (status 429)'), {
+      status: 429,
+      retryAfterSeconds: 45,
+    });
+    aiMock.setError(err429);
+
+    const worker = createAnalysisWorker({ db: db.client, concurrency: 2, maxAttempts: 3 });
+
+    // First poll: both jobs hit 429
+    const p1 = await worker.pollOnce();
+    expect(p1).toEqual({ claimed: 2, done: 0, retried: 2, failed: 0 });
+
+    const jobsAfter1 = db.getTable('analysis_jobs');
+    expect(jobsAfter1.every((j) => j.status === 'pending' && j.attempts === 0)).toBe(true);
+    expect(jobsAfter1.every((j) => j.run_after === new Date(t0.getTime() + 45_000).toISOString())).toBe(true);
+
+    // Only ONE cooldown log line even though 2 jobs hit 429
+    const cooldownLogs = console.warn.mock.calls.filter((c) =>
+      String(c[0]).includes('worker-wide cooldown')
+    );
+    expect(cooldownLogs).toHaveLength(1);
+
+    // During cooldown, no new jobs are claimed
+    vi.advanceTimersByTime(20_000);
+    expect((await worker.pollOnce()).claimed).toBe(0);
+
+    // Test 20-release cap using a single-job worker
+    const { db: db2 } = await buildTestApp();
+    const s2 = seedQuiz(db2, 1, 'short');
+    const { submission: sub2 } = db2.makeSubmissionWithAnalysis({
+      quiz_id: s2.quiz.id,
+      question_id: s2.questions[0].id,
+      student_id: s2.student.id,
+      mode: 'pending',
+    });
+    db2.makeAnalysisJob({ submission_id: sub2.id, status: 'pending' });
+
+    const rateLimitWorker = createAnalysisWorker({
+      db: db2.client,
+      concurrency: 1,
+      analyseAnswer: async () => {
+        const res = { ai_failed: true };
+        Object.defineProperty(res, 'ai_error_status', { value: 429 });
+        Object.defineProperty(res, 'ai_retry_after_seconds', { value: 10 });
+        return res;
+      },
+    });
+
+    // 20 releases -> still pending with attempts === 0
+    for (let i = 0; i < 20; i += 1) {
+      await rateLimitWorker.pollOnce();
+      expect(db2.getTable('analysis_jobs')[0].status).toBe('pending');
+      expect(db2.getTable('analysis_jobs')[0].attempts).toBe(0);
+      vi.advanceTimersByTime(11_000);
+    }
+
+    // 21st 429 -> marked failed with last_error 'rate_limited'
+    const finalPoll = await rateLimitWorker.pollOnce();
+    expect(finalPoll).toEqual({ claimed: 1, done: 0, retried: 0, failed: 1 });
+    expect(db2.getTable('analysis_jobs')[0].status).toBe('failed');
+    expect(db2.getTable('analysis_jobs')[0].last_error).toBe('rate_limited');
+  });
+
+  it('4xx config errors (400/401/403/404) fail fast immediately and pause claiming for 5 minutes', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-01T12:00:00.000Z'));
+
+    const { app, db, tokenFor, aiMock } = await buildTestApp();
+    const { createAnalysisWorker } = await import('../workers/analysisWorker.js');
+    const { student, questions, quiz } = seedQuiz(db, 2, 'short');
+
+    await request(app)
+      .post('/submissions/quiz')
+      .set('Authorization', `Bearer ${tokenFor(student)}`)
+      .send({
+        quiz_id: quiz.id,
+        answers: questions.map((q) => ({ question_id: q.id, answer_content: 'answer' })),
+      });
+
+    const err404 = Object.assign(new Error('AI service error (status 404)'), { status: 404 });
+    aiMock.setError(err404);
+
+    // Concurrency 1 -> limit(2) claims 2 jobs in first poll, or let's seed 3 jobs so 1 stays pending
+    const extraQ = db.makeQuestion({ class_id: quiz.class_id, teacher_id: db.getTable('profiles').find((p) => p.role === 'teacher').id, type: 'short' });
+    db.addQuizQuestion(quiz.id, extraQ.id, 3);
+    const { submission: extraSub } = db.makeSubmissionWithAnalysis({
+      quiz_id: quiz.id,
+      question_id: extraQ.id,
+      student_id: student.id,
+      mode: 'pending',
+    });
+    db.makeAnalysisJob({ submission_id: extraSub.id, status: 'pending' });
+
+    const worker = createAnalysisWorker({ db: db.client, concurrency: 1, maxAttempts: 3 });
+
+    const p1 = await worker.pollOnce();
+    expect(p1).toEqual({ claimed: 2, done: 0, retried: 0, failed: 2 });
+
+    const jobs = db.getTable('analysis_jobs');
+    const failedJobs = jobs.filter((j) => j.status === 'failed');
+    expect(failedJobs).toHaveLength(2);
+    expect(failedJobs.every((j) => j.attempts === 1 && j.last_error === 'provider_config_error:404')).toBe(true);
+
+    // One loud error log line for the 5-minute pause
+    const configLogs = console.error.mock.calls.filter((c) =>
+      String(c[0]).includes('AI provider configuration error (status 404)')
+    );
+    expect(configLogs).toHaveLength(1);
+
+    // 3rd job must NOT be claimed for 5 minutes
+    vi.advanceTimersByTime(4 * 60 * 1000);
+    expect((await worker.pollOnce()).claimed).toBe(0);
+
+    // After 5 minutes, claiming resumes
+    vi.advanceTimersByTime(61 * 1000);
+    aiMock.reset();
+    const p2 = await worker.pollOnce();
+    expect(p2).toEqual({ claimed: 1, done: 1, retried: 0, failed: 0 });
+  });
+
+  it('GEMINI_MAX_RPM token bucket limits provider calls per minute', async () => {
+    let fakeNow = Date.now() + 10_000;
+    const sleepCalls = [];
+    const fakeSleep = async (ms) => {
+      sleepCalls.push(ms);
+      fakeNow += ms;
+    };
+
+    const { db } = await buildTestApp();
+    const { createAnalysisWorker } = await import('../workers/analysisWorker.js');
+    const { student, questions, quiz } = seedQuiz(db, 4, 'short');
+
+    for (const q of questions) {
+      const { submission } = db.makeSubmissionWithAnalysis({
+        quiz_id: quiz.id,
+        question_id: q.id,
+        student_id: student.id,
+        mode: 'pending',
+      });
+      db.makeAnalysisJob({ submission_id: submission.id, status: 'pending' });
+    }
+
+    const callTimestamps = [];
+    const worker = createAnalysisWorker({
+      db: db.client,
+      concurrency: 4,
+      maxRpm: 2, // 2 requests/min => 30s per token after initial 2
+      now: () => fakeNow,
+      sleep: fakeSleep,
+      analyseAnswer: async () => {
+        callTimestamps.push(fakeNow);
+        return {
+          is_correct: true,
+          root_gap: null,
+          explanation: 'Good',
+          next_step: null,
+          teacher_report: 'Report',
+          confidence_score: 0.9,
+        };
+      },
+    });
+
+    const res = await worker.pollOnce();
+    expect(res).toEqual({ claimed: 4, done: 4, retried: 0, failed: 0 });
+    expect(callTimestamps).toHaveLength(4);
+    // First 2 run immediately at t=1_000_000; 3rd waits 30s; 4th waits another 30s
+    expect(sleepCalls).toHaveLength(2);
+    expect(sleepCalls[0]).toBe(30_000);
+    expect(sleepCalls[1]).toBe(30_000);
+    expect(callTimestamps[3] - callTimestamps[0]).toBe(60_000);
+  });
+
+  it('requeueFailedJobs dry-run changes nothing, refuses in production without --confirm, and requeues with --confirm', async () => {
+    const { db } = await buildTestApp();
+    const { requeueFailedJobs } = await import('../scripts/requeueFailedJobs.mjs');
+    const { student, questions, quiz } = seedQuiz(db, 2, 'short');
+
+    const { submission: s1 } = db.makeSubmissionWithAnalysis({
+      quiz_id: quiz.id,
+      question_id: questions[0].id,
+      student_id: student.id,
+      answer_content: 'SUPER_SECRET_STUDENT_ANSWER',
+      mode: 'pending',
+    });
+    const { submission: s2 } = db.makeSubmissionWithAnalysis({
+      quiz_id: quiz.id,
+      question_id: questions[1].id,
+      student_id: student.id,
+      mode: 'pending',
+    });
+    db.makeAnalysisJob({ submission_id: s1.id, status: 'failed', attempts: 3, last_error: 'rate_limited' });
+    db.makeAnalysisJob({ submission_id: s2.id, status: 'failed', attempts: 1, last_error: 'provider_config_error:403' });
+
+    const logs = [];
+    const mockLogger = {
+      log: (...a) => logs.push(a.join(' ')),
+      error: (...a) => logs.push(a.join(' ')),
+    };
+
+    // Dry-run: changes nothing and never prints answer text
+    const dryRes = await requeueFailedJobs({ db: db.client, confirm: false, nodeEnv: 'development', logger: mockLogger });
+    expect(dryRes).toMatchObject({
+      ok: true,
+      dryRun: true,
+      totalFailed: 2,
+      countsByError: { rate_limited: 1, 'provider_config_error:403': 1 },
+      requeued: 0,
+    });
+    expect(db.getTable('analysis_jobs').every((j) => j.status === 'failed')).toBe(true);
+    expect(logs.join('\n')).not.toContain('SUPER_SECRET_STUDENT_ANSWER');
+
+    // Production without --confirm: refuses and changes nothing
+    const prodRefused = await requeueFailedJobs({ db: db.client, confirm: false, nodeEnv: 'production', logger: mockLogger });
+    expect(prodRefused.ok).toBe(false);
+    expect(prodRefused.refused).toBe(true);
+    expect(db.getTable('analysis_jobs').every((j) => j.status === 'failed')).toBe(true);
+
+    // With --confirm and --quiz: resets failed jobs to pending with attempts=0
+    const confirmRes = await requeueFailedJobs({
+      db: db.client,
+      confirm: true,
+      quizId: quiz.id,
+      nodeEnv: 'production',
+      logger: mockLogger,
+    });
+    expect(confirmRes).toMatchObject({ ok: true, dryRun: false, totalFailed: 2, requeued: 2 });
+    const afterJobs = db.getTable('analysis_jobs');
+    expect(afterJobs.every((j) => j.status === 'pending' && j.attempts === 0 && j.last_error === null)).toBe(true);
   });
 });

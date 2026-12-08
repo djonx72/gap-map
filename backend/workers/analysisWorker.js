@@ -14,6 +14,17 @@ const RECOVERY_INTERVAL_MS = 60_000;
 const STUCK_LOCK_MS = 2 * 60 * 1000;
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 25_000;
 
+const DEFAULT_RATE_LIMIT_DELAY_SEC = 60;
+const MAX_RATE_LIMIT_DELAY_SEC = 5 * 60; // 5 minutes
+const MAX_RATE_LIMIT_RELEASES = 20;
+const CONFIG_ERROR_PAUSE_MS = 5 * 60 * 1000; // 5 minutes
+const CONFIG_ERROR_STATUSES = new Set([400, 401, 403, 404]);
+const RETRY_BACKOFF_SECONDS = [10, 30, 90];
+
+function defaultSleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 function parseClampedInt(raw, fallback, min, max) {
   if (raw === undefined || raw === null || String(raw).trim() === '') {
     return fallback;
@@ -32,6 +43,15 @@ function parsePositiveInt(raw, fallback) {
   return parsed;
 }
 
+function parseNonNegativeInt(raw, fallback) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return fallback;
+  }
+  const parsed = Number.parseInt(String(raw), 10);
+  if (!Number.isFinite(parsed) || parsed < 0) return fallback;
+  return parsed;
+}
+
 function formatSafeLastError(aiResult, fallbackMessage = 'AI analysis failed') {
   const status = aiResult?.ai_error_status;
   if (typeof status === 'number' && Number.isFinite(status)) {
@@ -43,6 +63,64 @@ function formatSafeLastError(aiResult, fallbackMessage = 'AI analysis failed') {
   return fallbackMessage;
 }
 
+function computeBackoffSeconds(attempts) {
+  const index = Math.max(0, Math.min(attempts - 1, RETRY_BACKOFF_SECONDS.length - 1));
+  return RETRY_BACKOFF_SECONDS[index];
+}
+
+function resolveRateLimitDelaySec(retryAfterSeconds) {
+  if (typeof retryAfterSeconds === 'number' && Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0) {
+    return Math.min(MAX_RATE_LIMIT_DELAY_SEC, Math.ceil(retryAfterSeconds));
+  }
+  return DEFAULT_RATE_LIMIT_DELAY_SEC;
+}
+
+/**
+ * Simple token bucket rate limiter (requests per minute) applied before each
+ * provider call. When maxRpm <= 0, limiting is disabled.
+ */
+function createRpmBucket(maxRpm, nowFn, sleepFn, isStoppingFn) {
+  if (!maxRpm || maxRpm <= 0) {
+    return {
+      acquire: async () => {},
+    };
+  }
+
+  const refillRatePerMs = maxRpm / 60_000;
+  let tokens = maxRpm;
+  let lastRefillMs = nowFn();
+  let queue = Promise.resolve();
+
+  function refill() {
+    const now = nowFn();
+    const elapsed = Math.max(0, now - lastRefillMs);
+    if (elapsed > 0) {
+      tokens = Math.min(maxRpm, tokens + elapsed * refillRatePerMs);
+      lastRefillMs = now;
+    }
+  }
+
+  function acquire() {
+    const run = async () => {
+      while (!isStoppingFn()) {
+        refill();
+        if (tokens >= 1) {
+          tokens -= 1;
+          return;
+        }
+        const waitMs = Math.max(1, Math.ceil((1 - tokens) / refillRatePerMs));
+        await sleepFn(waitMs);
+      }
+    };
+
+    const next = queue.then(run, run);
+    queue = next.catch(() => {});
+    return next;
+  }
+
+  return { acquire };
+}
+
 /**
  * Creates an analysis worker instance. Exported so tests can run isolated or
  * racing workers with fake timers and an injected fakeDb.
@@ -52,6 +130,7 @@ export function createAnalysisWorker(options = {}) {
   const analyseFn = options.analyseAnswer ?? analyseAnswer;
   const updateProfileFn = options.updateStudentProfile ?? updateStudentProfile;
   const nowFn = options.now ?? (() => Date.now());
+  const sleepFn = options.sleep ?? defaultSleep;
 
   const concurrency = parseClampedInt(
     options.concurrency ?? process.env.ANALYSIS_CONCURRENCY,
@@ -76,6 +155,14 @@ export function createAnalysisWorker(options = {}) {
     RECOVERY_INTERVAL_MS
   );
   const stuckLockMs = parsePositiveInt(options.stuckLockMs, STUCK_LOCK_MS);
+  const maxRpm = parseNonNegativeInt(
+    options.maxRpm ?? process.env.GEMINI_MAX_RPM,
+    0
+  );
+  const maxRateLimitReleases = parsePositiveInt(
+    options.maxRateLimitReleases,
+    MAX_RATE_LIMIT_RELEASES
+  );
 
   const limit = pLimit(concurrency);
 
@@ -85,6 +172,43 @@ export function createAnalysisWorker(options = {}) {
   let recoveryTimer = null;
   let activePollPromise = null;
   const inFlightJobs = new Set();
+
+  // Worker-wide pause/cooldown state (shared across 429 cooldowns and 4xx config pauses)
+  let cooldownUntilMs = 0;
+  let configPauseUntilMs = 0;
+  const rateLimitReleaseCounts = new Map();
+
+  const rpmBucket = createRpmBucket(maxRpm, nowFn, sleepFn, () => stopping);
+
+  function triggerRateLimitCooldown(nowMs, delaySec) {
+    const untilMs = nowMs + delaySec * 1000;
+    const isNewCooldown = nowMs >= cooldownUntilMs;
+    if (untilMs > cooldownUntilMs) {
+      cooldownUntilMs = untilMs;
+    }
+    if (isNewCooldown) {
+      console.warn(
+        `[AnalysisWorker] Rate limited (429/Retry-After): entering ${delaySec}s worker-wide cooldown until ${new Date(cooldownUntilMs).toISOString()}.`
+      );
+    }
+  }
+
+  function triggerConfigErrorPause(nowMs, status) {
+    const untilMs = nowMs + CONFIG_ERROR_PAUSE_MS;
+    const isNewPause = nowMs >= configPauseUntilMs;
+    if (untilMs > configPauseUntilMs) {
+      configPauseUntilMs = untilMs;
+    }
+    if (isNewPause) {
+      console.error(
+        `[AnalysisWorker] AI provider configuration error (status ${status}): failing job immediately and pausing all claiming for 5 minutes until ${new Date(configPauseUntilMs).toISOString()}.`
+      );
+    }
+  }
+
+  function getPauseUntilMs() {
+    return Math.max(cooldownUntilMs, configPauseUntilMs);
+  }
 
   async function recoverStuckJobs() {
     const nowMs = nowFn();
@@ -119,7 +243,12 @@ export function createAnalysisWorker(options = {}) {
       return { claimed: 0, done: 0, retried: 0, failed: 0 };
     }
 
-    const nowIso = new Date(nowFn()).toISOString();
+    const pollStartMs = nowFn();
+    if (pollStartMs < getPauseUntilMs()) {
+      return { claimed: 0, done: 0, retried: 0, failed: 0 };
+    }
+
+    const nowIso = new Date(pollStartMs).toISOString();
 
     // 1. Fetch candidate pending jobs whose run_after <= now()
     const { data: candidates, error: selectError } = await db
@@ -142,7 +271,7 @@ export function createAnalysisWorker(options = {}) {
     // 2. Atomically claim each candidate with a conditional update
     const claimedJobs = [];
     for (const candidate of candidates) {
-      if (stopping) break;
+      if (stopping || nowFn() < getPauseUntilMs()) break;
       const claimNowIso = new Date(nowFn()).toISOString();
       const { data: claimed, error: claimError } = await db
         .from('analysis_jobs')
@@ -235,7 +364,6 @@ export function createAnalysisWorker(options = {}) {
     let doneCount = 0;
     let retriedCount = 0;
     let failedCount = 0;
-    let fourXxCount = 0;
 
     const tasks = claimedJobs.map((job) =>
       limit(async () => {
@@ -253,6 +381,7 @@ export function createAnalysisWorker(options = {}) {
                 updated_at: new Date(nowFn()).toISOString(),
               })
               .eq('id', job.id);
+            rateLimitReleaseCounts.delete(job.id);
             failedCount += 1;
             return;
           }
@@ -270,11 +399,15 @@ export function createAnalysisWorker(options = {}) {
                 updated_at: new Date(nowFn()).toISOString(),
               })
               .eq('id', job.id);
+            rateLimitReleaseCounts.delete(job.id);
             doneCount += 1;
             return;
           }
 
           const subject = classById.get(question.class_id)?.subject || 'General';
+
+          // Apply optional GEMINI_MAX_RPM token bucket before calling the provider
+          await rpmBucket.acquire();
 
           let aiResult;
           try {
@@ -295,6 +428,10 @@ export function createAnalysisWorker(options = {}) {
             aiResult = {
               ai_failed: true,
               ai_error_status: typeof unexpectedErr?.status === 'number' ? unexpectedErr.status : null,
+              ai_retry_after_seconds:
+                typeof unexpectedErr?.retryAfterSeconds === 'number'
+                  ? unexpectedErr.retryAfterSeconds
+                  : null,
               ai_error_reason: 'Analysis validation error',
             };
           }
@@ -320,10 +457,9 @@ export function createAnalysisWorker(options = {}) {
 
               if (insertErr) {
                 console.error('[AnalysisWorker] Failed to persist ai_analyses row:', insertErr.message || insertErr);
-                // Re-queue or fail the job rather than marking done without an analysis
                 const nowMs = nowFn();
                 const shouldRetry = job.attempts < maxAttempts;
-                const backoffSec = job.attempts === 1 ? 10 : 30;
+                const backoffSec = computeBackoffSeconds(job.attempts);
                 await db
                   .from('analysis_jobs')
                   .update({
@@ -353,6 +489,7 @@ export function createAnalysisWorker(options = {}) {
               })
               .eq('id', job.id);
 
+            rateLimitReleaseCounts.delete(job.id);
             doneCount += 1;
 
             // Best-effort student profile update (never fail the job)
@@ -369,16 +506,76 @@ export function createAnalysisWorker(options = {}) {
 
           // AI failure path — do NOT write a fallback ai_analyses row
           const status = aiResult?.ai_error_status;
-          if (typeof status === 'number' && status >= 400 && status < 500) {
-            fourXxCount += 1;
-          }
-
-          const lastError = formatSafeLastError(aiResult);
+          const retryAfterSeconds = aiResult?.ai_retry_after_seconds ?? null;
           const nowMs = nowFn();
           const nowUpdateIso = new Date(nowMs).toISOString();
 
+          // (a) Rate limit: 429 or any status with Retry-After
+          // Does NOT consume an attempt; triggers worker-wide cooldown; capped at 20 releases/job
+          const isRateLimited =
+            status === 429 ||
+            (typeof retryAfterSeconds === 'number' && Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0);
+
+          if (isRateLimited) {
+            const delaySec = resolveRateLimitDelaySec(retryAfterSeconds);
+            triggerRateLimitCooldown(nowMs, delaySec);
+
+            const previousReleases = rateLimitReleaseCounts.get(job.id) || 0;
+            const restoredAttempts = Math.max(0, (job.attempts || 1) - 1);
+
+            if (previousReleases >= maxRateLimitReleases) {
+              rateLimitReleaseCounts.delete(job.id);
+              await db
+                .from('analysis_jobs')
+                .update({
+                  status: 'failed',
+                  attempts: restoredAttempts,
+                  locked_at: null,
+                  last_error: 'rate_limited',
+                  updated_at: nowUpdateIso,
+                })
+                .eq('id', job.id);
+              failedCount += 1;
+            } else {
+              rateLimitReleaseCounts.set(job.id, previousReleases + 1);
+              await db
+                .from('analysis_jobs')
+                .update({
+                  status: 'pending',
+                  attempts: restoredAttempts,
+                  locked_at: null,
+                  run_after: new Date(nowMs + delaySec * 1000).toISOString(),
+                  last_error: 'rate_limited',
+                  updated_at: nowUpdateIso,
+                })
+                .eq('id', job.id);
+              retriedCount += 1;
+            }
+            return;
+          }
+
+          // (c) Provider config errors (400/401/403/404): fail immediately & pause claiming 5 min
+          if (typeof status === 'number' && CONFIG_ERROR_STATUSES.has(status)) {
+            triggerConfigErrorPause(nowMs, status);
+            rateLimitReleaseCounts.delete(job.id);
+            await db
+              .from('analysis_jobs')
+              .update({
+                status: 'failed',
+                locked_at: null,
+                last_error: `provider_config_error:${status}`,
+                updated_at: nowUpdateIso,
+              })
+              .eq('id', job.id);
+            failedCount += 1;
+            return;
+          }
+
+          // (b) 5xx, timeouts, network, and other transient errors: 10s, 30s, 90s up to maxAttempts
+          const lastError = formatSafeLastError(aiResult);
+
           if (job.attempts < maxAttempts) {
-            const backoffSec = job.attempts === 1 ? 10 : 30;
+            const backoffSec = computeBackoffSeconds(job.attempts);
             await db
               .from('analysis_jobs')
               .update({
@@ -391,6 +588,7 @@ export function createAnalysisWorker(options = {}) {
               .eq('id', job.id);
             retriedCount += 1;
           } else {
+            rateLimitReleaseCounts.delete(job.id);
             await db
               .from('analysis_jobs')
               .update({
@@ -418,16 +616,6 @@ export function createAnalysisWorker(options = {}) {
     console.log(
       `[AnalysisWorker] Poll complete: claimed=${claimedJobs.length} done=${doneCount} retried=${retriedCount} failed=${failedCount}`
     );
-
-    if (
-      claimedJobs.length > 0 &&
-      fourXxCount === claimedJobs.length &&
-      retriedCount + failedCount === claimedJobs.length
-    ) {
-      console.error(
-        '[AnalysisWorker] AI provider configuration error: every job in poll failed with a 4xx provider status.'
-      );
-    }
 
     return {
       claimed: claimedJobs.length,
@@ -464,7 +652,14 @@ export function createAnalysisWorker(options = {}) {
     }
 
     if (!stopping && running) {
-      const nextDelay = result.claimed > 0 ? pollIntervalMs : idlePollIntervalMs;
+      const nowMs = nowFn();
+      const pauseRemainingMs = getPauseUntilMs() - nowMs;
+      let nextDelay;
+      if (pauseRemainingMs > 0) {
+        nextDelay = Math.max(pollIntervalMs, pauseRemainingMs);
+      } else {
+        nextDelay = result.claimed > 0 ? pollIntervalMs : idlePollIntervalMs;
+      }
       scheduleNextPoll(nextDelay);
     }
   }
@@ -479,7 +674,7 @@ export function createAnalysisWorker(options = {}) {
     running = true;
     stopping = false;
     console.log(
-      `[AnalysisWorker] Started (concurrency=${concurrency}, pollMs=${pollIntervalMs}, maxAttempts=${maxAttempts}).`
+      `[AnalysisWorker] Started (concurrency=${concurrency}, pollMs=${pollIntervalMs}, maxAttempts=${maxAttempts}, maxRpm=${maxRpm}).`
     );
 
     // Recover stuck jobs on startup, then begin polling immediately
@@ -562,6 +757,9 @@ export function createAnalysisWorker(options = {}) {
     },
     get concurrency() {
       return concurrency;
+    },
+    get cooldownUntilMs() {
+      return getPauseUntilMs();
     },
   };
 }

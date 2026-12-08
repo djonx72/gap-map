@@ -195,6 +195,13 @@ async function analyseAnswer(submission) {
       value: typeof err?.status === 'number' ? err.status : null,
       enumerable: false,
     });
+    Object.defineProperty(fallback, 'ai_retry_after_seconds', {
+      value:
+        typeof err?.retryAfterSeconds === 'number' && Number.isFinite(err.retryAfterSeconds)
+          ? err.retryAfterSeconds
+          : null,
+      enumerable: false,
+    });
     Object.defineProperty(fallback, 'ai_error_reason', {
       value:
         typeof err?.status === 'number'
