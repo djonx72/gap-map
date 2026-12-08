@@ -14,6 +14,7 @@ They exist so the database can be rebuilt cleanly from scratch if the Supabase p
 | `migrations/0004_phase1_completion_fields.sql` | Adds `questions.explanation` and `ai_analyses.next_step`. |
 | `migrations/0005_quizzes.sql` | Adds `quizzes` and `quiz_questions`, adds `submissions.quiz_id`, backfills `'Quiz 1'` for classes with existing questions, replaces `submissions` uniqueness with `UNIQUE (student_id, quiz_id, question_id)`, and adds safety-net RLS policies. |
 | `migrations/0006_analysis_jobs.sql` | Adds `analysis_jobs` async AI queue table with `(status, run_after)` index, service-role-only RLS (zero policies), backfills `'pending'`/`'done'` jobs for all existing submissions, and non-destructively guards/ensures `UNIQUE (submission_id)` on `ai_analyses`. |
+| `migrations/0007_table_grants.sql` | Explicitly grants `ALL` on `public` tables, sequences, and functions (plus default privileges for future objects) to `service_role`, grants `SELECT` on `public.profiles` to `authenticated`, and grants `anon` nothing. |
 
 ---
 
@@ -27,6 +28,7 @@ Run the migrations in this order:
 4. `0004_phase1_completion_fields.sql` — adds optional `questions.explanation` and `ai_analyses.next_step`.
 5. `0005_quizzes.sql` — adds `quizzes` and `quiz_questions`, backfills `'Quiz 1'` and `submissions.quiz_id`, updates submission uniqueness, and enables quiz RLS.
 6. `0006_analysis_jobs.sql` — adds the `analysis_jobs` async AI queue table, backfills jobs for existing submissions, and idempotently verifies `UNIQUE (submission_id)` on `ai_analyses`.
+7. `0007_table_grants.sql` — grants `service_role` full privileges (and default privileges) in `public`, grants `authenticated` `SELECT` on `public.profiles` only, and grants `anon` nothing.
 
 ### Option A: Supabase Dashboard SQL Editor
 

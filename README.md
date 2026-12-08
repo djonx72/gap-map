@@ -160,6 +160,7 @@ Version-controlled PostgreSQL migrations and Row Level Security (RLS) policies l
 - `supabase/migrations/0004_phase1_completion_fields.sql` — optional `questions.explanation` and AI-generated `ai_analyses.next_step`
 - `supabase/migrations/0005_quizzes.sql` — quizzes, ordered quiz questions, and `submissions.quiz_id` backfill
 - `supabase/migrations/0006_analysis_jobs.sql` — async AI analysis job queue and backfill
+- `supabase/migrations/0007_table_grants.sql` — explicit `service_role` and minimal `authenticated` table grants (plus default privileges)
 - `supabase/README.md` — setup instructions for applying migrations to a fresh Supabase project, seeding an initial school, and notes on the RLS posture
 
 ## Deployment

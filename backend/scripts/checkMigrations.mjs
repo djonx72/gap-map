@@ -81,13 +81,21 @@ export function checkMigrations({
     }
   }
 
-  // 2. Collect all tables created by migrations
+  // 2. Collect all tables created by migrations and ensure no migration grants to anon
   const createdTables = new Set();
   const createTableRe =
     /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:public\.)?"?([a-zA-Z_][a-zA-Z0-9_]*)"?/gi;
+  const grantToAnonRe = /^\s*GRANT\b[^;]*\bTO\b[^;]*\banon\b/gim;
 
   for (const file of sqlFiles) {
     const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+    // Strip single-line SQL comments before scanning for GRANT ... TO anon
+    const uncommentedSql = sql.replace(/--.*$/gm, '');
+    if (grantToAnonRe.test(uncommentedSql)) {
+      errors.push(`Migration ${file} must never grant privileges to anon.`);
+    }
+    grantToAnonRe.lastIndex = 0;
+
     let m;
     while ((m = createTableRe.exec(sql)) !== null) {
       createdTables.add(m[1].toLowerCase());
