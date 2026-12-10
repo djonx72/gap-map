@@ -97,4 +97,51 @@ describe('GapHeatmap', () => {
     await user.click(screen.getByRole('button', { name: /try again/i }))
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
+
+  it('renders pending hatch, accessible level labels, cell navigation links, and focus column highlight', () => {
+    const heatmapWithPending = {
+      ...sampleHeatmap,
+      students: [
+        {
+          id: 's1',
+          full_name: 'Alice Owusu',
+          answered_count: 3,
+          overall_accuracy: 1.0,
+          cells: {
+            fractions: { attempts: 2, correct: 2, pending: 1, accuracy: 1.0, level: 'strong' },
+            algebra: { attempts: 0, correct: 0, pending: 2, accuracy: null, level: 'none' },
+          },
+        },
+      ],
+    }
+
+    render(
+      <MemoryRouter>
+        <GapHeatmap
+          classId="cls-1"
+          heatmap={heatmapWithPending}
+          groupBy="topic"
+          focusKey="fractions"
+        />
+      </MemoryRouter>
+    )
+
+    const fractionsCell = screen.getByRole('link', {
+      name: /Alice Owusu, Fractions: 100 percent, Strong, 1 awaiting analysis/i,
+    })
+    expect(fractionsCell).toHaveAttribute('data-pending', 'true')
+    expect(fractionsCell).toHaveAttribute(
+      'href',
+      '/class/cls-1/insights/students/s1?key=fractions'
+    )
+
+    const algebraCell = screen.getByRole('link', {
+      name: /Alice Owusu, Algebra: No data, 2 awaiting analysis/i,
+    })
+    expect(algebraCell).toHaveAttribute('data-pending', 'true')
+
+    // Focused column header has data-focused="true"
+    const focusedHeader = screen.getByRole('columnheader', { name: 'Fractions' })
+    expect(focusedHeader).toHaveAttribute('data-focused', 'true')
+  })
 })
