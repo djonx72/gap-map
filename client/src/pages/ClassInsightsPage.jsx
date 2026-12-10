@@ -1,31 +1,154 @@
 /**
  * ClassInsightsPage — class-level insights experience for teachers.
  *
- * Route: /class/:classId/insights
- * Uses the combined GET /insights/:classId/dashboard endpoint so overview and
- * heatmap are served from a single backend dataset load.
+ * Route: /class/:classId/insights?quizId=...&groupBy=topic|concept&focus=...
+ * Loads overview and heatmap independently so filter changes show independent
+ * loading states, and loads the class roster once to populate the quiz filter.
  */
-import { useCallback } from 'react'
-import { useParams } from 'react-router-dom'
+import { useState, useEffect, useCallback } from 'react'
+import { useParams, useSearchParams, Link } from 'react-router-dom'
 import DashboardNav from '../components/dashboard/DashboardNav.jsx'
+import EmptyState from '../components/dashboard/EmptyState.jsx'
 import BackLink from '../components/common/BackLink.jsx'
+import SegmentedControl from '../components/common/SegmentedControl.jsx'
 import SkeletonBlock from '../components/common/SkeletonBlock.jsx'
 import InsightsSummaryStrip from '../components/insights/InsightsSummaryStrip.jsx'
 import PendingAnalysisNotice from '../components/insights/PendingAnalysisNotice.jsx'
 import GapHeatmap from '../components/insights/GapHeatmap.jsx'
 import ReportPanel from '../components/insights/ReportPanel.jsx'
 import { useAsync } from '../hooks/useAsync.js'
-import { getDashboard, generateReport, retryFailedAnalyses } from '../services/insightsApi.js'
+import {
+  getOverview,
+  getHeatmap,
+  getRoster,
+  generateReport,
+  retryFailedAnalyses,
+} from '../services/insightsApi.js'
+
+const GROUP_OPTIONS = [
+  { id: 'topic', label: 'Topics' },
+  { id: 'concept', label: 'Concepts' },
+]
+
+function formatAttentionReasons(student) {
+  const parts = []
+  const reasons = Array.isArray(student?.reasons) ? student.reasons : []
+
+  if (
+    reasons.includes('low_average') &&
+    student?.average_accuracy !== null &&
+    student?.average_accuracy !== undefined
+  ) {
+    parts.push(`Average ${Math.round(student.average_accuracy * 100)}%`)
+  }
+
+  if (reasons.includes('overdue_quiz') && Array.isArray(student?.overdue_quizzes)) {
+    for (const q of student.overdue_quizzes) {
+      if (q?.title) {
+        parts.push(`Quiz '${q.title}' overdue`)
+      }
+    }
+  }
+
+  return parts.join(' · ')
+}
 
 export default function ClassInsightsPage() {
   const { classId } = useParams()
+  const [searchParams, setSearchParams] = useSearchParams()
 
-  const loadDashboard = useCallback(() => getDashboard({ classId }), [classId])
-  const { data, loading, error, reload } = useAsync(loadDashboard)
+  const quizId = (searchParams.get('quizId') ?? '').trim()
+  const groupBy = searchParams.get('groupBy') === 'concept' ? 'concept' : 'topic'
+  const focusKey = (searchParams.get('focus') ?? '').trim()
+
+  const loadRoster = useCallback(() => getRoster({ classId }), [classId])
+  const { data: roster, loading: rosterLoading } = useAsync(loadRoster)
+
+  const loadOverview = useCallback(
+    () => getOverview({ classId, quizId: quizId || undefined, groupBy }),
+    [classId, quizId, groupBy]
+  )
+  const {
+    data: overview,
+    loading: overviewLoading,
+    error: overviewError,
+    reload: reloadOverview,
+  } = useAsync(loadOverview)
+
+  const loadHeatmap = useCallback(
+    () => getHeatmap({ classId, quizId: quizId || undefined, groupBy }),
+    [classId, quizId, groupBy]
+  )
+  const {
+    data: heatmap,
+    loading: heatmapLoading,
+    error: heatmapError,
+    reload: reloadHeatmap,
+  } = useAsync(loadHeatmap)
+
+  // Determine whether concept-mode heatmap has at least one column
+  const [hasConceptColumns, setHasConceptColumns] = useState(false)
+
+  useEffect(() => {
+    if (groupBy === 'concept') {
+      if (!heatmapLoading && heatmap) {
+        setHasConceptColumns((heatmap.topics?.length ?? 0) > 0)
+      }
+      return
+    }
+
+    let cancelled = false
+    getHeatmap({ classId, quizId: quizId || undefined, groupBy: 'concept' })
+      .then((res) => {
+        if (!cancelled) {
+          setHasConceptColumns((res?.topics?.length ?? 0) > 0)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setHasConceptColumns(false)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [classId, quizId, groupBy, heatmap, heatmapLoading])
+
+  const updateFilterParams = useCallback(
+    (patch) => {
+      const next = new URLSearchParams(searchParams)
+      next.delete('focus')
+      if ('quizId' in patch) {
+        if (patch.quizId) next.set('quizId', patch.quizId)
+        else next.delete('quizId')
+      }
+      if ('groupBy' in patch) {
+        if (patch.groupBy && patch.groupBy !== 'topic') next.set('groupBy', patch.groupBy)
+        else next.delete('groupBy')
+      }
+      setSearchParams(next, { replace: true })
+    },
+    [searchParams, setSearchParams]
+  )
+
+  const handleFocusColumn = useCallback(
+    (key) => {
+      const next = new URLSearchParams(searchParams)
+      next.set('focus', key)
+      setSearchParams(next, { replace: true })
+    },
+    [searchParams, setSearchParams]
+  )
 
   const handleGenerateReport = useCallback(
-    targetClassId => generateReport({ classId: targetClassId }),
-    []
+    (targetClassId) =>
+      generateReport({
+        classId: targetClassId,
+        quizId: quizId || undefined,
+        groupBy,
+      }),
+    [quizId, groupBy]
   )
 
   const handleRetryAnalysis = useCallback(
@@ -33,9 +156,71 @@ export default function ClassInsightsPage() {
     [classId]
   )
 
-  const overview = data?.overview ?? null
-  const heatmap = data?.heatmap ?? null
+  const quizzes = Array.isArray(roster?.quizzes) ? roster.quizzes : []
+  const topGaps = Array.isArray(overview?.top_gaps) ? overview.top_gaps : []
+  const needsAttention = Array.isArray(overview?.needs_attention) ? overview.needs_attention : []
   const pendingCount = overview?.pending_analysis_count ?? heatmap?.pending_analysis_count ?? 0
+
+  // Determine specific overview empty state when applicable
+  let overviewEmptyState = null
+  if (!overviewLoading && !overviewError && overview) {
+    if ((overview.student_count ?? 0) === 0) {
+      overviewEmptyState = {
+        heading: 'No students have joined this class yet.',
+        body: 'Share your class code so students can join and start completing quizzes.',
+      }
+    } else if (!rosterLoading && roster && quizzes.length === 0) {
+      overviewEmptyState = {
+        heading: 'No quizzes published yet.',
+        body: 'Publish a quiz from your class dashboard to start collecting diagnostic insights.',
+      }
+    } else if ((overview.students_with_submissions ?? 0) === 0) {
+      overviewEmptyState = {
+        heading: 'No submissions yet.',
+        body: 'Once students submit their answers, top gaps and students needing attention will appear here.',
+      }
+    }
+  }
+
+  const heatmapFilterControls = (
+    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-2">
+          <label htmlFor="insights-quiz-filter" className="text-xs font-medium text-slate">
+            Quiz:
+          </label>
+          <select
+            id="insights-quiz-filter"
+            aria-label="Filter by quiz"
+            value={quizId}
+            onChange={(e) => updateFilterParams({ quizId: e.target.value })}
+            className="px-3 py-1.5 text-xs font-medium rounded-lg border border-border-input bg-surface text-charcoal outline-none focus:border-amber"
+          >
+            <option value="">All quizzes</option>
+            {quizzes.map((q) => (
+              <option key={q.quiz_id} value={q.quiz_id}>
+                {q.title}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {hasConceptColumns ? (
+          <SegmentedControl
+            options={GROUP_OPTIONS}
+            value={groupBy}
+            onChange={(val) => updateFilterParams({ groupBy: val })}
+            ariaLabel="Group mastery by"
+            disabled={heatmapLoading}
+          />
+        ) : (
+          <p className="text-xs text-slate">
+            Concept view appears once your class subject has a concept list
+          </p>
+        )}
+      </div>
+    </div>
+  )
 
   return (
     <div className="min-h-screen flex flex-col overflow-x-hidden bg-paper">
@@ -47,7 +232,7 @@ export default function ClassInsightsPage() {
             <BackLink to={`/class/${classId}`}>Back to class</BackLink>
           </div>
 
-          {loading ? (
+          {overviewLoading ? (
             <div className="flex flex-col gap-2">
               <SkeletonBlock width="220px" height="36px" radius="0.375rem" />
               <SkeletonBlock width="120px" height="18px" radius="0.25rem" />
@@ -68,21 +253,109 @@ export default function ClassInsightsPage() {
 
         <InsightsSummaryStrip
           overview={overview}
-          loading={loading}
-          error={error}
-          onRetry={reload}
+          loading={overviewLoading}
+          error={overviewError}
+          onRetry={reloadOverview}
         />
 
         {pendingCount > 0 && (
           <PendingAnalysisNotice count={pendingCount} onRetryAnalysis={handleRetryAnalysis} />
         )}
 
+        {overviewEmptyState ? (
+          <EmptyState heading={overviewEmptyState.heading} body={overviewEmptyState.body} />
+        ) : (
+          (topGaps.length > 0 || needsAttention.length > 0) && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {topGaps.length > 0 && (
+                <section
+                  aria-label="Top gaps"
+                  className="rounded-2xl border border-border bg-surface p-6 flex flex-col gap-4"
+                >
+                  <h2 className="font-display text-lg font-medium text-ink">
+                    Top gaps
+                  </h2>
+                  <ul className="flex flex-col divide-y divide-border-subtle list-none m-0 p-0">
+                    {topGaps.map((gap) => {
+                      const pct =
+                        gap.accuracy !== null && gap.accuracy !== undefined
+                          ? `${Math.round(gap.accuracy * 100)}%`
+                          : '—'
+                      return (
+                        <li key={gap.key} className="py-3 first:pt-0 last:pb-0">
+                          <button
+                            type="button"
+                            onClick={() => handleFocusColumn(gap.key)}
+                            className="w-full text-left flex items-center justify-between gap-4 group cursor-pointer bg-transparent border-0 p-0"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium text-ink group-hover:underline underline-offset-4 truncate">
+                                {gap.label}
+                              </p>
+                              <p className="text-xs text-slate mt-0.5">
+                                {gap.students_struggling} of {overview?.student_count ?? 0} students struggling
+                              </p>
+                            </div>
+                            <span className="text-sm font-semibold tabular-nums text-brick shrink-0">
+                              {pct}
+                            </span>
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </section>
+              )}
+
+              {needsAttention.length > 0 && (
+                <section
+                  aria-label="Needs attention"
+                  className="rounded-2xl border border-border bg-surface p-6 flex flex-col gap-4"
+                >
+                  <h2 className="font-display text-lg font-medium text-ink">
+                    Needs attention
+                  </h2>
+                  <ul className="flex flex-col divide-y divide-border-subtle list-none m-0 p-0">
+                    {needsAttention.map((student) => {
+                      const reasonText = formatAttentionReasons(student)
+                      const studentParams = new URLSearchParams()
+                      if (groupBy !== 'topic') studentParams.set('groupBy', groupBy)
+                      if (quizId) studentParams.set('quizId', quizId)
+                      const qs = studentParams.toString()
+
+                      return (
+                        <li key={student.id} className="py-3 first:pt-0 last:pb-0">
+                          <Link
+                            to={`/class/${classId}/insights/students/${student.id}${qs ? `?${qs}` : ''}`}
+                            className="text-sm font-medium text-ink hover:underline underline-offset-4"
+                          >
+                            {student.full_name}
+                          </Link>
+                          {reasonText && (
+                            <p className="text-xs text-slate mt-0.5">
+                              {reasonText}
+                            </p>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </section>
+              )}
+            </div>
+          )
+        )}
+
         <GapHeatmap
           classId={classId}
           heatmap={heatmap}
-          loading={loading}
-          error={error}
-          onRetry={reload}
+          loading={heatmapLoading}
+          error={heatmapError}
+          onRetry={reloadHeatmap}
+          groupBy={groupBy}
+          quizId={quizId}
+          focusKey={focusKey}
+          controls={heatmapFilterControls}
         />
 
         <ReportPanel

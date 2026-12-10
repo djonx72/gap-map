@@ -4,19 +4,59 @@
  * and the question bank with "View insights" and "Add question" actions.
  */
 import { useState, useEffect, useCallback } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, Link } from 'react-router-dom'
 import ClassCodeDisplay from '../components/dashboard/ClassCodeDisplay.jsx'
 import QuestionCard from '../components/dashboard/QuestionCard.jsx'
 import StatusChip from '../components/dashboard/StatusChip.jsx'
 import EmptyState from '../components/dashboard/EmptyState.jsx'
 import BackLink from '../components/common/BackLink.jsx'
 import Button from '../components/common/Button.jsx'
+import SegmentedControl from '../components/common/SegmentedControl.jsx'
 import SkeletonBlock from '../components/common/SkeletonBlock.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import { useAsync } from '../hooks/useAsync.js'
 import { getClassById } from '../services/classApi.js'
 import { getClassQuestions } from '../services/questionApi.js'
 import { listQuizzes, createQuiz } from '../services/quizApi.js'
+import { getRoster } from '../services/insightsApi.js'
+
+const TAB_OPTIONS = [
+  { id: 'work', label: 'Questions & quizzes' },
+  { id: 'students', label: 'Students' },
+]
+
+const ROSTER_QUIZ_CHIP_STYLES = {
+  completed: {
+    label: 'Completed',
+    className: 'bg-sage-light text-sage-dark border border-sage-border',
+  },
+  overdue: {
+    label: 'Overdue',
+    className: 'bg-brick-light text-brick border border-brick/30',
+  },
+  in_progress: {
+    label: 'In progress',
+    className: 'bg-amber-light text-amber-dark border border-amber/40',
+  },
+  not_started: {
+    label: 'Not started',
+    className: 'bg-transparent text-charcoal border border-slate',
+  },
+}
+
+function getRosterQuizChip(quiz) {
+  if (quiz.completed) return ROSTER_QUIZ_CHIP_STYLES.completed
+  if (quiz.overdue) return ROSTER_QUIZ_CHIP_STYLES.overdue
+  if ((quiz.submitted_count ?? 0) > 0) return ROSTER_QUIZ_CHIP_STYLES.in_progress
+  return ROSTER_QUIZ_CHIP_STYLES.not_started
+}
+
+function formatJoinedDate(iso) {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '—'
+  return `Joined ${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`
+}
 
 function formatDueDate(iso) {
   if (!iso) return 'No due date'
@@ -29,9 +69,12 @@ export default function ClassDashboardPage() {
   const { id } = useParams()
   const navigate = useNavigate()
 
+  const [activeTab, setActiveTab] = useState('work')
+
   const loadClass = useCallback(() => getClassById({ classId: id }), [id])
   const loadQuizzes = useCallback(() => listQuizzes({ classId: id }), [id])
   const loadQuestions = useCallback(() => getClassQuestions({ classId: id }), [id])
+  const loadRoster = useCallback(() => getRoster({ classId: id }), [id])
 
   const {
     data: classData,
@@ -51,6 +94,13 @@ export default function ClassDashboardPage() {
     loading: questionsLoading,
     error: questionsError,
   } = useAsync(loadQuestions, { initialData: [] })
+
+  const {
+    data: roster,
+    loading: rosterLoading,
+    error: rosterError,
+    reload: reloadRoster,
+  } = useAsync(loadRoster, { enabled: activeTab === 'students' })
 
   const [showCreateQuiz, setShowCreateQuiz] = useState(false)
   const [newTitle, setNewTitle] = useState('')
@@ -105,6 +155,98 @@ export default function ClassDashboardPage() {
           ) : null}
         </section>
 
+        <div className="flex items-center">
+          <SegmentedControl
+            options={TAB_OPTIONS}
+            value={activeTab}
+            onChange={setActiveTab}
+            ariaLabel="Class view"
+            size="md"
+          />
+        </div>
+
+        {activeTab === 'students' ? (
+          <section aria-label="Students">
+            <h2 className="font-display text-xl font-semibold text-ink mb-6">
+              Students
+            </h2>
+
+            {rosterError ? (
+              <ErrorBanner className="flex flex-wrap items-center justify-between gap-3">
+                <span>{rosterError}</span>
+                <button
+                  type="button"
+                  onClick={reloadRoster}
+                  className="text-sm font-semibold underline underline-offset-2 cursor-pointer text-brick"
+                >
+                  Try again
+                </button>
+              </ErrorBanner>
+            ) : rosterLoading ? (
+              <div className="flex flex-col gap-3" aria-busy="true">
+                {[0, 1, 2, 3].map((idx) => (
+                  <div
+                    key={idx}
+                    className="p-5 rounded-xl border border-border bg-surface flex flex-col gap-3"
+                  >
+                    <div className="flex items-center justify-between gap-4">
+                      <SkeletonBlock width="160px" height="18px" radius="0.25rem" />
+                      <SkeletonBlock width="110px" height="14px" radius="0.25rem" />
+                    </div>
+                    <div className="flex gap-2">
+                      <SkeletonBlock width="120px" height="24px" radius="9999px" />
+                      <SkeletonBlock width="120px" height="24px" radius="9999px" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : !roster?.students?.length ? (
+              <EmptyState
+                heading="No students have joined yet. Share the class code."
+                body="Once students join using the class code above, they and their quiz progress will appear here."
+              />
+            ) : (
+              <div className="flex flex-col gap-3">
+                {roster.students.map((student) => (
+                  <div
+                    key={student.id}
+                    className="p-5 rounded-xl border border-border bg-surface flex flex-col gap-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Link
+                        to={`/class/${id}/insights/students/${student.id}`}
+                        className="text-sm font-semibold text-ink hover:underline underline-offset-4"
+                      >
+                        {student.full_name}
+                      </Link>
+                      <span className="text-xs text-slate">
+                        {formatJoinedDate(student.joined_at)}
+                      </span>
+                    </div>
+
+                    {Array.isArray(student.quizzes) && student.quizzes.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {student.quizzes.map((quiz) => {
+                          const chip = getRosterQuizChip(quiz)
+                          return (
+                            <span
+                              key={quiz.quiz_id}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium ${chip.className}`}
+                            >
+                              <span>{quiz.title}:</span>
+                              <span>{chip.label}</span>
+                            </span>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        ) : (
+          <>
         {/* Quizzes Section */}
         <section>
           <div className="flex items-center justify-between mb-6">
@@ -249,6 +391,8 @@ export default function ClassDashboardPage() {
             />
           )}
         </section>
+          </>
+        )}
       </main>
     </div>
   )

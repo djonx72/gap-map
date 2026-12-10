@@ -58,7 +58,12 @@ export default function InsightsSummaryStrip({ overview, loading = false, error 
     completed_students = 0,
     class_accuracy = null,
     students_needing_attention = 0,
+    needs_attention,
   } = overview
+
+  const attentionCount = Array.isArray(needs_attention)
+    ? needs_attention.length
+    : students_needing_attention
 
   const averageDisplay =
     class_accuracy !== null && class_accuracy !== undefined
@@ -94,10 +99,10 @@ export default function InsightsSummaryStrip({ overview, loading = false, error 
         ))}
       </dl>
 
-      {students_needing_attention > 0 && (
+      {attentionCount > 0 && (
         <p className="mt-3 text-sm font-medium text-amber-dark">
-          {students_needing_attention}{' '}
-          {students_needing_attention === 1 ? 'student needs' : 'students need'} attention
+          {attentionCount}{' '}
+          {attentionCount === 1 ? 'student needs' : 'students need'} attention
         </p>
       )}
     </section>

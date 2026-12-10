@@ -11,18 +11,22 @@ const BAR_FILL_CLASSES = {
   none: 'bg-transparent',
 }
 
-export default function TopicBreakdownRow({ classId, topic }) {
+export default function TopicBreakdownRow({ classId, topic, groupBy = 'topic', quizId = '' }) {
   if (!topic) return null
 
   const isNone = topic.level === 'none' || topic.accuracy === null || topic.accuracy === undefined
   const pct = isNone ? 0 : Math.round(topic.accuracy * 100)
   const fillClass = BAR_FILL_CLASSES[topic.level] ?? BAR_FILL_CLASSES.none
+  const params = new URLSearchParams()
+  params.set('key', topic.key)
+  if (groupBy && groupBy !== 'topic') params.set('groupBy', groupBy)
+  if (quizId) params.set('quizId', quizId)
 
   return (
     <div className="py-3.5 px-4 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4 border-b border-border-subtle last:border-b-0">
       <div className="sm:w-44 shrink-0 min-w-0">
         <Link
-          to={`/class/${classId}/insights/topic?key=${encodeURIComponent(topic.key)}`}
+          to={`/class/${classId}/insights/topic?${params.toString()}`}
           className={`text-sm font-medium underline-offset-4 hover:underline transition-colors duration-150 block truncate ${
             isNone ? 'text-slate' : 'text-ink'
           }`}

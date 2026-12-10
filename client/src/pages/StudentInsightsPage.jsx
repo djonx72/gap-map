@@ -4,7 +4,7 @@
  * Route: /class/:classId/insights/students/:studentId
  */
 import { useState, useMemo, useCallback } from 'react'
-import { useParams, Link } from 'react-router-dom'
+import { useParams, useSearchParams, Link } from 'react-router-dom'
 import DashboardNav from '../components/dashboard/DashboardNav.jsx'
 import EmptyState from '../components/dashboard/EmptyState.jsx'
 import BackLink from '../components/common/BackLink.jsx'
@@ -24,12 +24,20 @@ const FILTER_OPTIONS = [
   { id: 'needs_work', label: 'Needs work' },
 ]
 
+function normaliseKey(text) {
+  return typeof text === 'string' ? text.trim().replace(/\s+/g, ' ').toLowerCase() : ''
+}
+
 export default function StudentInsightsPage() {
   const { classId, studentId } = useParams()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const filterKey = (searchParams.get('key') ?? '').trim()
+  const groupBy = searchParams.get('groupBy') === 'concept' ? 'concept' : 'topic'
+  const quizId = (searchParams.get('quizId') ?? '').trim()
 
   const loadStudentFn = useCallback(
-    () => getStudentDetail({ classId, studentId }),
-    [classId, studentId]
+    () => getStudentDetail({ classId, studentId, quizId: quizId || undefined, groupBy }),
+    [classId, studentId, quizId, groupBy]
   )
   const { data, loading, error, status, reload: loadStudent } = useAsync(loadStudentFn)
 
@@ -39,10 +47,23 @@ export default function StudentInsightsPage() {
   const notFound = status === 404
   const topics = data?.topics ?? EMPTY_LIST
   const answers = data?.answers ?? EMPTY_LIST
+  const effectiveGroupBy = data?.group_by ?? groupBy
   const pendingCount = Math.max(
     0,
     (data?.summary?.answered_count ?? 0) - (data?.summary?.analysed_count ?? 0)
   )
+
+  const activeFilterTopic = useMemo(
+    () => (filterKey ? topics.find((t) => t.key === filterKey) ?? null : null),
+    [filterKey, topics]
+  )
+  const filterLabel = activeFilterTopic?.label ?? filterKey
+
+  const handleClearKeyFilter = useCallback(() => {
+    const next = new URLSearchParams(searchParams)
+    next.delete('key')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams])
 
   const handleRetryAnalysis = useCallback(
     () => retryFailedAnalyses({ classId }),
@@ -50,11 +71,21 @@ export default function StudentInsightsPage() {
   )
 
   const filteredAnswers = useMemo(() => {
-    if (filter === 'needs_work') {
-      return answers.filter(a => a.analysed && a.is_correct === false)
+    let list = answers
+    if (filterKey) {
+      if (effectiveGroupBy === 'concept') {
+        const targetLabel = activeFilterTopic?.label ?? ''
+        list = list.filter((a) => targetLabel && a.concept === targetLabel)
+      } else {
+        const targetNorm = normaliseKey(activeFilterTopic?.label ?? filterKey)
+        list = list.filter((a) => normaliseKey(a.topic) === targetNorm)
+      }
     }
-    return answers
-  }, [answers, filter])
+    if (filter === 'needs_work') {
+      return list.filter(a => a.analysed && a.is_correct === false)
+    }
+    return list
+  }, [answers, filter, filterKey, effectiveGroupBy, activeFilterTopic])
 
   return (
     <div className="min-h-screen flex flex-col overflow-x-hidden bg-paper">
@@ -114,9 +145,9 @@ export default function StudentInsightsPage() {
               <PendingAnalysisNotice count={pendingCount} onRetryAnalysis={handleRetryAnalysis} />
             )}
 
-            <section aria-label="Performance by topic">
+            <section aria-label={effectiveGroupBy === 'concept' ? 'Performance by concept' : 'Performance by topic'}>
               <h2 className="font-display text-xl font-medium mb-4 text-ink">
-                By topic
+                {effectiveGroupBy === 'concept' ? 'By concept' : 'By topic'}
               </h2>
 
               {loading ? (
@@ -141,7 +172,13 @@ export default function StudentInsightsPage() {
               ) : (
                 <div className="rounded-2xl border border-border bg-surface overflow-hidden">
                   {topics.map(topic => (
-                    <TopicBreakdownRow key={topic.key} classId={classId} topic={topic} />
+                    <TopicBreakdownRow
+                      key={topic.key}
+                      classId={classId}
+                      topic={topic}
+                      groupBy={effectiveGroupBy}
+                      quizId={quizId}
+                    />
                   ))}
                 </div>
               )}
@@ -149,9 +186,24 @@ export default function StudentInsightsPage() {
 
             <section aria-label="Student answers">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
-                <h2 className="font-display text-xl font-medium text-ink">
-                  Answers
-                </h2>
+                <div className="flex flex-wrap items-center gap-3">
+                  <h2 className="font-display text-xl font-medium text-ink">
+                    Answers
+                  </h2>
+                  {filterKey && (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-surface border border-border text-charcoal">
+                      <span>Showing: {filterLabel}</span>
+                      <button
+                        type="button"
+                        onClick={handleClearKeyFilter}
+                        aria-label="Clear filter"
+                        className="ml-0.5 text-slate hover:text-ink cursor-pointer bg-transparent border-0 p-0 leading-none"
+                      >
+                        &times;
+                      </button>
+                    </span>
+                  )}
+                </div>
 
                 <div className="self-start sm:self-auto">
                   <SegmentedControl

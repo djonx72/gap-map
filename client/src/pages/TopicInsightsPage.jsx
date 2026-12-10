@@ -23,10 +23,12 @@ export default function TopicInsightsPage() {
   const { classId } = useParams()
   const [searchParams] = useSearchParams()
   const topicKey = (searchParams.get('key') ?? '').trim()
+  const groupBy = searchParams.get('groupBy') === 'concept' ? 'concept' : 'topic'
+  const quizId = (searchParams.get('quizId') ?? '').trim()
 
   const loadTopicFn = useCallback(
-    () => getTopicDetail({ classId, key: topicKey }),
-    [classId, topicKey]
+    () => getTopicDetail({ classId, key: topicKey, quizId: quizId || undefined, groupBy }),
+    [classId, topicKey, quizId, groupBy]
   )
   const { data, loading, error, status, reload: loadTopic } = useAsync(loadTopicFn, {
     enabled: Boolean(topicKey),
@@ -36,6 +38,8 @@ export default function TopicInsightsPage() {
   const commonGaps = data?.common_gaps ?? EMPTY_LIST
   const students = data?.students ?? EMPTY_LIST
   const questions = data?.questions ?? EMPTY_LIST
+  const buildsOn = Array.isArray(data?.builds_on) ? data.builds_on : EMPTY_LIST
+  const isConceptMode = (data?.group_by ?? groupBy) === 'concept'
 
   return (
     <div className="min-h-screen flex flex-col overflow-x-hidden bg-paper">
@@ -86,6 +90,12 @@ export default function TopicInsightsPage() {
               summary={data?.summary}
               loading={loading}
             />
+
+            {!loading && isConceptMode && buildsOn.length > 0 && (
+              <p className="-mt-6 text-sm text-slate">
+                Builds on: {buildsOn.join(', ')}
+              </p>
+            )}
 
             <section aria-label="Where students are going wrong">
               <h2 className="font-display text-xl font-medium mb-4 text-ink">
