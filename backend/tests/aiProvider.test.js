@@ -177,6 +177,8 @@ describe('Gemini AI provider (providers/gemini.js)', () => {
       next_step: 'Practice two-step linear equations.',
       teacher_report: 'Student added 3 instead of subtracting 3.',
       confidence_score: 0.91,
+      concept_code: null,
+      suggested_concept: null,
     });
   });
 
@@ -253,6 +255,9 @@ describe('Gemini AI provider (providers/gemini.js)', () => {
       teacher_report:
         'AI engine failed to analyse this submission. Please try again or contact support.',
       confidence_score: 0.00,
+      concept_id: null,
+      concept_flagged: false,
+      suggested_concept: null,
       ai_failed: true,
     });
     expect(result.root_gap.startsWith(FALLBACK_ROOT_GAP_PREFIX)).toBe(true);

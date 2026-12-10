@@ -130,6 +130,9 @@ describe('analyseAnswer', () => {
           teacher_report:
             'Student submitted a blank answer. No diagnostic possible. Follow up to check if there was a technical issue or if the student chose not to attempt the question.',
           confidence_score: 1.00,
+          concept_id: null,
+          concept_flagged: false,
+          suggested_concept: null,
         });
         expect(result).not.toHaveProperty('ai_failed');
       }
@@ -152,6 +155,9 @@ describe('analyseAnswer', () => {
         next_step: null,
         teacher_report: 'Student misapplied inverse operations on the constant term.',
         confidence_score: 0.95,
+        concept_id: null,
+        concept_flagged: false,
+        suggested_concept: null,
       });
       expect(result).not.toHaveProperty('ai_failed');
     });
@@ -184,6 +190,9 @@ describe('analyseAnswer', () => {
         teacher_report:
           'AI engine failed to analyse this submission. Please try again or contact support.',
         confidence_score: 0.00,
+        concept_id: null,
+        concept_flagged: false,
+        suggested_concept: null,
         ai_failed: true,
       });
       expect(result.root_gap.startsWith(FALLBACK_ROOT_GAP_PREFIX)).toBe(true);
@@ -238,6 +247,9 @@ describe('analyseAnswer', () => {
         next_step: null,
         teacher_report: MCQ_CORRECT_TEACHER_REPORT,
         confidence_score: 1.00,
+        concept_id: null,
+        concept_flagged: false,
+        suggested_concept: null,
       });
       expect(isUsableAnalysis(result)).toBe(true);
     });
@@ -278,6 +290,9 @@ describe('analyseAnswer', () => {
         next_step: null,
         teacher_report: MCQ_INVALID_TEACHER_REPORT,
         confidence_score: 1.00,
+        concept_id: null,
+        concept_flagged: false,
+        suggested_concept: null,
       });
       expect(isUsableAnalysis(result)).toBe(true);
     });
@@ -321,6 +336,9 @@ describe('analyseAnswer', () => {
         next_step: null,
         teacher_report: MCQ_WRONG_FALLBACK_TEACHER_REPORT,
         confidence_score: 1.00,
+        concept_id: null,
+        concept_flagged: false,
+        suggested_concept: null,
       });
       expect(result).not.toHaveProperty('ai_failed');
       expect(isUsableAnalysis(result)).toBe(true);

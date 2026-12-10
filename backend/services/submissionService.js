@@ -83,7 +83,7 @@ export const processQuizSubmission = async (studentId, quizId, answers) => {
   const [questionsRes, classRes, existingSubsRes] = await Promise.all([
     supabaseAdmin
       .from('questions')
-      .select('id, class_id, topic, type, difficulty, content, correct_answer, options, explanation')
+      .select('id, class_id, topic, type, difficulty, content, correct_answer, options, explanation, concept_id')
       .in('id', questionIds),
     supabaseAdmin
       .from('classes')
@@ -219,6 +219,7 @@ export const processQuizSubmission = async (studentId, quizId, answers) => {
         question_type: question.type,
         options: question.options || [],
         question_explanation: question.explanation || null,
+        question_concept_id: question.concept_id ?? null,
       });
 
       if (localResult) {
@@ -230,6 +231,9 @@ export const processQuizSubmission = async (studentId, quizId, answers) => {
           next_step: localResult.next_step ?? null,
           teacher_report: localResult.teacher_report,
           confidence_score: localResult.confidence_score,
+          concept_id: localResult.concept_id ?? null,
+          concept_flagged: Boolean(localResult.concept_flagged),
+          suggested_concept: localResult.suggested_concept ?? null,
         });
         jobsToInsert.push({ submission_id: sub.id, status: 'done' });
         localProfileUpdates.push({

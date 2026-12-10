@@ -4,6 +4,10 @@ import { analyseAnswer } from '../ai/analyseAnswer.js';
 import { updateStudentProfile } from '../services/studentProfileService.js';
 import { isUsableAnalysis } from '../services/insightsCalculations.js';
 import { sendOperationalAlert } from '../lib/alerting.js';
+import {
+  resolveConceptSubject,
+  loadConceptContext,
+} from '../services/conceptService.js';
 
 const DEFAULT_CONCURRENCY = 5;
 const MIN_CONCURRENCY = 1;
@@ -12,6 +16,7 @@ const DEFAULT_POLL_INTERVAL_MS = 2000;
 const IDLE_POLL_INTERVAL_MS = 10000;
 const DEFAULT_MAX_ATTEMPTS = 3;
 const RECOVERY_INTERVAL_MS = 60_000;
+const CLASS_CONCEPT_CACHE_TTL_MS = 60_000;
 const STUCK_LOCK_MS = 2 * 60 * 1000;
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 25_000;
 
@@ -134,6 +139,8 @@ export function createAnalysisWorker(options = {}) {
   const db = options.db ?? supabaseAdmin;
   const analyseFn = options.analyseAnswer ?? analyseAnswer;
   const updateProfileFn = options.updateStudentProfile ?? updateStudentProfile;
+  const resolveSubjectFn = options.resolveConceptSubject ?? resolveConceptSubject;
+  const loadContextFn = options.loadConceptContext ?? loadConceptContext;
   const nowFn = options.now ?? (() => Date.now());
   const sleepFn = options.sleep ?? defaultSleep;
 
@@ -191,6 +198,34 @@ export function createAnalysisWorker(options = {}) {
   let cooldownUntilMs = 0;
   let configPauseUntilMs = 0;
   const rateLimitReleaseCounts = new Map();
+  const classConceptCache = new Map();
+
+  async function getConceptContextForClass(classId, classSubject) {
+    if (!classId || !classSubject) return null;
+
+    const nowMs = nowFn();
+    const cached = classConceptCache.get(classId);
+    if (cached && nowMs < cached.expiresAt) {
+      return cached.conceptContext;
+    }
+
+    try {
+      const resolvedSubject = await resolveSubjectFn(classSubject);
+      const conceptContext = resolvedSubject ? await loadContextFn(resolvedSubject) : null;
+      classConceptCache.set(classId, {
+        conceptSubject: resolvedSubject,
+        conceptContext,
+        expiresAt: nowMs + CLASS_CONCEPT_CACHE_TTL_MS,
+      });
+      return conceptContext;
+    } catch (err) {
+      console.error(
+        '[AnalysisWorker] Failed to load concept context for class:',
+        err?.message || 'unknown error'
+      );
+      return null;
+    }
+  }
 
   const rpmBucket = createRpmBucket(maxRpm, nowFn, sleepFn, () => stopping);
 
@@ -399,7 +434,7 @@ export function createAnalysisWorker(options = {}) {
     if (questionIds.length > 0) {
       const { data: qData, error: qError } = await db
         .from('questions')
-        .select('id, class_id, topic, type, difficulty, content, correct_answer, options, explanation')
+        .select('id, class_id, topic, type, difficulty, content, correct_answer, options, explanation, concept_id')
         .in('id', questionIds);
 
       if (qError) {
@@ -425,6 +460,17 @@ export function createAnalysisWorker(options = {}) {
       }
     }
     const classById = new Map(classes.map((c) => [c.id, c]));
+
+    // Load concept context ONCE per class per poll cycle (60s per-class cache)
+    const conceptContextByClassId = new Map();
+    await Promise.all(
+      classIds.map(async (classId) => {
+        const cls = classById.get(classId);
+        if (!cls?.subject) return;
+        const ctx = await getConceptContextForClass(classId, cls.subject);
+        conceptContextByClassId.set(classId, ctx);
+      })
+    );
 
     // 4. Process each claimed job with bounded concurrency via p-limit
     let doneCount = 0;
@@ -471,6 +517,7 @@ export function createAnalysisWorker(options = {}) {
           }
 
           const subject = classById.get(question.class_id)?.subject || 'General';
+          const conceptContext = conceptContextByClassId.get(question.class_id) ?? null;
 
           // Apply optional GEMINI_MAX_RPM token bucket before calling the provider
           await rpmBucket.acquire();
@@ -488,6 +535,8 @@ export function createAnalysisWorker(options = {}) {
               question_type: question.type,
               options: question.options || [],
               question_explanation: question.explanation || null,
+              question_concept_id: question.concept_id ?? null,
+              ...(conceptContext ? { concept_context: conceptContext } : {}),
             });
           } catch (unexpectedErr) {
             // analyseAnswer never throws on provider failures, but guard against validation errors
@@ -517,6 +566,9 @@ export function createAnalysisWorker(options = {}) {
                     next_step: aiResult.next_step ?? null,
                     teacher_report: aiResult.teacher_report,
                     confidence_score: aiResult.confidence_score,
+                    concept_id: aiResult.concept_id ?? null,
+                    concept_flagged: Boolean(aiResult.concept_flagged),
+                    suggested_concept: aiResult.suggested_concept ?? null,
                   }],
                   { onConflict: 'submission_id', ignoreDuplicates: true }
                 );
