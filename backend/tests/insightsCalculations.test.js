@@ -2,10 +2,14 @@ import { describe, it, expect } from 'vitest';
 import {
   INSIGHT_THRESHOLDS,
   FALLBACK_ROOT_GAP_PREFIX,
+  NEEDS_ATTENTION_MIN_ANSWERS,
   normaliseTopicKey,
   isUsableAnalysis,
   levelFromAccuracy,
   computeStudentTopicCells,
+  rankWeakColumns,
+  buildRoster,
+  computeNeedsAttention,
   buildOverview,
   buildTopicLabelMap,
   buildTopicList,
@@ -190,12 +194,12 @@ describe('insightsCalculations', () => {
 
       expect(cells).toEqual({
         s1: {
-          'linear equations': { attempts: 2, correct: 1, accuracy: 0.5, level: 'weak' },
-          fractions: { attempts: 0, correct: 0, accuracy: null, level: 'none' },
+          'linear equations': { attempts: 2, correct: 1, pending: 0, accuracy: 0.5, level: 'weak' },
+          fractions: { attempts: 0, correct: 0, pending: 1, accuracy: null, level: 'none' },
         },
         s2: {
-          'linear equations': { attempts: 0, correct: 0, accuracy: null, level: 'none' },
-          fractions: { attempts: 1, correct: 0, accuracy: 0, level: 'critical' },
+          'linear equations': { attempts: 0, correct: 0, pending: 0, accuracy: null, level: 'none' },
+          fractions: { attempts: 1, correct: 0, pending: 0, accuracy: 0, level: 'critical' },
         },
       });
     });
@@ -212,6 +216,8 @@ describe('insightsCalculations', () => {
 
       expect(overview).toEqual({
         class: { id: 'c1', name: 'Empty Class', subject: 'Math' },
+        group_by: 'topic',
+        unclassified_count: 0,
         student_count: 0,
         question_count: 0,
         students_with_submissions: 0,
@@ -220,6 +226,8 @@ describe('insightsCalculations', () => {
         pending_analysis_count: 0,
         class_accuracy: null,
         students_needing_attention: 0,
+        top_gaps: [],
+        needs_attention: [],
       });
     });
 
@@ -264,6 +272,8 @@ describe('insightsCalculations', () => {
 
       expect(overview).toEqual({
         class: { id: 'c3', name: 'Algebra 101', subject: 'Mathematics' },
+        group_by: 'topic',
+        unclassified_count: 0,
         student_count: 3,
         question_count: 2,
         students_with_submissions: 2,
@@ -271,7 +281,9 @@ describe('insightsCalculations', () => {
         total_analysed_answers: 3, // s1(q1, q2) + s2(q1); fallback excluded
         pending_analysis_count: 1, // s2(q2) fallback
         class_accuracy: 2 / 3, // 2 correct / 3 usable analysed
-        students_needing_attention: 1, // s2 has critical in algebra
+        students_needing_attention: 0, // s2 has only 1 usable answer (< NEEDS_ATTENTION_MIN_ANSWERS=3) and no overdue quiz
+        top_gaps: [],
+        needs_attention: [],
       });
     });
   });
@@ -356,9 +368,9 @@ describe('insightsCalculations', () => {
         answered_count: 3,
         overall_accuracy: 1,
         cells: {
-          fractions: { attempts: 2, correct: 2, accuracy: 1, level: 'strong' },
-          geometry: { attempts: 0, correct: 0, accuracy: null, level: 'none' },
-          'linear equations': { attempts: 1, correct: 1, accuracy: 1, level: 'strong' },
+          fractions: { attempts: 2, correct: 2, pending: 0, accuracy: 1, level: 'strong' },
+          geometry: { attempts: 0, correct: 0, pending: 0, accuracy: null, level: 'none' },
+          'linear equations': { attempts: 1, correct: 1, pending: 0, accuracy: 1, level: 'strong' },
         },
       });
 
@@ -368,9 +380,9 @@ describe('insightsCalculations', () => {
         answered_count: 3,
         overall_accuracy: 0.5,
         cells: {
-          fractions: { attempts: 2, correct: 1, accuracy: 0.5, level: 'weak' },
-          geometry: { attempts: 0, correct: 0, accuracy: null, level: 'none' },
-          'linear equations': { attempts: 0, correct: 0, accuracy: null, level: 'none' },
+          fractions: { attempts: 2, correct: 1, pending: 0, accuracy: 0.5, level: 'weak' },
+          geometry: { attempts: 0, correct: 0, pending: 0, accuracy: null, level: 'none' },
+          'linear equations': { attempts: 0, correct: 0, pending: 1, accuracy: null, level: 'none' },
         },
       });
 
@@ -380,9 +392,9 @@ describe('insightsCalculations', () => {
         answered_count: 0,
         overall_accuracy: null,
         cells: {
-          fractions: { attempts: 0, correct: 0, accuracy: null, level: 'none' },
-          geometry: { attempts: 0, correct: 0, accuracy: null, level: 'none' },
-          'linear equations': { attempts: 0, correct: 0, accuracy: null, level: 'none' },
+          fractions: { attempts: 0, correct: 0, pending: 0, accuracy: null, level: 'none' },
+          geometry: { attempts: 0, correct: 0, pending: 0, accuracy: null, level: 'none' },
+          'linear equations': { attempts: 0, correct: 0, pending: 0, accuracy: null, level: 'none' },
         },
       });
     });
@@ -396,6 +408,8 @@ describe('insightsCalculations', () => {
       });
 
       expect(heatmap).toEqual({
+        group_by: 'topic',
+        unclassified_count: 0,
         topics: [{ key: 'fractions', label: 'Fractions', question_count: 1 }],
         students: [],
         thresholds: { strong: 0.8, weak: 0.5 },
@@ -493,6 +507,8 @@ describe('insightsCalculations', () => {
       const detail = buildStudentDetail(dataset, 's1');
 
       expect(detail).toEqual({
+        group_by: 'topic',
+        unclassified_count: 0,
         student: { id: 's1', full_name: 'Ben Baker' },
         summary: {
           answered_count: 2,
@@ -501,14 +517,15 @@ describe('insightsCalculations', () => {
           accuracy: 1,
         },
         topics: [
-          { key: 'fractions', label: 'Fractions', attempts: 1, correct: 1, accuracy: 1, level: 'strong' },
-          { key: 'geometry', label: 'Geometry', attempts: 0, correct: 0, accuracy: null, level: 'none' },
-          { key: 'linear equations', label: 'Linear Equations', attempts: 0, correct: 0, accuracy: null, level: 'none' },
+          { key: 'fractions', label: 'Fractions', attempts: 1, correct: 1, pending: 0, accuracy: 1, level: 'strong' },
+          { key: 'geometry', label: 'Geometry', attempts: 0, correct: 0, pending: 0, accuracy: null, level: 'none' },
+          { key: 'linear equations', label: 'Linear Equations', attempts: 0, correct: 0, pending: 1, accuracy: null, level: 'none' },
         ],
         answers: [
           {
             question_id: 'q1',
             topic: 'Fractions',
+            concept: null,
             type: 'mcq',
             difficulty: 'easy',
             question_text: 'Simplify 2/4',
@@ -526,6 +543,7 @@ describe('insightsCalculations', () => {
           {
             question_id: 'q2',
             topic: 'Linear Equations',
+            concept: null,
             type: 'short',
             difficulty: 'medium',
             question_text: 'Solve 2x = 6',
@@ -661,6 +679,7 @@ describe('insightsCalculations', () => {
       expect(byLabel).toEqual(byKey);
 
       expect(byLabel).toEqual({
+        group_by: 'topic',
         topic: { key: 'fractions', label: 'Fractions', question_count: 2 },
         summary: {
           attempts: 4,
@@ -670,9 +689,9 @@ describe('insightsCalculations', () => {
           students_total: 3,
         },
         students: [
-          { id: 's2', full_name: 'Ben', attempts: 2, correct: 0, accuracy: 0, level: 'critical' },
-          { id: 's1', full_name: 'Alice', attempts: 2, correct: 2, accuracy: 1, level: 'strong' },
-          { id: 's3', full_name: 'Clara', attempts: 0, correct: 0, accuracy: null, level: 'none' },
+          { id: 's2', full_name: 'Ben', attempts: 2, correct: 0, pending: 0, accuracy: 0, level: 'critical' },
+          { id: 's1', full_name: 'Alice', attempts: 2, correct: 2, pending: 0, accuracy: 1, level: 'strong' },
+          { id: 's3', full_name: 'Clara', attempts: 0, correct: 0, pending: 0, accuracy: null, level: 'none' },
         ],
         common_gaps: [{ root_gap: 'Adding fractions', count: 2 }],
         questions: [

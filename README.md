@@ -164,6 +164,12 @@ When running the backend in development (`NODE_ENV` unset or `NODE_ENV=developme
 
 > **Production note:** Swagger is automatically disabled when `NODE_ENV=production` — both `/api-docs` and `/api-docs.json` explicitly return `404 Not Found`.
 
+## Teacher Insights & Concept Attribution
+
+Teacher insights endpoints (`/insights/:classId/{dashboard,overview,heatmap,students/:studentId,topic,report}`) accept optional `?quizId=<uuid>` (published or closed quiz in this class) and `?groupBy=topic|concept` (default `topic`) query parameters.
+
+- **Concept attribution rule (`groupBy=concept`):** wrong answers count against the AI-diagnosed root-gap concept (`ai_analyses.concept_id`), while correct answers count for the question's tagged concept (`questions.concept_id`), resolved via `effective_concept_id = analysis.concept_id ?? question.concept_id ?? null`. Pending answers (awaiting a usable analysis) are attributed to the question's tagged concept. Usable answers with no effective concept are counted in `unclassified_count` and excluded from the concept grid.
+
 ## Database
 
 Version-controlled PostgreSQL migrations and Row Level Security (RLS) policies live under `supabase/migrations/`. Apply them in strict numeric order:

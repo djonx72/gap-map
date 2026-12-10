@@ -16,6 +16,29 @@ router.use(verifyToken);
 
 /**
  * @swagger
+ * /insights/{classId}/roster:
+ *   get:
+ *     summary: Student roster with per-quiz completion and overdue status (owning teacher only)
+ *     tags: [Insights]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: classId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: Roster students and published/closed quizzes.
+ *       403:
+ *         description: Only the owning teacher can view class insights.
+ */
+router.get('/:classId/roster', insightsController.getClassRoster);
+
+/**
+ * @swagger
  * /insights/{classId}/dashboard:
  *   get:
  *     summary: Fetch class overview and topic mastery heatmap in a single dataset load
