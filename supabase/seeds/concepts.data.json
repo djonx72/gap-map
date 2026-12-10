@@ -1,0 +1,1083 @@
+{
+  "status": "DRAFT — needs review by a practising teacher before pilot. Not official NaCCA curriculum.",
+  "scope": "Ghana Junior High School (JHS 1–3 / B7–B9) — Mathematics and Integrated Science (NaCCA standards-based curriculum, draft for teacher review).",
+  "subjects": [
+    "Mathematics",
+    "Integrated Science"
+  ],
+  "aliases": [
+    { "alias": "mathematics", "concept_subject": "Mathematics" },
+    { "alias": "maths", "concept_subject": "Mathematics" },
+    { "alias": "math", "concept_subject": "Mathematics" },
+    { "alias": "core mathematics", "concept_subject": "Mathematics" },
+    { "alias": "integrated science", "concept_subject": "Integrated Science" },
+    { "alias": "science", "concept_subject": "Integrated Science" },
+    { "alias": "general science", "concept_subject": "Integrated Science" }
+  ],
+  "concepts": [
+    {
+      "subject": "Mathematics",
+      "name": "Number",
+      "parent": null,
+      "grade_band": "JHS 1–3",
+      "description": "Foundational number sense, operations on integers, fractions, decimals, percentages, ratios, indices, standard form, and sets.",
+      "prerequisites": []
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Place value and rounding",
+      "parent": "Number",
+      "grade_band": "JHS 1",
+      "description": "Reading, writing, comparing, and rounding whole numbers and decimals to given decimal places or significant figures.",
+      "prerequisites": []
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Factors, multiples, HCF, and LCM",
+      "parent": "Number",
+      "grade_band": "JHS 1",
+      "description": "Finding factors, prime factorisation, multiples, highest common factor (HCF), and lowest common multiple (LCM).",
+      "prerequisites": []
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Integers and directed numbers",
+      "parent": "Number",
+      "grade_band": "JHS 1",
+      "description": "Ordering positive and negative integers on a number line and performing addition, subtraction, multiplication, and division with signed numbers.",
+      "prerequisites": []
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Order of operations (BODMAS)",
+      "parent": "Number",
+      "grade_band": "JHS 1",
+      "description": "Evaluating multi-step numerical expressions using brackets, orders/indices, division, multiplication, addition, and subtraction.",
+      "prerequisites": [
+        "Integers and directed numbers"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Equivalent fractions and simplifying fractions",
+      "parent": "Number",
+      "grade_band": "JHS 1",
+      "description": "Generating equivalent fractions, reducing fractions to lowest terms, and converting between improper fractions and mixed numbers.",
+      "prerequisites": [
+        "Factors, multiples, HCF, and LCM"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Adding and subtracting fractions",
+      "parent": "Number",
+      "grade_band": "JHS 1",
+      "description": "Adding and subtracting proper, improper, and mixed fractions using a common denominator.",
+      "prerequisites": [
+        "Equivalent fractions and simplifying fractions",
+        "Factors, multiples, HCF, and LCM"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Multiplying and dividing fractions",
+      "parent": "Number",
+      "grade_band": "JHS 1–2",
+      "description": "Multiplying fractions and mixed numbers, and dividing fractions using reciprocals.",
+      "prerequisites": [
+        "Equivalent fractions and simplifying fractions"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Decimals and decimal operations",
+      "parent": "Number",
+      "grade_band": "JHS 1",
+      "description": "Adding, subtracting, multiplying, and dividing decimal numbers accurately.",
+      "prerequisites": [
+        "Place value and rounding"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Converting between fractions, decimals, and percentages",
+      "parent": "Number",
+      "grade_band": "JHS 1–2",
+      "description": "Expressing quantities interchangeably as fractions, decimals, and percentages.",
+      "prerequisites": [
+        "Equivalent fractions and simplifying fractions",
+        "Decimals and decimal operations"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Percentages and percentage change",
+      "parent": "Number",
+      "grade_band": "JHS 1–2",
+      "description": "Finding a percentage of a quantity, expressing one quantity as a percentage of another, and calculating percentage increase or decrease.",
+      "prerequisites": [
+        "Converting between fractions, decimals, and percentages"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Simple interest, profit, loss, and discount",
+      "parent": "Number",
+      "grade_band": "JHS 2–3",
+      "description": "Applying percentages to commercial arithmetic including simple interest, profit/loss percentages, commission, and discounts.",
+      "prerequisites": [
+        "Percentages and percentage change"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Ratios and proportions",
+      "parent": "Number",
+      "grade_band": "JHS 1–2",
+      "description": "Simplifying ratios, sharing quantities in a given ratio, and solving proportional word problems.",
+      "prerequisites": [
+        "Equivalent fractions and simplifying fractions"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Direct and inverse proportion",
+      "parent": "Number",
+      "grade_band": "JHS 2–3",
+      "description": "Distinguishing direct and inverse proportionality and solving rate, speed, and work-sharing problems.",
+      "prerequisites": [
+        "Ratios and proportions"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Powers, roots, and laws of indices",
+      "parent": "Number",
+      "grade_band": "JHS 2",
+      "description": "Evaluating squares, cubes, square/cube roots, and simplifying expressions using the laws of indices (including zero and negative exponents).",
+      "prerequisites": [
+        "Order of operations (BODMAS)"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Standard form (scientific notation)",
+      "parent": "Number",
+      "grade_band": "JHS 2–3",
+      "description": "Writing very large and very small numbers in the form a × 10^n and performing calculations in standard form.",
+      "prerequisites": [
+        "Powers, roots, and laws of indices",
+        "Decimals and decimal operations"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Sets and Venn diagrams",
+      "parent": "Number",
+      "grade_band": "JHS 1–2",
+      "description": "Describing sets, identifying subsets, intersections, unions, and complements, and solving two-set problems with Venn diagrams.",
+      "prerequisites": []
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Algebra",
+      "parent": null,
+      "grade_band": "JHS 1–3",
+      "description": "Patterns, algebraic manipulation, equations, inequalities, formulae, and coordinate graphs.",
+      "prerequisites": []
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Number patterns and sequences",
+      "parent": "Algebra",
+      "grade_band": "JHS 1–2",
+      "description": "Identifying rules in numerical and geometric patterns and finding the nth term of simple linear sequences.",
+      "prerequisites": [
+        "Integers and directed numbers"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Algebraic expressions and collecting like terms",
+      "parent": "Algebra",
+      "grade_band": "JHS 1",
+      "description": "Writing algebraic expressions from word statements and simplifying expressions by combining like terms.",
+      "prerequisites": [
+        "Integers and directed numbers",
+        "Order of operations (BODMAS)"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Substitution into algebraic expressions",
+      "parent": "Algebra",
+      "grade_band": "JHS 1–2",
+      "description": "Evaluating algebraic expressions and scientific formulae by substituting given numerical values for variables.",
+      "prerequisites": [
+        "Algebraic expressions and collecting like terms",
+        "Order of operations (BODMAS)"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Expanding and factorising algebraic expressions",
+      "parent": "Algebra",
+      "grade_band": "JHS 2",
+      "description": "Expanding single and double brackets and factorising expressions by taking out common factors or grouping.",
+      "prerequisites": [
+        "Algebraic expressions and collecting like terms",
+        "Factors, multiples, HCF, and LCM"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Solving linear equations",
+      "parent": "Algebra",
+      "grade_band": "JHS 1–2",
+      "description": "Solving one-step, two-step, and multi-step linear equations in one variable, including equations with brackets and fractions.",
+      "prerequisites": [
+        "Algebraic expressions and collecting like terms",
+        "Substitution into algebraic expressions"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Solving linear inequalities",
+      "parent": "Algebra",
+      "grade_band": "JHS 2–3",
+      "description": "Solving linear inequalities in one variable, reversing the inequality sign when multiplying or dividing by a negative number, and illustrating solutions on a number line.",
+      "prerequisites": [
+        "Solving linear equations"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Changing the subject of a formula",
+      "parent": "Algebra",
+      "grade_band": "JHS 2–3",
+      "description": "Rearranging algebraic and scientific formulae to isolate a specified variable.",
+      "prerequisites": [
+        "Solving linear equations",
+        "Expanding and factorising algebraic expressions"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Simultaneous linear equations",
+      "parent": "Algebra",
+      "grade_band": "JHS 3",
+      "description": "Solving pairs of linear equations in two variables using substitution, elimination, or graphical methods.",
+      "prerequisites": [
+        "Solving linear equations",
+        "Substitution into algebraic expressions"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Cartesian plane and plotting points",
+      "parent": "Algebra",
+      "grade_band": "JHS 1–2",
+      "description": "Reading and plotting ordered pairs (x, y) across all four quadrants of the Cartesian coordinate plane.",
+      "prerequisites": [
+        "Integers and directed numbers"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Linear functions and straight-line graphs",
+      "parent": "Algebra",
+      "grade_band": "JHS 2–3",
+      "description": "Creating tables of values for linear relations and drawing straight-line graphs on the Cartesian plane.",
+      "prerequisites": [
+        "Cartesian plane and plotting points",
+        "Substitution into algebraic expressions",
+        "Solving linear equations"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Gradient and equation of a straight line",
+      "parent": "Algebra",
+      "grade_band": "JHS 3",
+      "description": "Calculating the gradient (slope) and y-intercept of a line and writing its equation in the form y = mx + c.",
+      "prerequisites": [
+        "Linear functions and straight-line graphs",
+        "Ratios and proportions"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Geometry and Measurement",
+      "parent": null,
+      "grade_band": "JHS 1–3",
+      "description": "Metric measurement, angle properties, polygons, perimeter, area, volume, Pythagoras' theorem, constructions, transformations, and bearings.",
+      "prerequisites": []
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Metric units and unit conversion",
+      "parent": "Geometry and Measurement",
+      "grade_band": "JHS 1",
+      "description": "Converting between metric units of length, mass, capacity, area, and volume (e.g. mm, cm, m, km; g, kg; mL, L).",
+      "prerequisites": [
+        "Decimals and decimal operations"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Angles on a straight line and around a point",
+      "parent": "Geometry and Measurement",
+      "grade_band": "JHS 1",
+      "description": "Classifying angles and calculating unknown angles using complementary, supplementary, vertically opposite, and full-turn angle facts.",
+      "prerequisites": [
+        "Order of operations (BODMAS)"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Angles on parallel lines and transversals",
+      "parent": "Geometry and Measurement",
+      "grade_band": "JHS 1–2",
+      "description": "Identifying and calculating corresponding, alternate, and co-interior angles formed by a transversal cutting parallel lines.",
+      "prerequisites": [
+        "Angles on a straight line and around a point"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Properties and angles of triangles and quadrilaterals",
+      "parent": "Geometry and Measurement",
+      "grade_band": "JHS 1–2",
+      "description": "Classifying triangles and quadrilaterals and using interior/exterior angle sums to find missing angles.",
+      "prerequisites": [
+        "Angles on a straight line and around a point",
+        "Solving linear equations"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Interior and exterior angles of polygons",
+      "parent": "Geometry and Measurement",
+      "grade_band": "JHS 2–3",
+      "description": "Calculating the sum of interior angles and individual interior/exterior angles of regular and irregular polygons.",
+      "prerequisites": [
+        "Properties and angles of triangles and quadrilaterals"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Perimeter and area of plane shapes",
+      "parent": "Geometry and Measurement",
+      "grade_band": "JHS 1–2",
+      "description": "Calculating perimeter and area of rectangles, triangles, parallelograms, trapeziums, and composite 2D shapes.",
+      "prerequisites": [
+        "Metric units and unit conversion",
+        "Substitution into algebraic expressions"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Circumference and area of circles",
+      "parent": "Geometry and Measurement",
+      "grade_band": "JHS 2",
+      "description": "Using pi to compute circumference, area, arc length, and sector area of circles.",
+      "prerequisites": [
+        "Perimeter and area of plane shapes",
+        "Decimals and decimal operations"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Surface area of prisms and cylinders",
+      "parent": "Geometry and Measurement",
+      "grade_band": "JHS 2–3",
+      "description": "Using nets and formulae to calculate total and curved surface area of cubes, cuboids, triangular prisms, and cylinders.",
+      "prerequisites": [
+        "Perimeter and area of plane shapes",
+        "Circumference and area of circles"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Volume of prisms and cylinders",
+      "parent": "Geometry and Measurement",
+      "grade_band": "JHS 2–3",
+      "description": "Calculating volume and capacity of cubes, cuboids, triangular prisms, and cylinders.",
+      "prerequisites": [
+        "Perimeter and area of plane shapes",
+        "Circumference and area of circles"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Pythagoras' theorem",
+      "parent": "Geometry and Measurement",
+      "grade_band": "JHS 2–3",
+      "description": "Using a^2 + b^2 = c^2 to find unknown side lengths in right-angled triangles and solve real-world distance problems.",
+      "prerequisites": [
+        "Powers, roots, and laws of indices",
+        "Properties and angles of triangles and quadrilaterals",
+        "Solving linear equations"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Geometrical constructions and loci",
+      "parent": "Geometry and Measurement",
+      "grade_band": "JHS 2–3",
+      "description": "Using ruler and pair of compasses to bisect lines and angles, construct standard angles and triangles, and describe simple loci.",
+      "prerequisites": [
+        "Angles on a straight line and around a point",
+        "Properties and angles of triangles and quadrilaterals"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Congruence and similarity",
+      "parent": "Geometry and Measurement",
+      "grade_band": "JHS 2–3",
+      "description": "Identifying congruent and similar shapes and using scale factors to compute missing side lengths.",
+      "prerequisites": [
+        "Properties and angles of triangles and quadrilaterals",
+        "Ratios and proportions"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Transformations in the plane",
+      "parent": "Geometry and Measurement",
+      "grade_band": "JHS 2–3",
+      "description": "Performing and describing translations, reflections, rotations, and enlargements on the Cartesian plane.",
+      "prerequisites": [
+        "Cartesian plane and plotting points"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Bearings and scale drawing",
+      "parent": "Geometry and Measurement",
+      "grade_band": "JHS 3",
+      "description": "Measuring and calculating three-figure bearings, back bearings, and distances using scale drawings.",
+      "prerequisites": [
+        "Angles on parallel lines and transversals",
+        "Ratios and proportions"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Handling Data",
+      "parent": null,
+      "grade_band": "JHS 1–3",
+      "description": "Collecting, organising, representing, and interpreting data, calculating averages, and reasoning about probability.",
+      "prerequisites": []
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Data collection and frequency tables",
+      "parent": "Handling Data",
+      "grade_band": "JHS 1",
+      "description": "Organising raw discrete and grouped data into tally charts and frequency distribution tables.",
+      "prerequisites": []
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Bar charts, pie charts, and line graphs",
+      "parent": "Handling Data",
+      "grade_band": "JHS 1–2",
+      "description": "Constructing and interpreting bar charts, pie charts (calculating sector angles), and line graphs.",
+      "prerequisites": [
+        "Data collection and frequency tables",
+        "Percentages and percentage change",
+        "Angles on a straight line and around a point"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Mean, median, and mode of ungrouped data",
+      "parent": "Handling Data",
+      "grade_band": "JHS 1–2",
+      "description": "Calculating and comparing the mean, median, and mode of a small list of data values.",
+      "prerequisites": [
+        "Data collection and frequency tables",
+        "Decimals and decimal operations"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Mean, median, and mode from frequency tables",
+      "parent": "Handling Data",
+      "grade_band": "JHS 2–3",
+      "description": "Computing mean, median, and modal value from frequency distribution tables.",
+      "prerequisites": [
+        "Mean, median, and mode of ungrouped data"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Range and interpreting data spread",
+      "parent": "Handling Data",
+      "grade_band": "JHS 2–3",
+      "description": "Finding the range and using averages and spread together to compare two data sets.",
+      "prerequisites": [
+        "Mean, median, and mode of ungrouped data"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Experimental and theoretical probability",
+      "parent": "Handling Data",
+      "grade_band": "JHS 1–2",
+      "description": "Estimating probability from experiments and calculating theoretical probability of single events on a 0 to 1 scale.",
+      "prerequisites": [
+        "Converting between fractions, decimals, and percentages"
+      ]
+    },
+    {
+      "subject": "Mathematics",
+      "name": "Combined events and sample spaces",
+      "parent": "Handling Data",
+      "grade_band": "JHS 3",
+      "description": "Listing outcomes using sample space diagrams or tree diagrams and calculating probabilities of simple combined events.",
+      "prerequisites": [
+        "Experimental and theoretical probability",
+        "Multiplying and dividing fractions"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Diversity of Matter",
+      "parent": null,
+      "grade_band": "JHS 1–3",
+      "description": "Measurement, properties and states of matter, mixtures, atomic structure, chemical reactions, acids/bases, and cellular organisation.",
+      "prerequisites": []
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "SI units, measurement, and conversions",
+      "parent": "Diversity of Matter",
+      "grade_band": "JHS 1",
+      "description": "Selecting laboratory measuring instruments, recording readings with SI units, and converting between standard units.",
+      "prerequisites": [
+        { "subject": "Mathematics", "name": "Decimals and decimal operations" },
+        { "subject": "Mathematics", "name": "Metric units and unit conversion" }
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "States of matter and particle theory",
+      "parent": "Diversity of Matter",
+      "grade_band": "JHS 1",
+      "description": "Explaining solids, liquids, gases, and changes of state using the arrangement and movement of particles.",
+      "prerequisites": []
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Physical and chemical changes",
+      "parent": "Diversity of Matter",
+      "grade_band": "JHS 1",
+      "description": "Distinguishing reversible physical changes from chemical changes that form new substances.",
+      "prerequisites": [
+        "States of matter and particle theory"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Elements, compounds, and mixtures",
+      "parent": "Diversity of Matter",
+      "grade_band": "JHS 1–2",
+      "description": "Classifying matter into elements, compounds, and homogeneous or heterogeneous mixtures based on composition and properties.",
+      "prerequisites": [
+        "States of matter and particle theory"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Separation of mixtures",
+      "parent": "Diversity of Matter",
+      "grade_band": "JHS 1–2",
+      "description": "Choosing and explaining separation techniques such as filtration, evaporation, distillation, decantation, magnetism, and chromatography.",
+      "prerequisites": [
+        "Elements, compounds, and mixtures",
+        "Physical and chemical changes"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Atomic structure and the periodic table",
+      "parent": "Diversity of Matter",
+      "grade_band": "JHS 2",
+      "description": "Describing protons, neutrons, and electrons, electron shells for the first 20 elements, and trends in the periodic table.",
+      "prerequisites": [
+        "Elements, compounds, and mixtures"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Chemical formulae and valency",
+      "parent": "Diversity of Matter",
+      "grade_band": "JHS 2–3",
+      "description": "Using chemical symbols and valencies to write and interpret formulae of simple binary compounds and common radicals.",
+      "prerequisites": [
+        "Atomic structure and the periodic table"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Balancing chemical equations",
+      "parent": "Diversity of Matter",
+      "grade_band": "JHS 2–3",
+      "description": "Writing word and symbol equations and balancing coefficients to satisfy conservation of mass.",
+      "prerequisites": [
+        "Chemical formulae and valency",
+        "Physical and chemical changes",
+        { "subject": "Mathematics", "name": "Solving linear equations" }
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Acids, bases, and salts",
+      "parent": "Diversity of Matter",
+      "grade_band": "JHS 2–3",
+      "description": "Identifying properties of acids and bases, using indicators and the pH scale, and explaining neutralisation to form salts.",
+      "prerequisites": [
+        "Elements, compounds, and mixtures",
+        "Chemical formulae and valency"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Structure and functions of living cells",
+      "parent": "Diversity of Matter",
+      "grade_band": "JHS 1",
+      "description": "Identifying plant and animal cell organelles, comparing cell types, and relating cell structure to specialised functions.",
+      "prerequisites": []
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Diffusion, osmosis, and active transport",
+      "parent": "Diversity of Matter",
+      "grade_band": "JHS 2",
+      "description": "Explaining movement of particles and water across cell membranes and their roles in plants and animals.",
+      "prerequisites": [
+        "Structure and functions of living cells",
+        "States of matter and particle theory"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Cycles",
+      "parent": null,
+      "grade_band": "JHS 1–3",
+      "description": "Recurring natural, biological, and agricultural cycles including Earth motions, water, carbon/nitrogen, plant life cycles, soil, and weather.",
+      "prerequisites": []
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Earth's rotation, revolution, and seasons",
+      "parent": "Cycles",
+      "grade_band": "JHS 1",
+      "description": "Explaining day and night, seasonal patterns, and eclipses from Earth's rotation and revolution around the Sun.",
+      "prerequisites": []
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Water cycle and water purification",
+      "parent": "Cycles",
+      "grade_band": "JHS 1–2",
+      "description": "Tracing evaporation, condensation, precipitation, and collection, and describing safe drinking water treatment methods.",
+      "prerequisites": [
+        "States of matter and particle theory",
+        "Separation of mixtures"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Carbon and nitrogen cycles",
+      "parent": "Cycles",
+      "grade_band": "JHS 2–3",
+      "description": "Explaining how carbon and nitrogen circulate between the atmosphere, living organisms, and soil.",
+      "prerequisites": [
+        "Elements, compounds, and mixtures"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Life cycles of flowering plants",
+      "parent": "Cycles",
+      "grade_band": "JHS 1–2",
+      "description": "Describing germination, growth, pollination, fertilisation, fruit/seed formation, and seed dispersal in flowering plants.",
+      "prerequisites": [
+        "Structure and functions of living cells"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Photosynthesis and plant nutrition",
+      "parent": "Cycles",
+      "grade_band": "JHS 2",
+      "description": "Explaining how green plants use sunlight, water, and carbon dioxide to make food and release oxygen, and testing leaves for starch.",
+      "prerequisites": [
+        "Structure and functions of living cells",
+        "Elements, compounds, and mixtures",
+        "Balancing chemical equations"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Soil composition, profile, and fertility",
+      "parent": "Cycles",
+      "grade_band": "JHS 1–2",
+      "description": "Identifying soil components, soil types (sandy, loamy, clayey), soil horizons, and practices that maintain soil fertility.",
+      "prerequisites": [
+        "Elements, compounds, and mixtures",
+        "Water cycle and water purification"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Crop production and farming systems",
+      "parent": "Cycles",
+      "grade_band": "JHS 1–3",
+      "description": "Comparing farming systems (crop rotation, mixed farming, shifting cultivation) and key cultural practices in crop production.",
+      "prerequisites": [
+        "Soil composition, profile, and fertility",
+        "Life cycles of flowering plants"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Weather, climate, and atmospheric phenomena",
+      "parent": "Cycles",
+      "grade_band": "JHS 2–3",
+      "description": "Distinguishing weather from climate and using weather instruments to measure rainfall, temperature, wind, and humidity.",
+      "prerequisites": [
+        "Earth's rotation, revolution, and seasons",
+        "Water cycle and water purification"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Systems",
+      "parent": null,
+      "grade_band": "JHS 1–3",
+      "description": "Human body systems, plant transport, the solar system, and ecological interactions.",
+      "prerequisites": []
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Human digestive system and nutrition",
+      "parent": "Systems",
+      "grade_band": "JHS 1–2",
+      "description": "Identifying food nutrients, balanced diets, digestive organs, enzyme action, and absorption of digested food.",
+      "prerequisites": [
+        "Structure and functions of living cells",
+        "Diffusion, osmosis, and active transport"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Human respiratory system and cellular respiration",
+      "parent": "Systems",
+      "grade_band": "JHS 2",
+      "description": "Explaining breathing mechanics, gas exchange in the alveoli, and aerobic versus anaerobic respiration.",
+      "prerequisites": [
+        "Diffusion, osmosis, and active transport",
+        "Balancing chemical equations"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Human circulatory system",
+      "parent": "Systems",
+      "grade_band": "JHS 2–3",
+      "description": "Describing the structure of the heart, blood vessels, blood components, and double circulation.",
+      "prerequisites": [
+        "Human digestive system and nutrition",
+        "Human respiratory system and cellular respiration"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Human excretory system",
+      "parent": "Systems",
+      "grade_band": "JHS 2–3",
+      "description": "Identifying excretory organs (kidneys, skin, lungs) and explaining how metabolic wastes are removed from the body.",
+      "prerequisites": [
+        "Human circulatory system"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Human reproductive system and adolescence",
+      "parent": "Systems",
+      "grade_band": "JHS 2–3",
+      "description": "Describing male and female reproductive structures, puberty, menstrual cycle, fertilisation, and reproductive health.",
+      "prerequisites": [
+        "Structure and functions of living cells"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Nervous system and sense organs",
+      "parent": "Systems",
+      "grade_band": "JHS 3",
+      "description": "Explaining central and peripheral nervous systems, reflex actions, and how the eye and ear detect stimuli.",
+      "prerequisites": [
+        "Structure and functions of living cells"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Transport systems in plants",
+      "parent": "Systems",
+      "grade_band": "JHS 2–3",
+      "description": "Explaining water uptake by root hairs, xylem transport, transpiration, and translocation of food in phloem.",
+      "prerequisites": [
+        "Diffusion, osmosis, and active transport",
+        "Photosynthesis and plant nutrition"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Solar system and celestial bodies",
+      "parent": "Systems",
+      "grade_band": "JHS 1–2",
+      "description": "Describing the Sun, planets, moons, asteroids, comets, and satellites in our solar system.",
+      "prerequisites": [
+        "Earth's rotation, revolution, and seasons"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Ecosystems, food chains, and food webs",
+      "parent": "Systems",
+      "grade_band": "JHS 1–2",
+      "description": "Explaining producers, consumers, decomposers, energy flow in food chains/webs, and biotic/abiotic interactions.",
+      "prerequisites": [
+        "Photosynthesis and plant nutrition"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Forces and Energy",
+      "parent": null,
+      "grade_band": "JHS 1–3",
+      "description": "Energy forms and transformations, heat, light, sound, motion, forces, pressure, density, simple machines, and electricity.",
+      "prerequisites": []
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Forms of energy and energy transformation",
+      "parent": "Forces and Energy",
+      "grade_band": "JHS 1",
+      "description": "Identifying kinetic, potential, thermal, chemical, electrical, light, and sound energy and describing conservation and conversions.",
+      "prerequisites": []
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Heat transfer: conduction, convection, and radiation",
+      "parent": "Forces and Energy",
+      "grade_band": "JHS 1–2",
+      "description": "Explaining how thermal energy moves through solids, fluids, and empty space, and everyday applications of conductors and insulators.",
+      "prerequisites": [
+        "States of matter and particle theory",
+        "Forms of energy and energy transformation"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Light: reflection and refraction",
+      "parent": "Forces and Energy",
+      "grade_band": "JHS 2",
+      "description": "Applying the laws of reflection in plane mirrors, describing refraction through glass and water, and explaining dispersion.",
+      "prerequisites": [
+        "Forms of energy and energy transformation",
+        { "subject": "Mathematics", "name": "Angles on a straight line and around a point" }
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Sound waves and properties of sound",
+      "parent": "Forces and Energy",
+      "grade_band": "JHS 2",
+      "description": "Explaining how vibrations produce sound, how sound travels through media, and distinguishing pitch, loudness, and echoes.",
+      "prerequisites": [
+        "Forms of energy and energy transformation",
+        "States of matter and particle theory"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Speed, distance, and time",
+      "parent": "Forces and Energy",
+      "grade_band": "JHS 1–2",
+      "description": "Calculating average speed, distance, and time and interpreting simple distance-time relationships.",
+      "prerequisites": [
+        "SI units, measurement, and conversions",
+        { "subject": "Mathematics", "name": "Ratios and proportions" },
+        { "subject": "Mathematics", "name": "Changing the subject of a formula" }
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Forces, mass, weight, and friction",
+      "parent": "Forces and Energy",
+      "grade_band": "JHS 1–2",
+      "description": "Distinguishing mass from weight, identifying contact and non-contact forces, and analysing effects of friction.",
+      "prerequisites": [
+        "SI units, measurement, and conversions"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Pressure in solids, liquids, and gases",
+      "parent": "Forces and Energy",
+      "grade_band": "JHS 2–3",
+      "description": "Calculating pressure as force per unit area and explaining fluid pressure and atmospheric pressure applications.",
+      "prerequisites": [
+        "Forces, mass, weight, and friction",
+        { "subject": "Mathematics", "name": "Perimeter and area of plane shapes" }
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Density and relative density",
+      "parent": "Forces and Energy",
+      "grade_band": "JHS 1–2",
+      "description": "Measuring mass and volume to calculate density, predicting floating and sinking, and interpreting relative density.",
+      "prerequisites": [
+        "SI units, measurement, and conversions",
+        { "subject": "Mathematics", "name": "Volume of prisms and cylinders" },
+        { "subject": "Mathematics", "name": "Ratios and proportions" }
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Work, power, and mechanical energy",
+      "parent": "Forces and Energy",
+      "grade_band": "JHS 2–3",
+      "description": "Calculating mechanical work done, power, and gravitational potential or kinetic energy in simple situations.",
+      "prerequisites": [
+        "Forces, mass, weight, and friction",
+        "Forms of energy and energy transformation",
+        { "subject": "Mathematics", "name": "Substitution into algebraic expressions" }
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Simple machines and mechanical advantage",
+      "parent": "Forces and Energy",
+      "grade_band": "JHS 2–3",
+      "description": "Classifying levers, pulleys, inclined planes, and gears and computing mechanical advantage, velocity ratio, and efficiency.",
+      "prerequisites": [
+        "Work, power, and mechanical energy",
+        { "subject": "Mathematics", "name": "Ratios and proportions" }
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Electric circuits: series and parallel",
+      "parent": "Forces and Energy",
+      "grade_band": "JHS 1–2",
+      "description": "Drawing circuit diagrams with standard symbols, distinguishing conductors from insulators, and comparing series and parallel circuits.",
+      "prerequisites": [
+        "Forms of energy and energy transformation"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Ohm's law and electrical calculations",
+      "parent": "Forces and Energy",
+      "grade_band": "JHS 2–3",
+      "description": "Relating voltage, current, and resistance using V = IR and calculating simple electrical power and energy consumption.",
+      "prerequisites": [
+        "Electric circuits: series and parallel",
+        { "subject": "Mathematics", "name": "Solving linear equations" },
+        { "subject": "Mathematics", "name": "Substitution into algebraic expressions" }
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Humans and the Environment",
+      "parent": null,
+      "grade_band": "JHS 1–3",
+      "description": "Personal and community health, disease prevention, waste management, pollution, climate change, everyday technology, and scientific inquiry.",
+      "prerequisites": []
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Personal hygiene and sanitation",
+      "parent": "Humans and the Environment",
+      "grade_band": "JHS 1",
+      "description": "Practising personal cleanliness, safe food handling, and community sanitation to prevent illness.",
+      "prerequisites": []
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Infectious diseases, immunity, and prevention",
+      "parent": "Humans and the Environment",
+      "grade_band": "JHS 2–3",
+      "description": "Identifying causes and modes of transmission of common diseases (e.g. malaria, cholera, HIV/AIDS) and explaining vaccination and prevention.",
+      "prerequisites": [
+        "Personal hygiene and sanitation",
+        "Structure and functions of living cells"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Waste management and recycling",
+      "parent": "Humans and the Environment",
+      "grade_band": "JHS 1–2",
+      "description": "Classifying domestic and industrial waste and applying reduce, reuse, recycle, and composting practices.",
+      "prerequisites": [
+        "Separation of mixtures",
+        "Physical and chemical changes"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Environmental pollution and conservation",
+      "parent": "Humans and the Environment",
+      "grade_band": "JHS 2–3",
+      "description": "Analysing causes and effects of air, water, and land pollution and describing forest, wildlife, and water conservation measures.",
+      "prerequisites": [
+        "Ecosystems, food chains, and food webs",
+        "Waste management and recycling"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Climate change and renewable energy",
+      "parent": "Humans and the Environment",
+      "grade_band": "JHS 2–3",
+      "description": "Explaining the greenhouse effect, human drivers of climate change, and the role of solar, hydro, wind, and biomass energy.",
+      "prerequisites": [
+        "Carbon and nitrogen cycles",
+        "Forms of energy and energy transformation",
+        "Environmental pollution and conservation"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Science and technology in everyday life",
+      "parent": "Humans and the Environment",
+      "grade_band": "JHS 1–2",
+      "description": "Relating scientific principles to local technologies in agriculture, food preservation, communication, and health.",
+      "prerequisites": [
+        "SI units, measurement, and conversions"
+      ]
+    },
+    {
+      "subject": "Integrated Science",
+      "name": "Scientific inquiry and interpreting data",
+      "parent": "Humans and the Environment",
+      "grade_band": "JHS 1–3",
+      "description": "Formulating hypotheses, controlling variables, recording observations, and drawing conclusions from experimental tables and graphs.",
+      "prerequisites": [
+        "SI units, measurement, and conversions",
+        { "subject": "Mathematics", "name": "Bar charts, pie charts, and line graphs" },
+        { "subject": "Mathematics", "name": "Mean, median, and mode of ungrouped data" }
+      ]
+    }
+  ]
+}

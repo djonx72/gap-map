@@ -16,6 +16,7 @@ They exist so the database can be rebuilt cleanly from scratch if the Supabase p
 | `migrations/0006_analysis_jobs.sql` | Adds `analysis_jobs` async AI queue table with `(status, run_after)` index, service-role-only RLS (zero policies), backfills `'pending'`/`'done'` jobs for all existing submissions, and non-destructively guards/ensures `UNIQUE (submission_id)` on `ai_analyses`. |
 | `migrations/0007_table_grants.sql` | Explicitly grants `ALL` on `public` tables, sequences, and functions (plus default privileges for future objects) to `service_role`, grants `SELECT` on `public.profiles` to `authenticated`, and grants `anon` nothing. |
 | `migrations/0008_revoke_excess_grants.sql` | Revokes all excess `public` table privileges (and default privileges) from `anon` and `authenticated`, retains only `SELECT` on `public.profiles` for `authenticated`, and drops the unused profile self-update RLS policy. |
+| `migrations/0009_concepts.sql` | Adds the controlled concept graph tables (`concepts`, `concept_prerequisites`, `subject_aliases`), seeds baseline subject aliases, adds optional `concept_id` linkage columns on `questions` and `ai_analyses` (plus `concept_flagged` and `suggested_concept`), and enables service-role-only RLS (zero policies) with explicit `service_role` grants. |
 
 ---
 
@@ -31,6 +32,9 @@ Run the migrations in this order:
 6. `0006_analysis_jobs.sql` — adds the `analysis_jobs` async AI queue table, backfills jobs for existing submissions, and idempotently verifies `UNIQUE (submission_id)` on `ai_analyses`.
 7. `0007_table_grants.sql` — grants `service_role` full privileges (and default privileges) in `public`, grants `authenticated` `SELECT` on `public.profiles` only, and grants `anon` nothing.
 8. `0008_revoke_excess_grants.sql` — revokes all excess `public` table privileges (and default privileges) from `anon` and `authenticated`, keeping only `SELECT` on `public.profiles` for `authenticated`, and drops the unused profile self-update RLS policy.
+9. `0009_concepts.sql` — creates `concepts`, `concept_prerequisites`, and `subject_aliases` (seeded with baseline subject aliases), adds optional concept linkage columns on `questions` and `ai_analyses`, and enables service-role-only RLS with explicit `service_role` grants.
+
+After applying `0009_concepts.sql`, optionally apply the **DRAFT** concept graph seed `supabase/seeds/concepts_seed.sql` (see `supabase/seeds/README.md` — needs review by a practising teacher before pilot).
 
 ### Option A: Supabase Dashboard SQL Editor
 
@@ -158,6 +162,7 @@ Store school codes in uppercase (the backend normalizes codes with `.toUpperCase
 
 - **`schools`**: RLS is enabled with **zero policies** by design. Only the backend's `service_role` client can read or write it.
 - **`analysis_jobs`**: RLS is enabled with **zero policies** by design. It is an internal backend worker queue accessed exclusively through `service_role`.
+- **`concepts`, `concept_prerequisites`, `subject_aliases`**: RLS is enabled with **zero policies** by design. All reads and writes go through the backend's `service_role` client (exposed read-only via `GET /concepts`).
 - **`profiles`**: Users can `SELECT` and `UPDATE` their own row, but there is **deliberately no `INSERT` policy** for the anon/publishable path. Profile creation is handled exclusively by the backend via `service_role` after identity verification.
 - **`questions.correct_answer`**: Postgres RLS filters rows, not columns. Enrolled students are protected from seeing `correct_answer` at the **application layer** (explicit column selection in student-facing backend queries), not by RLS alone.
 - **`classes`, `quizzes`, `quiz_questions`, `submissions`, `ai_analyses`, `student_profiles`**: Policies exist as defense-in-depth / safety nets; in current practice, the backend accesses these via the `service_role` client.
