@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 
-const { mockGetDashboard, mockGenerateReport } = vi.hoisted(() => ({
+const { mockGetDashboard, mockGenerateReport, mockRetryFailedAnalyses } = vi.hoisted(() => ({
   mockGetDashboard: vi.fn(),
   mockGenerateReport: vi.fn(),
+  mockRetryFailedAnalyses: vi.fn(),
 }))
 
 vi.mock('../hooks/useAuth.js', () => ({
@@ -17,6 +18,7 @@ vi.mock('../hooks/useAuth.js', () => ({
 vi.mock('../services/insightsApi.js', () => ({
   getDashboard: mockGetDashboard,
   generateReport: mockGenerateReport,
+  retryFailedAnalyses: mockRetryFailedAnalyses,
 }))
 
 import ClassInsightsPage from '../pages/ClassInsightsPage.jsx'
@@ -68,5 +70,10 @@ describe('ClassInsightsPage', () => {
     expect(mockGetDashboard).toHaveBeenCalledWith({ classId: 'cls-1' })
     expect(screen.getByText(/2 answers are still awaiting analysis/i)).toBeInTheDocument()
     expect(screen.getByText('Ama Boateng')).toBeInTheDocument()
+
+    mockRetryFailedAnalyses.mockResolvedValueOnce({ requeued: 2 })
+    fireEvent.click(screen.getByRole('button', { name: /retry analysis/i }))
+    expect(mockRetryFailedAnalyses).toHaveBeenCalledWith({ classId: 'cls-1' })
+    expect(await screen.findByText(/Requeued 2 failed answers for analysis/i)).toBeInTheDocument()
   })
 })

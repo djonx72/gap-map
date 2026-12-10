@@ -15,7 +15,7 @@ import PendingAnalysisNotice from '../components/insights/PendingAnalysisNotice.
 import GapHeatmap from '../components/insights/GapHeatmap.jsx'
 import ReportPanel from '../components/insights/ReportPanel.jsx'
 import { useAsync } from '../hooks/useAsync.js'
-import { getDashboard, generateReport } from '../services/insightsApi.js'
+import { getDashboard, generateReport, retryFailedAnalyses } from '../services/insightsApi.js'
 
 export default function ClassInsightsPage() {
   const { classId } = useParams()
@@ -26,6 +26,11 @@ export default function ClassInsightsPage() {
   const handleGenerateReport = useCallback(
     targetClassId => generateReport({ classId: targetClassId }),
     []
+  )
+
+  const handleRetryAnalysis = useCallback(
+    () => retryFailedAnalyses({ classId }),
+    [classId]
   )
 
   const overview = data?.overview ?? null
@@ -68,7 +73,9 @@ export default function ClassInsightsPage() {
           onRetry={reload}
         />
 
-        {pendingCount > 0 && <PendingAnalysisNotice count={pendingCount} />}
+        {pendingCount > 0 && (
+          <PendingAnalysisNotice count={pendingCount} onRetryAnalysis={handleRetryAnalysis} />
+        )}
 
         <GapHeatmap
           classId={classId}

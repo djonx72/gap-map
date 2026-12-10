@@ -134,6 +134,7 @@ const SUPPORTED_METHODS = new Set([
   'in',
   'lt',
   'lte',
+  'gte',
   'order',
   'range',
   'limit',
@@ -587,6 +588,14 @@ export function createFakeDb() {
         assertColumnExists(table, column);
         state.filters.push(
           (row) => row[column] !== null && row[column] !== undefined && row[column] <= value
+        );
+        return proxy;
+      },
+
+      gte(column, value) {
+        assertColumnExists(table, column);
+        state.filters.push(
+          (row) => row[column] !== null && row[column] !== undefined && row[column] >= value
         );
         return proxy;
       },

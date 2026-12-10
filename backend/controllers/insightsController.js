@@ -142,3 +142,19 @@ export const generateClassReport = async (req, res, next) => {
     return next(err);
   }
 };
+
+/**
+ * POST /insights/:classId/retry-analysis
+ * Teacher-only action to requeue any failed AI analysis jobs for this class.
+ */
+export const retryFailedAnalyses = async (req, res, next) => {
+  try {
+    const { classId } = req.params;
+    if (!(await authorizeTeacherClassAccess(req, res, classId))) return;
+
+    const result = await insightsService.retryFailedAnalyses(classId);
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+};

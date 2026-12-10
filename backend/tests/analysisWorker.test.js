@@ -609,4 +609,143 @@ describe('Async quiz submission, analysis worker, and keyed profile lock', () =>
     const afterJobs = db.getTable('analysis_jobs');
     expect(afterJobs.every((j) => j.status === 'pending' && j.attempts === 0 && j.last_error === null)).toBe(true);
   });
+
+  it('uses progressive backoff (1m -> 2m -> 5m -> 15m -> 30m -> 1h) on 429 without Retry-After', async () => {
+    let fakeNow = Date.parse('2026-06-01T12:00:00.000Z');
+    const { db } = await buildTestApp();
+    const { createAnalysisWorker } = await import('../workers/analysisWorker.js');
+    const { student, questions, quiz } = seedQuiz(db, 1, 'short');
+
+    const { submission } = db.makeSubmissionWithAnalysis({
+      quiz_id: quiz.id,
+      question_id: questions[0].id,
+      student_id: student.id,
+      mode: 'pending',
+    });
+    db.makeAnalysisJob({
+      submission_id: submission.id,
+      status: 'pending',
+      run_after: new Date(fakeNow - 1000).toISOString(),
+    });
+
+    const worker = createAnalysisWorker({
+      db: db.client,
+      concurrency: 1,
+      now: () => fakeNow,
+      analyseAnswer: async () => {
+        const res = { ai_failed: true };
+        Object.defineProperty(res, 'ai_error_status', { value: 429 });
+        return res;
+      },
+    });
+
+    const expectedDelaysSec = [60, 120, 300, 900, 1800, 3600, 3600];
+    for (const expectedSec of expectedDelaysSec) {
+      await worker.pollOnce();
+      const job = db.getTable('analysis_jobs')[0];
+      expect(job.status).toBe('pending');
+      expect(Date.parse(job.run_after) - fakeNow).toBe(expectedSec * 1000);
+      fakeNow += expectedSec * 1000 + 1000;
+    }
+  });
+
+  it('requeueRateLimitedJobs auto-requeues eligible rate_limited failures after 1h and ignores others', async () => {
+    const nowMs = Date.parse('2026-06-02T12:00:00.000Z');
+    const { db } = await buildTestApp();
+    const { createAnalysisWorker } = await import('../workers/analysisWorker.js');
+    const { student, questions, quiz } = seedQuiz(db, 4, 'short');
+
+    const subs = questions.map((q) =>
+      db.makeSubmissionWithAnalysis({
+        quiz_id: quiz.id,
+        question_id: q.id,
+        student_id: student.id,
+        mode: 'pending',
+      }).submission
+    );
+
+    // 1. Eligible: failed rate_limited, updated 2h ago, created 3h ago
+    const eligible = db.makeAnalysisJob({
+      submission_id: subs[0].id,
+      status: 'failed',
+      attempts: 1,
+      last_error: 'rate_limited',
+      created_at: new Date(nowMs - 3 * 60 * 60 * 1000).toISOString(),
+      updated_at: new Date(nowMs - 2 * 60 * 60 * 1000).toISOString(),
+    });
+    // 2. Too recent: failed rate_limited 10 minutes ago
+    const tooRecent = db.makeAnalysisJob({
+      submission_id: subs[1].id,
+      status: 'failed',
+      attempts: 1,
+      last_error: 'rate_limited',
+      created_at: new Date(nowMs - 30 * 60 * 1000).toISOString(),
+      updated_at: new Date(nowMs - 10 * 60 * 1000).toISOString(),
+    });
+    // 3. Too old: created 25 hours ago
+    const tooOld = db.makeAnalysisJob({
+      submission_id: subs[2].id,
+      status: 'failed',
+      attempts: 1,
+      last_error: 'rate_limited',
+      created_at: new Date(nowMs - 25 * 60 * 60 * 1000).toISOString(),
+      updated_at: new Date(nowMs - 2 * 60 * 60 * 1000).toISOString(),
+    });
+    // 4. Different error: provider_config_error:401
+    const configErr = db.makeAnalysisJob({
+      submission_id: subs[3].id,
+      status: 'failed',
+      attempts: 1,
+      last_error: 'provider_config_error:401',
+      created_at: new Date(nowMs - 3 * 60 * 60 * 1000).toISOString(),
+      updated_at: new Date(nowMs - 2 * 60 * 60 * 1000).toISOString(),
+    });
+
+    const worker = createAnalysisWorker({ db: db.client, now: () => nowMs });
+    const count = await worker.requeueRateLimitedJobs();
+    expect(count).toBe(1);
+
+    const byId = new Map(db.getTable('analysis_jobs').map((j) => [j.id, j]));
+    expect(byId.get(eligible.id).status).toBe('pending');
+    expect(byId.get(eligible.id).last_error).toBeNull();
+    expect(byId.get(tooRecent.id).status).toBe('failed');
+    expect(byId.get(tooOld.id).status).toBe('failed');
+    expect(byId.get(configErr.id).status).toBe('failed');
+  });
+
+  it('sendOperationalAlert delivers webhook with cooldown deduplication and no PII', async () => {
+    const { sendOperationalAlert, resetAlertCooldowns } = await import('../lib/alerting.js');
+    resetAlertCooldowns();
+
+    const calls = [];
+    const mockFetch = async (url, init) => {
+      calls.push({ url, body: JSON.parse(init.body) });
+      return { ok: true, status: 200 };
+    };
+
+    const nowMs = Date.parse('2026-06-02T12:00:00.000Z');
+    const first = await sendOperationalAlert(
+      { event: 'provider_config_error:401', severity: 'critical', summary: 'Bad API key', details: { status: 401 } },
+      { webhookUrl: 'https://hooks.example.test/alerts', fetchFn: mockFetch, now: () => nowMs, cooldownMs: 60_000 }
+    );
+    expect(first).toEqual({ sent: true });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].body.severity).toBe('critical');
+    expect(calls[0].body.text).toContain('[CRITICAL]');
+
+    // Same event within cooldown is deduplicated
+    const second = await sendOperationalAlert(
+      { event: 'provider_config_error:401', severity: 'critical', summary: 'Bad API key', details: { status: 401 } },
+      { webhookUrl: 'https://hooks.example.test/alerts', fetchFn: mockFetch, now: () => nowMs + 10_000, cooldownMs: 60_000 }
+    );
+    expect(second).toEqual({ sent: false, skipped: 'cooldown' });
+    expect(calls).toHaveLength(1);
+
+    // Unconfigured webhook skips cleanly without calling fetch
+    const unconfigured = await sendOperationalAlert(
+      { event: 'other', summary: 'Test' },
+      { webhookUrl: '', fetchFn: mockFetch }
+    );
+    expect(unconfigured).toEqual({ sent: false, skipped: 'unconfigured' });
+  });
 });

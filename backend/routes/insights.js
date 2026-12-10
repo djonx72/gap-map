@@ -1,6 +1,6 @@
 import express from 'express';
 import { verifyToken } from '../middleware/verifyToken.js';
-import { reportLimiter } from '../middleware/rateLimiter.js';
+import { reportLimiter, writeLimiter } from '../middleware/rateLimiter.js';
 import * as insightsController from '../controllers/insightsController.js';
 
 const router = express.Router();
@@ -158,5 +158,28 @@ router.get('/:classId/topic', insightsController.getTopicInsights);
  *         description: Report generation rate limit exceeded.
  */
 router.post('/:classId/report', reportLimiter, insightsController.generateClassReport);
+
+/**
+ * @swagger
+ * /insights/{classId}/retry-analysis:
+ *   post:
+ *     summary: Requeue any failed AI analysis jobs in this class (owning teacher only)
+ *     tags: [Insights]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: classId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: Number of failed analysis jobs requeued.
+ *       403:
+ *         description: Only the owning teacher can retry analyses for this class.
+ */
+router.post('/:classId/retry-analysis', writeLimiter, insightsController.retryFailedAnalyses);
 
 export default router;

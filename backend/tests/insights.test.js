@@ -195,4 +195,54 @@ describe('Insights routes (/insights)', () => {
     expect(reportRes.body.gaps[0].topic).toBe('Fractions');
     expect(aiMock.callCount).toBe(1);
   });
+
+  it('POST /insights/:classId/retry-analysis requeues failed jobs for that class only and enforces teacher ownership', async () => {
+    const school = db.makeSchool();
+    const teacherA = db.makeTeacher({ school_id: school.id, full_name: 'Teacher A' });
+    const teacherB = db.makeTeacher({ school_id: school.id, full_name: 'Teacher B' });
+    const student = db.makeStudent({ school_id: school.id, full_name: 'Student One' });
+
+    const classA = db.makeClass({ teacher_id: teacherA.id, school_id: school.id, name: 'Class A' });
+    const classB = db.makeClass({ teacher_id: teacherB.id, school_id: school.id, name: 'Class B' });
+    db.enrollStudent(classA.id, student.id);
+    db.enrollStudent(classB.id, student.id);
+
+    const qA1 = db.makeQuestion({ class_id: classA.id, teacher_id: teacherA.id, topic: 'Fractions', type: 'short' });
+    const qA2 = db.makeQuestion({ class_id: classA.id, teacher_id: teacherA.id, topic: 'Fractions', type: 'short' });
+    const qB1 = db.makeQuestion({ class_id: classB.id, teacher_id: teacherB.id, topic: 'Algebra', type: 'short' });
+
+    const subA1 = db.makeSubmissionWithAnalysis({ question_id: qA1.id, student_id: student.id, mode: 'pending' }).submission;
+    const subA2 = db.makeSubmissionWithAnalysis({ question_id: qA2.id, student_id: student.id, mode: 'correct' }).submission;
+    const subB1 = db.makeSubmissionWithAnalysis({ question_id: qB1.id, student_id: student.id, mode: 'pending' }).submission;
+
+    const failedJobA = db.makeAnalysisJob({ submission_id: subA1.id, status: 'failed', attempts: 3, last_error: 'rate_limited' });
+    const doneJobA = db.makeAnalysisJob({ submission_id: subA2.id, status: 'done', attempts: 1 });
+    const failedJobB = db.makeAnalysisJob({ submission_id: subB1.id, status: 'failed', attempts: 3, last_error: 'rate_limited' });
+
+    // Student gets 403
+    const studentRes = await request(app)
+      .post(`/insights/${classA.id}/retry-analysis`)
+      .set('Authorization', `Bearer ${tokenFor(student)}`);
+    expect(studentRes.status).toBe(403);
+
+    // Other teacher gets 403
+    const otherTeacherRes = await request(app)
+      .post(`/insights/${classA.id}/retry-analysis`)
+      .set('Authorization', `Bearer ${tokenFor(teacherB)}`);
+    expect(otherTeacherRes.status).toBe(403);
+
+    // Owning teacher requeues only classA's failed job
+    const okRes = await request(app)
+      .post(`/insights/${classA.id}/retry-analysis`)
+      .set('Authorization', `Bearer ${tokenFor(teacherA)}`);
+    expect(okRes.status).toBe(200);
+    expect(okRes.body).toEqual({ requeued: 1 });
+
+    const byId = new Map(db.getTable('analysis_jobs').map((j) => [j.id, j]));
+    expect(byId.get(failedJobA.id).status).toBe('pending');
+    expect(byId.get(failedJobA.id).attempts).toBe(0);
+    expect(byId.get(failedJobA.id).last_error).toBeNull();
+    expect(byId.get(doneJobA.id).status).toBe('done');
+    expect(byId.get(failedJobB.id).status).toBe('failed');
+  });
 });

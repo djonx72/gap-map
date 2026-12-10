@@ -12,10 +12,11 @@ import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import SegmentedControl from '../components/common/SegmentedControl.jsx'
 import SkeletonBlock from '../components/common/SkeletonBlock.jsx'
 import StudentSummaryHeader from '../components/insights/StudentSummaryHeader.jsx'
+import PendingAnalysisNotice from '../components/insights/PendingAnalysisNotice.jsx'
 import TopicBreakdownRow from '../components/insights/TopicBreakdownRow.jsx'
 import AnswerReviewCard from '../components/insights/AnswerReviewCard.jsx'
 import { useAsync } from '../hooks/useAsync.js'
-import { getStudentDetail } from '../services/insightsApi.js'
+import { getStudentDetail, retryFailedAnalyses } from '../services/insightsApi.js'
 
 const EMPTY_LIST = []
 const FILTER_OPTIONS = [
@@ -38,6 +39,15 @@ export default function StudentInsightsPage() {
   const notFound = status === 404
   const topics = data?.topics ?? EMPTY_LIST
   const answers = data?.answers ?? EMPTY_LIST
+  const pendingCount = Math.max(
+    0,
+    (data?.summary?.answered_count ?? 0) - (data?.summary?.analysed_count ?? 0)
+  )
+
+  const handleRetryAnalysis = useCallback(
+    () => retryFailedAnalyses({ classId }),
+    [classId]
+  )
 
   const filteredAnswers = useMemo(() => {
     if (filter === 'needs_work') {
@@ -99,6 +109,10 @@ export default function StudentInsightsPage() {
               summary={data?.summary}
               loading={loading}
             />
+
+            {!loading && pendingCount > 0 && (
+              <PendingAnalysisNotice count={pendingCount} onRetryAnalysis={handleRetryAnalysis} />
+            )}
 
             <section aria-label="Performance by topic">
               <h2 className="font-display text-xl font-medium mb-4 text-ink">

@@ -51,3 +51,11 @@ export async function generateReport({ accessToken, classId }) {
     fallbackError: 'Could not generate the class report right now.',
   })
 }
+
+export async function retryFailedAnalyses({ accessToken, classId }) {
+  return apiRequest(`/insights/${encodeURIComponent(classId)}/retry-analysis`, {
+    method: 'POST',
+    accessToken,
+    fallbackError: 'Could not retry failed analyses right now.',
+  })
+}
