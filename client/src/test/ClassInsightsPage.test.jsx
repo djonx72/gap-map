@@ -6,12 +6,14 @@ const {
   mockGetOverview,
   mockGetHeatmap,
   mockGetRoster,
+  mockGetLatestReport,
   mockGenerateReport,
   mockRetryFailedAnalyses,
 } = vi.hoisted(() => ({
   mockGetOverview: vi.fn(),
   mockGetHeatmap: vi.fn(),
   mockGetRoster: vi.fn(),
+  mockGetLatestReport: vi.fn(),
   mockGenerateReport: vi.fn(),
   mockRetryFailedAnalyses: vi.fn(),
 }))
@@ -27,6 +29,7 @@ vi.mock('../services/insightsApi.js', () => ({
   getOverview: mockGetOverview,
   getHeatmap: mockGetHeatmap,
   getRoster: mockGetRoster,
+  getLatestReport: mockGetLatestReport,
   generateReport: mockGenerateReport,
   retryFailedAnalyses: mockRetryFailedAnalyses,
 }))
@@ -103,6 +106,7 @@ const sampleTopicHeatmap = {
 describe('ClassInsightsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockGetLatestReport.mockResolvedValue({ report: null })
   })
 
   it('loads overview, heatmap, and roster, renders Top gaps & Needs attention, persists filters in URL, and focuses column on Top gap click', async () => {
@@ -150,11 +154,17 @@ describe('ClassInsightsPage', () => {
       expect.objectContaining({ classId: 'cls-1', quizId: 'qz-1', groupBy: 'topic' })
     )
 
-    // Switching to Concepts persists groupBy=concept in URL
+    // Switching to Concepts persists groupBy=concept in URL and refetches saved report
     fireEvent.click(screen.getByRole('radio', { name: 'Concepts' }))
     await waitFor(() => {
       expect(screen.getByTestId('location-search').textContent).toContain('groupBy=concept')
     })
+    await waitFor(() => {
+      expect(mockGetLatestReport).toHaveBeenCalledWith(
+        expect.objectContaining({ classId: 'cls-1', quizId: 'qz-1', groupBy: 'concept' })
+      )
+    })
+    expect(mockGenerateReport).not.toHaveBeenCalled()
 
     // Retry analysis button still works
     mockRetryFailedAnalyses.mockResolvedValueOnce({ requeued: 2 })
