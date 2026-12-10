@@ -166,6 +166,28 @@ describe('fakeDb', () => {
       .from('student_profiles')
       .insert([{ student_id: student.id, subject: 'Math', topic: 'Fractions' }]);
     expect(dupSp.error?.code).toBe('23505');
+
+    // concepts(subject, name)
+    const c1 = db.makeConcept({ subject: 'Mathematics', name: 'Fractions' });
+    const c2 = db.makeConcept({ subject: 'Mathematics', name: 'Ratios' });
+    const dupConcept = await db.client
+      .from('concepts')
+      .insert([{ subject: 'Mathematics', name: 'Fractions' }]);
+    expect(dupConcept.error?.code).toBe('23505');
+
+    // concept_prerequisites(concept_id, prerequisite_id)
+    db.addConceptPrerequisite(c2.id, c1.id);
+    const dupPrereq = await db.client
+      .from('concept_prerequisites')
+      .insert([{ concept_id: c2.id, prerequisite_id: c1.id }]);
+    expect(dupPrereq.error?.code).toBe('23505');
+
+    // subject_aliases(alias)
+    db.makeSubjectAlias('maths', 'Mathematics');
+    const dupAlias = await db.client
+      .from('subject_aliases')
+      .insert([{ alias: 'maths', concept_subject: 'Mathematics' }]);
+    expect(dupAlias.error?.code).toBe('23505');
   });
 
   it('throws a clear error when an unsupported operator is called', () => {

@@ -11,6 +11,7 @@ export default function FormField({
   helperText,
   error,
   autoComplete,
+  list,
   required = false,
   children,
 }) {
@@ -35,6 +36,7 @@ export default function FormField({
           onChange={onChange}
           placeholder={placeholder}
           autoComplete={autoComplete}
+          list={list}
           required={required}
           aria-describedby={
             [helperText && `${id}-helper`, error && `${id}-error`]

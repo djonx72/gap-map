@@ -6,7 +6,7 @@ export const VALID_DIFFICULTIES = ['easy', 'medium', 'hard'];
 export const validateCreateQuestionInput = (body) => {
   if (!body) return { isValid: false, error: 'Request body is required.' };
 
-  let { class_id, topic, type, difficulty, content, correct_answer, options, explanation } = body;
+  let { class_id, topic, type, difficulty, content, correct_answer, options, explanation, concept_id } = body;
 
   const requiredFields = ['class_id', 'topic', 'type', 'difficulty', 'content', 'correct_answer'];
   for (const field of requiredFields) {
@@ -69,6 +69,14 @@ export const validateCreateQuestionInput = (body) => {
     trimmedExplanation = cleanExp.length > 0 ? cleanExp : null;
   }
 
+  let normalizedConceptId = null;
+  if (concept_id !== undefined && concept_id !== null && concept_id !== '') {
+    if (typeof concept_id !== 'string' || !isValidUUID(concept_id.trim())) {
+      return { isValid: false, error: 'Invalid concept ID.' };
+    }
+    normalizedConceptId = concept_id.trim();
+  }
+
   return {
     isValid: true,
     data: {
@@ -80,6 +88,7 @@ export const validateCreateQuestionInput = (body) => {
       correct_answer,
       options: trimmedOptions,
       explanation: trimmedExplanation,
+      concept_id: normalizedConceptId,
     }
   };
 };

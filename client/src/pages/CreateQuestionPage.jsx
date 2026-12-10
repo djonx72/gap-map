@@ -1,7 +1,7 @@
 /**
  * CreateQuestionPage — dynamic form for creating diagnostic questions.
  */
-import { useState, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import FormField from '../components/auth/FormField.jsx'
 import BackLink from '../components/common/BackLink.jsx'
@@ -12,6 +12,7 @@ import SkeletonBlock from '../components/common/SkeletonBlock.jsx'
 import { useAsync } from '../hooks/useAsync.js'
 import { getClassById } from '../services/classApi.js'
 import { createQuestion } from '../services/questionApi.js'
+import { getConcepts } from '../services/conceptApi.js'
 
 const TYPE_OPTIONS = [
   { id: 'mcq', label: 'MCQ' },
@@ -39,6 +40,8 @@ export default function CreateQuestionPage() {
   const [type, setType] = useState('mcq')
   const [difficulty, setDifficulty] = useState('medium')
   const [topic, setTopic] = useState('')
+  const [conceptId, setConceptId] = useState('')
+  const [concepts, setConcepts] = useState([])
   const [content, setContent] = useState('')
 
   const [mcqOptions, setMcqOptions] = useState({ A: '', B: '', C: '', D: '' })
@@ -48,6 +51,58 @@ export default function CreateQuestionPage() {
 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
+
+  useEffect(() => {
+    const subject = classData?.subject
+    if (!subject) {
+      setConcepts([])
+      return
+    }
+    let cancelled = false
+    getConcepts({ subject })
+      .then((res) => {
+        if (!cancelled) {
+          setConcepts(Array.isArray(res?.concepts) ? res.concepts : [])
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setConcepts([])
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [classData?.subject])
+
+  const groupedConcepts = useMemo(() => {
+    if (!concepts.length) return { groups: [], ungrouped: [] }
+    const parents = concepts
+      .filter((c) => !c.parent_id)
+      .sort((a, b) => a.name.localeCompare(b.name))
+    const childrenByParent = new Map()
+    const parentIds = new Set(parents.map((p) => p.id))
+    const ungrouped = []
+
+    for (const c of concepts) {
+      if (!c.parent_id) continue
+      if (parentIds.has(c.parent_id)) {
+        if (!childrenByParent.has(c.parent_id)) {
+          childrenByParent.set(c.parent_id, [])
+        }
+        childrenByParent.get(c.parent_id).push(c)
+      } else {
+        ungrouped.push(c)
+      }
+    }
+
+    const groups = parents.map((p) => ({
+      parent: p,
+      children: (childrenByParent.get(p.id) || []).sort((a, b) => a.name.localeCompare(b.name)),
+    }))
+    ungrouped.sort((a, b) => a.name.localeCompare(b.name))
+    return { groups, ungrouped }
+  }, [concepts])
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -82,6 +137,7 @@ export default function CreateQuestionPage() {
         correct_answer: mappedCorrectAnswer.trim(),
         options: mappedOptions,
         explanation: explanation.trim() || undefined,
+        concept_id: conceptId || undefined,
       })
 
       setLoading(false)
@@ -156,6 +212,40 @@ export default function CreateQuestionPage() {
               required
             />
           </div>
+
+          {concepts.length > 0 && (
+            <div className="mb-5 flex flex-col gap-1.5">
+              <label htmlFor="concept" className="block text-sm font-medium text-charcoal">
+                Concept <span className="text-slate font-normal">(optional)</span>
+              </label>
+              <select
+                id="concept"
+                value={conceptId}
+                onChange={e => setConceptId(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-border-input bg-surface text-charcoal transition-colors duration-150 outline-none focus:border-amber"
+              >
+                <option value="">Not sure, let the AI work it out</option>
+                {groupedConcepts.groups.map(({ parent, children }) => (
+                  <optgroup key={parent.id} label={parent.name}>
+                    {children.length > 0 ? (
+                      children.map((child) => (
+                        <option key={child.id} value={child.id}>
+                          {child.name}
+                        </option>
+                      ))
+                    ) : (
+                      <option value={parent.id}>{parent.name}</option>
+                    )}
+                  </optgroup>
+                ))}
+                {groupedConcepts.ungrouped.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className="mb-5 flex flex-col gap-1.5">
             <label htmlFor="content" className="block text-sm font-medium text-charcoal">

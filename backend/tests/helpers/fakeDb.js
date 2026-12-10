@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 /**
  * Table schemas mirroring supabase/migrations/0001_initial_schema.sql,
  * 0003_ai_analyses_unique_constraint.sql, 0004_phase1_completion_fields.sql,
- * 0005_quizzes.sql, and 0006_analysis_jobs.sql.
+ * 0005_quizzes.sql, 0006_analysis_jobs.sql, and 0009_concepts.sql.
  */
 const TABLE_SCHEMAS = {
   schools: {
@@ -38,10 +38,11 @@ const TABLE_SCHEMAS = {
       'correct_answer',
       'options',
       'explanation',
+      'concept_id',
       'created_at',
     ],
     unique: [['id']],
-    defaults: (now) => ({ options: null, explanation: null, created_at: now() }),
+    defaults: (now) => ({ options: null, explanation: null, concept_id: null, created_at: now() }),
   },
   quizzes: {
     columns: ['id', 'class_id', 'title', 'status', 'due_at', 'created_at'],
@@ -68,6 +69,9 @@ const TABLE_SCHEMAS = {
       'next_step',
       'teacher_report',
       'confidence_score',
+      'concept_id',
+      'concept_flagged',
+      'suggested_concept',
       'created_at',
     ],
     unique: [['id'], ['submission_id']],
@@ -77,6 +81,9 @@ const TABLE_SCHEMAS = {
       next_step: null,
       teacher_report: null,
       confidence_score: null,
+      concept_id: null,
+      concept_flagged: false,
+      suggested_concept: null,
       created_at: now(),
     }),
   },
@@ -121,6 +128,34 @@ const TABLE_SCHEMAS = {
       created_at: now(),
       updated_at: new Date(Date.now()).toISOString(),
     }),
+  },
+  concepts: {
+    columns: [
+      'id',
+      'subject',
+      'name',
+      'description',
+      'parent_id',
+      'grade_band',
+      'created_at',
+    ],
+    unique: [['id'], ['subject', 'name']],
+    defaults: (now) => ({
+      description: null,
+      parent_id: null,
+      grade_band: null,
+      created_at: now(),
+    }),
+  },
+  concept_prerequisites: {
+    columns: ['concept_id', 'prerequisite_id'],
+    unique: [['concept_id', 'prerequisite_id']],
+    defaults: () => ({}),
+  },
+  subject_aliases: {
+    columns: ['alias', 'concept_subject'],
+    unique: [['alias']],
+    defaults: () => ({}),
   },
 };
 
@@ -961,6 +996,35 @@ export function createFakeDb() {
     return insertDirect('analysis_jobs', overrides);
   }
 
+  function makeConcept(overrides = {}) {
+    return insertDirect('concepts', {
+      subject: overrides.subject ?? 'Mathematics',
+      name: overrides.name ?? `Concept ${randomUUID().slice(0, 6)}`,
+      description: overrides.description ?? null,
+      parent_id: overrides.parent_id ?? null,
+      grade_band: overrides.grade_band ?? 'JHS 1–2',
+      ...overrides,
+    });
+  }
+
+  function addConceptPrerequisite(conceptIdOrObj, prerequisiteId) {
+    const payload =
+      typeof conceptIdOrObj === 'object' && conceptIdOrObj !== null
+        ? {
+            concept_id: conceptIdOrObj.concept_id ?? conceptIdOrObj.conceptId,
+            prerequisite_id: conceptIdOrObj.prerequisite_id ?? conceptIdOrObj.prerequisiteId,
+          }
+        : { concept_id: conceptIdOrObj, prerequisite_id: prerequisiteId };
+    return insertDirect('concept_prerequisites', payload);
+  }
+
+  function makeSubjectAlias(alias, conceptSubject) {
+    return insertDirect('subject_aliases', {
+      alias,
+      concept_subject: conceptSubject,
+    });
+  }
+
   return {
     client,
     reset,
@@ -978,5 +1042,8 @@ export function createFakeDb() {
     addQuizQuestion,
     makeSubmissionWithAnalysis,
     makeAnalysisJob,
+    makeConcept,
+    addConceptPrerequisite,
+    makeSubjectAlias,
   };
 }

@@ -239,7 +239,7 @@ export const getQuizForTeacher = async (quizId, teacherId) => {
   const questionIds = links.map((l) => l.question_id);
   const { data: questions, error: questionsError } = await supabaseAdmin
     .from('questions')
-    .select('id, class_id, teacher_id, topic, type, difficulty, content, correct_answer, options, explanation, created_at')
+    .select('id, class_id, teacher_id, topic, type, difficulty, content, correct_answer, options, explanation, concept_id, created_at')
     .in('id', questionIds);
 
   if (questionsError) {
@@ -247,12 +247,34 @@ export const getQuizForTeacher = async (quizId, teacherId) => {
     throw makeError(500, 'Failed to load quiz. Please try again.', 'Failed to load questions.');
   }
 
+  const conceptIds = [...new Set((questions || []).map((q) => q.concept_id).filter(Boolean))];
+  const conceptNameById = new Map();
+  if (conceptIds.length > 0) {
+    const { data: concepts, error: conceptsErr } = await supabaseAdmin
+      .from('concepts')
+      .select('id, name')
+      .in('id', conceptIds);
+
+    if (conceptsErr) {
+      console.error('[quizService.getQuizForTeacher] concepts DB error:', conceptsErr);
+      throw makeError(500, 'Failed to load quiz. Please try again.', 'Failed to load concepts.');
+    }
+
+    for (const c of concepts || []) {
+      conceptNameById.set(c.id, c.name);
+    }
+  }
+
   const questionById = new Map((questions || []).map((q) => [q.id, q]));
   const orderedQuestions = links
     .map((link) => {
       const q = questionById.get(link.question_id);
       if (!q) return null;
-      return { ...q, position: link.position };
+      return {
+        ...q,
+        concept_name: q.concept_id ? (conceptNameById.get(q.concept_id) ?? null) : null,
+        position: link.position,
+      };
     })
     .filter(Boolean);
 

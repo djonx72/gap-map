@@ -9,6 +9,15 @@ import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import GapMapLogo from '../components/common/GapMapLogo.jsx'
 import { createClass } from '../services/classApi.js'
 
+const SUBJECT_SUGGESTIONS = [
+  'Mathematics',
+  'Maths',
+  'Core Mathematics',
+  'Integrated Science',
+  'Science',
+  'General Science',
+]
+
 export default function CreateClassPage() {
   const navigate = useNavigate()
 
@@ -74,8 +83,15 @@ export default function CreateClassPage() {
             value={subject}
             onChange={e => setSubject(e.target.value)}
             placeholder="e.g. Mathematics"
+            list="subject-suggestions"
+            helperText="Pick a suggested subject to unlock concept-level insights."
             required
           />
+          <datalist id="subject-suggestions">
+            {SUBJECT_SUGGESTIONS.map((s) => (
+              <option key={s} value={s} />
+            ))}
+          </datalist>
 
           <div className="pt-2">
             <Button type="submit" loading={loading} className="w-full">

@@ -1,8 +1,9 @@
 // backend/ai/analyseAnswer.js
-// Main AI diagnostic function invoked by submissionService.processQuizSubmission.
+// Main AI diagnostic function invoked by the analysis worker (and tryGradeLocally by submissionService).
 
 import { getProvider } from './providers/index.js';
 import { gradeMcq } from './gradeMcq.js';
+import { assignConceptCodes, mapConcept } from './conceptMapping.js';
 
 const MCQ_CORRECT_EXPLANATION = 'Correct — well done.';
 const MCQ_CORRECT_TEACHER_REPORT = 'Answered correctly (graded automatically).';
@@ -26,17 +27,21 @@ const MCQ_WRONG_FALLBACK_TEACHER_REPORT =
  */
 function tryGradeLocally(submission) {
   const submission_id = submission?.submission_id ?? null;
+  const questionConceptId = submission?.question_concept_id ?? null;
 
   // Guard: handle empty or blank student answers first
   if (!submission?.student_answer || String(submission.student_answer).trim() === '') {
     return {
       submission_id,
-      is_correct:       false,
-      root_gap:         'No answer submitted',
-      explanation:      'It looks like you did not submit an answer. Give it a try — there are no wrong attempts!',
-      next_step:        'Try writing down what you know about this topic, even if you are unsure.',
-      teacher_report:   'Student submitted a blank answer. No diagnostic possible. Follow up to check if there was a technical issue or if the student chose not to attempt the question.',
-      confidence_score: 1.00
+      is_correct:        false,
+      root_gap:          'No answer submitted',
+      explanation:       'It looks like you did not submit an answer. Give it a try — there are no wrong attempts!',
+      next_step:         'Try writing down what you know about this topic, even if you are unsure.',
+      teacher_report:    'Student submitted a blank answer. No diagnostic possible. Follow up to check if there was a technical issue or if the student chose not to attempt the question.',
+      confidence_score:  1.00,
+      concept_id:        questionConceptId,
+      concept_flagged:   false,
+      suggested_concept: null,
     };
   }
 
@@ -50,24 +55,30 @@ function tryGradeLocally(submission) {
     if (verdict === 'correct') {
       return {
         submission_id,
-        is_correct:       true,
-        root_gap:         null,
-        explanation:      MCQ_CORRECT_EXPLANATION,
-        next_step:        null,
-        teacher_report:   MCQ_CORRECT_TEACHER_REPORT,
-        confidence_score: 1.00
+        is_correct:        true,
+        root_gap:          null,
+        explanation:       MCQ_CORRECT_EXPLANATION,
+        next_step:         null,
+        teacher_report:    MCQ_CORRECT_TEACHER_REPORT,
+        confidence_score:  1.00,
+        concept_id:        questionConceptId,
+        concept_flagged:   false,
+        suggested_concept: null,
       };
     }
 
     if (verdict === 'invalid') {
       return {
         submission_id,
-        is_correct:       false,
-        root_gap:         null,
-        explanation:      MCQ_INVALID_EXPLANATION,
-        next_step:        null,
-        teacher_report:   MCQ_INVALID_TEACHER_REPORT,
-        confidence_score: 1.00
+        is_correct:        false,
+        root_gap:          null,
+        explanation:       MCQ_INVALID_EXPLANATION,
+        next_step:         null,
+        teacher_report:    MCQ_INVALID_TEACHER_REPORT,
+        confidence_score:  1.00,
+        concept_id:        questionConceptId,
+        concept_flagged:   false,
+        suggested_concept: null,
       };
     }
   }
@@ -76,20 +87,60 @@ function tryGradeLocally(submission) {
 }
 
 /**
+ * Strips transient `concept_code` from parsed provider results and attaches
+ * mapped `concept_id`, `concept_flagged`, and `suggested_concept`.
+ */
+function finalizeProviderResult({
+  submission_id,
+  rawResult,
+  forceIncorrect = false,
+  questionConceptId = null,
+  codeToId,
+  hasList,
+}) {
+  const { concept_code, suggested_concept, ...rest } = rawResult;
+  const isCorrect = forceIncorrect ? false : Boolean(rest.is_correct);
+
+  const mapped = isCorrect
+    ? {
+        concept_id: questionConceptId,
+        concept_flagged: false,
+        suggested_concept: null,
+      }
+    : mapConcept({
+        code: concept_code ?? null,
+        suggested: suggested_concept ?? null,
+        codeToId,
+        hasList,
+      });
+
+  return {
+    submission_id,
+    ...rest,
+    is_correct: isCorrect,
+    concept_id: mapped.concept_id,
+    concept_flagged: mapped.concept_flagged,
+    suggested_concept: mapped.suggested_concept,
+  };
+}
+
+/**
  * Analyses a student's answer and returns a diagnostic result.
  *
  * @param {Object} submission
- * @param {string} [submission.submission_id] - Optional submission UUID, passed through untouched in the result.
- * @param {string} submission.subject        - e.g. 'Mathematics'
- * @param {string} submission.topic          - e.g. 'Linear Equations'
- * @param {string} submission.difficulty     - 'easy' | 'medium' | 'hard'
- * @param {string} submission.question       - Full question text
- * @param {string} submission.correct_answer - Teacher's correct answer / model answer
- * @param {string} submission.student_answer - What the student wrote
- * @param {string} submission.question_type  - 'mcq' | 'short' | 'long' | 'math'
- * @param {Array}  submission.options        - MCQ only: array of 4 option strings [A, B, C, D]
+ * @param {string} [submission.submission_id]       - Optional submission UUID, passed through untouched in the result.
+ * @param {string} submission.subject               - e.g. 'Mathematics'
+ * @param {string} submission.topic                 - e.g. 'Linear Equations'
+ * @param {string} submission.difficulty            - 'easy' | 'medium' | 'hard'
+ * @param {string} submission.question              - Full question text
+ * @param {string} submission.correct_answer        - Teacher's correct answer / model answer
+ * @param {string} submission.student_answer        - What the student wrote
+ * @param {string} submission.question_type         - 'mcq' | 'short' | 'long' | 'math'
+ * @param {Array}  submission.options               - MCQ only: array of 4 option strings [A, B, C, D]
+ * @param {string} [submission.question_concept_id] - Optional concept UUID the question tests
+ * @param {Object} [submission.concept_context]     - Optional { concepts, byId, prerequisitesById } from loadConceptContext
  *
- * @returns {Object} { submission_id, is_correct, root_gap, explanation, next_step, teacher_report, confidence_score }
+ * @returns {Object} { submission_id, is_correct, root_gap, explanation, next_step, teacher_report, confidence_score, concept_id, concept_flagged, suggested_concept }
  */
 async function analyseAnswer(submission) {
   const VALID_TYPES = ['mcq', 'short', 'long', 'math'];
@@ -97,6 +148,7 @@ async function analyseAnswer(submission) {
 
   // FIX: Extract submission_id so all return paths have it defined
   const submission_id = submission.submission_id ?? null;
+  const questionConceptId = submission.question_concept_id ?? null;
 
   // Validate required fields
   const required = ['subject', 'topic', 'difficulty', 'question',
@@ -130,6 +182,22 @@ async function analyseAnswer(submission) {
     return localResult;
   }
 
+  // Assign deterministic short codes (C1, C2, ...) per request when concept_context has concepts
+  const { hasList, entries, codeToId, entryById } = assignConceptCodes(submission.concept_context);
+  let providerInput = submission;
+  if (hasList) {
+    const questionConcept =
+      questionConceptId && entryById.has(questionConceptId)
+        ? entryById.get(questionConceptId)
+        : null;
+    const { concept_context: _ctx, question_concept_id: _qcid, ...safeSubmission } = submission;
+    providerInput = {
+      ...safeSubmission,
+      concept_list: entries,
+      ...(questionConcept ? { question_concept: questionConcept } : {}),
+    };
+  }
+
   // MCQ path for remaining non-local verdicts ('incorrect' or 'ungradable')
   if (submission.question_type === 'mcq') {
     const verdict = gradeMcq({
@@ -145,23 +213,33 @@ async function analyseAnswer(submission) {
     } else if (verdict === 'incorrect') {
       try {
         const result = await getProvider().analyse({
-          ...submission,
+          ...providerInput,
           known_is_correct: false,
         });
 
         // Deterministic verdict cannot be flipped by the AI model
-        return { submission_id, ...result, is_correct: false };
+        return finalizeProviderResult({
+          submission_id,
+          rawResult: result,
+          forceIncorrect: true,
+          questionConceptId,
+          codeToId,
+          hasList,
+        });
       } catch (err) {
         console.error('[AI Engine] Error analysing submission:', err.message);
 
         return {
           submission_id,
-          is_correct:       false,
-          root_gap:         null,
-          explanation:      MCQ_WRONG_FALLBACK_EXPLANATION,
-          next_step:        null,
-          teacher_report:   MCQ_WRONG_FALLBACK_TEACHER_REPORT,
-          confidence_score: 1.00
+          is_correct:        false,
+          root_gap:          null,
+          explanation:       MCQ_WRONG_FALLBACK_EXPLANATION,
+          next_step:         null,
+          teacher_report:    MCQ_WRONG_FALLBACK_TEACHER_REPORT,
+          confidence_score:  1.00,
+          concept_id:        questionConceptId,
+          concept_flagged:   false,
+          suggested_concept: null,
         };
       }
     }
@@ -169,9 +247,16 @@ async function analyseAnswer(submission) {
 
   try {
     // Delegate prompt building, model call (with retries), and response parsing to the AI provider
-    const result = await getProvider().analyse(submission);
+    const result = await getProvider().analyse(providerInput);
 
-    return { submission_id, ...result };
+    return finalizeProviderResult({
+      submission_id,
+      rawResult: result,
+      forceIncorrect: false,
+      questionConceptId,
+      codeToId,
+      hasList,
+    });
 
   } catch (err) {
     // Log generic error message only — never expose raw details to frontend
@@ -179,13 +264,16 @@ async function analyseAnswer(submission) {
 
     const fallback = {
       submission_id,
-      is_correct:       false,
-      root_gap:         'Unable to diagnose — AI engine error',
-      explanation:      'We could not analyse your answer right now. Your teacher has been notified.',
-      next_step:        null,
-      teacher_report:   'AI engine failed to analyse this submission. Please try again or contact support.',
-      confidence_score: 0.00,
-      ai_failed:        true
+      is_correct:        false,
+      root_gap:          'Unable to diagnose — AI engine error',
+      explanation:       'We could not analyse your answer right now. Your teacher has been notified.',
+      next_step:         null,
+      teacher_report:    'AI engine failed to analyse this submission. Please try again or contact support.',
+      confidence_score:  0.00,
+      concept_id:        null,
+      concept_flagged:   false,
+      suggested_concept: null,
+      ai_failed:         true,
     };
 
     // Attach non-enumerable provider error metadata for the background worker

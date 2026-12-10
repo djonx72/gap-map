@@ -1,5 +1,6 @@
 import supabaseAdmin from '../lib/supabaseAdmin.js';
 import { verifyStudentEnrollment } from './classService.js';
+import { resolveConceptSubject } from './conceptService.js';
 
 export const verifyClassOwnership = async (classId, teacherId) => {
   const { data, error } = await supabaseAdmin
@@ -28,7 +29,62 @@ export const verifyClassOwnership = async (classId, teacherId) => {
 export const createQuestion = async (teacherId, classId, questionData) => {
   await verifyClassOwnership(classId, teacherId);
 
-  const { topic, type, difficulty, content, correct_answer, options, explanation } = questionData;
+  const { topic, type, difficulty, content, correct_answer, options, explanation, concept_id } = questionData;
+
+  let resolvedConceptName = null;
+  if (concept_id) {
+    const { data: cls, error: classErr } = await supabaseAdmin
+      .from('classes')
+      .select('id, subject')
+      .eq('id', classId)
+      .maybeSingle();
+
+    if (classErr || !cls) {
+      console.error('[questionService.createQuestion] class lookup error:', classErr);
+      const err = new Error('Failed to load class subject.');
+      err.statusCode = 500;
+      err.publicMessage = 'Failed to create question. Please try again.';
+      throw err;
+    }
+
+    const resolvedSubject = await resolveConceptSubject(cls.subject);
+    if (!resolvedSubject) {
+      const err = new Error("Class subject has no concept list.");
+      err.statusCode = 400;
+      err.publicMessage = "This class's subject has no concept list.";
+      throw err;
+    }
+
+    const { data: conceptRow, error: conceptErr } = await supabaseAdmin
+      .from('concepts')
+      .select('id, subject, name')
+      .eq('id', concept_id)
+      .maybeSingle();
+
+    if (conceptErr) {
+      console.error('[questionService.createQuestion] concept lookup error:', conceptErr);
+      const err = new Error('Failed to verify concept.');
+      err.statusCode = 500;
+      err.publicMessage = 'Failed to create question. Please try again.';
+      throw err;
+    }
+
+    if (!conceptRow) {
+      const err = new Error('Concept not found.');
+      err.statusCode = 400;
+      err.publicMessage = 'Selected concept was not found.';
+      throw err;
+    }
+
+    if (conceptRow.subject !== resolvedSubject) {
+      const err = new Error('Concept subject mismatch.');
+      err.statusCode = 400;
+      err.publicMessage = 'Selected concept does not belong to this class subject.';
+      throw err;
+    }
+
+    resolvedConceptName = conceptRow.name;
+  }
 
   const { data, error } = await supabaseAdmin
     .from('questions')
@@ -42,6 +98,7 @@ export const createQuestion = async (teacherId, classId, questionData) => {
       correct_answer,
       options: type === 'mcq' ? options : null,
       explanation: explanation ?? null,
+      concept_id: concept_id ?? null,
     }])
     .select()
     .single();
@@ -54,7 +111,10 @@ export const createQuestion = async (teacherId, classId, questionData) => {
     throw err;
   }
 
-  return data;
+  return {
+    ...data,
+    concept_name: resolvedConceptName,
+  };
 };
 
 export const getClassQuestions = async (classId, userId) => {
@@ -62,7 +122,7 @@ export const getClassQuestions = async (classId, userId) => {
 
   const { data, error } = await supabaseAdmin
     .from('questions')
-    .select('id, class_id, teacher_id, topic, type, difficulty, content, correct_answer, options, explanation, created_at')
+    .select('id, class_id, teacher_id, topic, type, difficulty, content, correct_answer, options, explanation, concept_id, created_at')
     .eq('class_id', classId)
     .order('created_at', { ascending: false });
 
@@ -74,7 +134,33 @@ export const getClassQuestions = async (classId, userId) => {
     throw err;
   }
 
-  return data || [];
+  const rows = data || [];
+  const conceptIds = [...new Set(rows.map((q) => q.concept_id).filter(Boolean))];
+  const conceptNameById = new Map();
+
+  if (conceptIds.length > 0) {
+    const { data: concepts, error: conceptsErr } = await supabaseAdmin
+      .from('concepts')
+      .select('id, name')
+      .in('id', conceptIds);
+
+    if (conceptsErr) {
+      console.error('[questionService.getClassQuestions] concepts DB error:', conceptsErr);
+      const err = new Error('Failed to fetch concepts.');
+      err.statusCode = 500;
+      err.publicMessage = 'Failed to fetch questions. Please try again.';
+      throw err;
+    }
+
+    for (const c of concepts || []) {
+      conceptNameById.set(c.id, c.name);
+    }
+  }
+
+  return rows.map((q) => ({
+    ...q,
+    concept_name: q.concept_id ? (conceptNameById.get(q.concept_id) ?? null) : null,
+  }));
 };
 
 /**

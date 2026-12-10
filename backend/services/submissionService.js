@@ -83,7 +83,7 @@ export const processQuizSubmission = async (studentId, quizId, answers) => {
   const [questionsRes, classRes, existingSubsRes] = await Promise.all([
     supabaseAdmin
       .from('questions')
-      .select('id, class_id, topic, type, difficulty, content, correct_answer, options, explanation')
+      .select('id, class_id, topic, type, difficulty, content, correct_answer, options, explanation, concept_id')
       .in('id', questionIds),
     supabaseAdmin
       .from('classes')
@@ -219,6 +219,7 @@ export const processQuizSubmission = async (studentId, quizId, answers) => {
         question_type: question.type,
         options: question.options || [],
         question_explanation: question.explanation || null,
+        question_concept_id: question.concept_id ?? null,
       });
 
       if (localResult) {
@@ -230,6 +231,9 @@ export const processQuizSubmission = async (studentId, quizId, answers) => {
           next_step: localResult.next_step ?? null,
           teacher_report: localResult.teacher_report,
           confidence_score: localResult.confidence_score,
+          concept_id: localResult.concept_id ?? null,
+          concept_flagged: Boolean(localResult.concept_flagged),
+          suggested_concept: localResult.suggested_concept ?? null,
         });
         jobsToInsert.push({ submission_id: sub.id, status: 'done' });
         localProfileUpdates.push({
@@ -465,7 +469,7 @@ export const getStudentQuizResults = async (quizId, studentId) => {
   const [questionsRes, submissionsRes] = await Promise.all([
     supabaseAdmin
       .from('questions')
-      .select('id, topic, type, content')
+      .select('id, topic, type, content, concept_id')
       .in('id', questionIds),
     supabaseAdmin
       .from('submissions')
@@ -495,7 +499,7 @@ export const getStudentQuizResults = async (quizId, studentId) => {
   const [analysesRes, jobsRes] = await Promise.all([
     supabaseAdmin
       .from('ai_analyses')
-      .select('submission_id, is_correct, root_gap, explanation, next_step, confidence_score')
+      .select('submission_id, is_correct, root_gap, explanation, next_step, confidence_score, concept_id')
       .in('submission_id', submissionIds),
     supabaseAdmin
       .from('analysis_jobs')
@@ -517,6 +521,37 @@ export const getStudentQuizResults = async (quizId, studentId) => {
   const submissionByQuestionId = new Map(submissions.map((s) => [s.question_id, s]));
   const analysisBySubmissionId = new Map((analysesRes.data || []).map((a) => [a.submission_id, a]));
   const jobBySubmissionId = new Map((jobsRes.data || []).map((j) => [j.submission_id, j]));
+
+  // 4. Batch-load concept names in ONE query for all referenced concept_ids
+  const conceptIdsToFetch = new Set();
+  for (const link of links) {
+    const question = questionById.get(link.question_id);
+    if (!question) continue;
+    const submission = submissionByQuestionId.get(question.id);
+    if (!submission) continue;
+    const analysis = analysisBySubmissionId.get(submission.id);
+    const effectiveConceptId = analysis?.concept_id ?? question.concept_id ?? null;
+    if (effectiveConceptId) {
+      conceptIdsToFetch.add(effectiveConceptId);
+    }
+  }
+
+  const conceptNameById = new Map();
+  if (conceptIdsToFetch.size > 0) {
+    const { data: conceptRows, error: conceptsError } = await supabaseAdmin
+      .from('concepts')
+      .select('id, name')
+      .in('id', [...conceptIdsToFetch]);
+
+    if (conceptsError) {
+      console.error('[submissionService.getStudentQuizResults] concepts DB error:', conceptsError);
+      throw makeError(500, 'Failed to load your quiz results. Please try again.');
+    }
+
+    for (const c of conceptRows || []) {
+      conceptNameById.set(c.id, c.name);
+    }
+  }
 
   const results = [];
   for (const link of links) {
@@ -543,6 +578,7 @@ export const getStudentQuizResults = async (quizId, studentId) => {
     const analysisAvailable = status === 'done' && Boolean(analysis) && isUsableAnalysis(analysis);
 
     if (analysisAvailable) {
+      const effectiveConceptId = analysis.concept_id ?? question.concept_id ?? null;
       results.push({
         question_id: question.id,
         question_text: question.content,
@@ -553,6 +589,7 @@ export const getStudentQuizResults = async (quizId, studentId) => {
         analysis_available: true,
         is_correct: analysis.is_correct,
         root_gap: analysis.root_gap,
+        concept_name: effectiveConceptId ? (conceptNameById.get(effectiveConceptId) ?? null) : null,
         explanation: analysis.explanation,
         next_step: analysis.next_step ?? null,
         confidence_score:
@@ -571,6 +608,7 @@ export const getStudentQuizResults = async (quizId, studentId) => {
         analysis_available: false,
         is_correct: null,
         root_gap: null,
+        concept_name: null,
         explanation: null,
         next_step: null,
         confidence_score: null,

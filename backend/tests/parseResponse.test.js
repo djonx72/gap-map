@@ -20,6 +20,8 @@ describe('parseResponse', () => {
       next_step: null,
       teacher_report: 'Student added 3 instead of subtracting 3 when isolating x. Review inverse operations.',
       confidence_score: 0.92,
+      concept_code: null,
+      suggested_concept: null,
     });
   });
 
@@ -34,6 +36,8 @@ describe('parseResponse', () => {
       next_step: null,
       teacher_report: 'Student added 3 instead of subtracting 3 when isolating x. Review inverse operations.',
       confidence_score: 0.92,
+      concept_code: null,
+      suggested_concept: null,
     });
   });
 
@@ -124,5 +128,43 @@ describe('parseResponse', () => {
       })
     );
     expect(rightWithNext.next_step).toBeNull();
+  });
+
+  it('parses concept_code and cleans suggested_concept (trimmed, control chars stripped, max 80 chars)', () => {
+    const withCode = parseResponse(
+      JSON.stringify({
+        ...validPayload,
+        concept_code: '  C12 ',
+        suggested_concept: null,
+      })
+    );
+    expect(withCode.concept_code).toBe('C12');
+    expect(withCode.suggested_concept).toBeNull();
+
+    const longSuggestion = `  \x00\x07Solving\nquadratic\t${'x'.repeat(100)}  `;
+    const withSuggested = parseResponse(
+      JSON.stringify({
+        ...validPayload,
+        concept_code: null,
+        suggested_concept: longSuggestion,
+      })
+    );
+    expect(withSuggested.concept_code).toBeNull();
+    expect(withSuggested.suggested_concept.length).toBeLessThanOrEqual(80);
+    expect(withSuggested.suggested_concept).not.toMatch(/[\x00-\x1F\x7F]/);
+    expect(withSuggested.suggested_concept.startsWith('Solving quadratic')).toBe(true);
+  });
+
+  it('clears concept_code and suggested_concept when is_correct is true', () => {
+    const result = parseResponse(
+      JSON.stringify({
+        ...validPayload,
+        is_correct: true,
+        concept_code: 'C5',
+        suggested_concept: 'Should not appear',
+      })
+    );
+    expect(result.concept_code).toBeNull();
+    expect(result.suggested_concept).toBeNull();
   });
 });

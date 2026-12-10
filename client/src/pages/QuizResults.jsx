@@ -328,14 +328,21 @@ export default function QuizResults() {
                   </div>
                 ) : (
                   <div className="rounded-lg p-5 flex flex-col gap-4 bg-muted-surface border border-muted-border">
-                    {result.root_gap && (
+                    {(result.root_gap || result.concept_name) && (
                       <div>
                         <h4 className="text-xs font-semibold uppercase tracking-wider mb-1.5 text-slate">
                           Area to review
                         </h4>
-                        <p className="text-sm font-semibold text-ink">
-                          {result.root_gap}
-                        </p>
+                        {result.root_gap && (
+                          <p className="text-sm font-semibold text-ink">
+                            {result.root_gap}
+                          </p>
+                        )}
+                        {result.concept_name && (
+                          <p className="text-xs text-slate mt-1">
+                            Concept: {result.concept_name}
+                          </p>
+                        )}
                       </div>
                     )}
 

@@ -18,6 +18,11 @@ describe('Exposure check: pre-submission and student endpoints', () => {
     const cls = db.makeClass({ teacher_id: teacher.id, school_id: school.id });
     db.enrollStudent(cls.id, student.id);
 
+    const taggedConcept = db.makeConcept({
+      subject: 'Mathematics',
+      name: 'SENTINEL_CONCEPT_FRACTIONS',
+    });
+
     const qMcq = db.makeQuestion({
       class_id: cls.id,
       teacher_id: teacher.id,
@@ -27,6 +32,7 @@ describe('Exposure check: pre-submission and student endpoints', () => {
       options: ['1/4', '1/2', '3/4', '1'],
       correct_answer: '3/4',
       explanation: 'SENTINEL_QUESTION_EXPLANATION_MCQ',
+      concept_id: taggedConcept.id,
     });
 
     const qShort = db.makeQuestion({
@@ -37,6 +43,7 @@ describe('Exposure check: pre-submission and student endpoints', () => {
       content: 'Solve 2x = 10',
       correct_answer: 'SENTINEL_CORRECT_ANSWER_SHORT',
       explanation: 'SENTINEL_QUESTION_EXPLANATION_SHORT',
+      concept_id: taggedConcept.id,
     });
 
     const quiz = db.makeQuiz({
@@ -62,12 +69,17 @@ describe('Exposure check: pre-submission and student endpoints', () => {
       expect(q).not.toHaveProperty('correct_answer');
       expect(q).not.toHaveProperty('explanation');
       expect(q).not.toHaveProperty('teacher_report');
+      expect(q).not.toHaveProperty('concept_id');
+      expect(q).not.toHaveProperty('concept_name');
     }
     const serialized = JSON.stringify(res.body);
     expect(serialized).not.toContain('correct_answer');
     expect(serialized).not.toContain('explanation');
     expect(serialized).not.toContain('SENTINEL_QUESTION_EXPLANATION');
     expect(serialized).not.toContain('SENTINEL_CORRECT_ANSWER');
+    expect(serialized).not.toContain('SENTINEL_CONCEPT_FRACTIONS');
+    expect(serialized).not.toContain('concept_id');
+    expect(serialized).not.toContain('concept_name');
     expect(serialized).not.toContain('teacher_report');
   });
 
@@ -84,12 +96,17 @@ describe('Exposure check: pre-submission and student endpoints', () => {
       expect(q).not.toHaveProperty('correct_answer');
       expect(q).not.toHaveProperty('explanation');
       expect(q).not.toHaveProperty('teacher_report');
+      expect(q).not.toHaveProperty('concept_id');
+      expect(q).not.toHaveProperty('concept_name');
     }
     const serialized = JSON.stringify(res.body);
     expect(serialized).not.toContain('correct_answer');
     expect(serialized).not.toContain('explanation');
     expect(serialized).not.toContain('SENTINEL_QUESTION_EXPLANATION');
     expect(serialized).not.toContain('SENTINEL_CORRECT_ANSWER');
+    expect(serialized).not.toContain('SENTINEL_CONCEPT_FRACTIONS');
+    expect(serialized).not.toContain('concept_id');
+    expect(serialized).not.toContain('concept_name');
     expect(serialized).not.toContain('teacher_report');
   });
 
@@ -107,6 +124,9 @@ describe('Exposure check: pre-submission and student endpoints', () => {
     expect(serialized).not.toContain('explanation');
     expect(serialized).not.toContain('SENTINEL_QUESTION_EXPLANATION');
     expect(serialized).not.toContain('SENTINEL_CORRECT_ANSWER');
+    expect(serialized).not.toContain('SENTINEL_CONCEPT_FRACTIONS');
+    expect(serialized).not.toContain('concept_id');
+    expect(serialized).not.toContain('concept_name');
     expect(serialized).not.toContain('teacher_report');
   });
 
