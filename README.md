@@ -183,6 +183,7 @@ Version-controlled PostgreSQL migrations and Row Level Security (RLS) policies l
 7. `supabase/migrations/0007_table_grants.sql` — explicit `service_role` and minimal `authenticated` table grants (plus default privileges)
 8. `supabase/migrations/0008_revoke_excess_grants.sql` — revokes excess `anon`/`authenticated` table grants (and default privileges), retains only `SELECT` on `public.profiles` for `authenticated`, and drops the unused profile self-update policy
 9. `supabase/migrations/0009_concepts.sql` — controlled concept graph (`concepts`, `concept_prerequisites`, `subject_aliases`) and optional concept linkage on `questions` and `ai_analyses` (followed by the DRAFT seed `supabase/seeds/concepts_seed.sql`; see `supabase/seeds/README.md`)
+10. `supabase/migrations/0010_class_summaries.sql` — persisted teacher class gap reports (`class_summaries`) per `(class_id, quiz_id, group_by)` scope
 
 See `supabase/README.md` for step-by-step setup instructions, seeding an initial school, and notes on the RLS posture. Run `npm run check:migrations` in `backend/` to verify migration numbering and table coverage.
 

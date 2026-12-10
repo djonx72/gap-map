@@ -192,8 +192,28 @@ export const getTopicInsights = async (req, res, next) => {
 };
 
 /**
+ * GET /insights/:classId/report?quizId=<uuid>&groupBy=topic|concept
+ * Teacher-only latest saved class report for this scope (no AI call, not rate-limited by reportLimiter).
+ */
+export const getLatestClassReport = async (req, res, next) => {
+  try {
+    const { classId } = req.params;
+    if (!(await authorizeTeacherClassAccess(req, res, classId))) return;
+
+    const opts = parseInsightQueryOptions(req.query);
+    if (!opts.ok) return res.status(400).json({ error: opts.error });
+
+    const report = await insightsService.getLatestClassReport(classId, opts);
+    return res.status(200).json(report);
+  } catch (err) {
+    return next(err);
+  }
+};
+
+/**
  * POST /insights/:classId/report?quizId=<uuid>&groupBy=topic|concept
  * Teacher-only ranked class gap report with AI narrative (deterministic fallback on AI failure).
+ * Persists a snapshot in `class_summaries`.
  */
 export const generateClassReport = async (req, res, next) => {
   try {
@@ -203,7 +223,10 @@ export const generateClassReport = async (req, res, next) => {
     const opts = parseInsightQueryOptions(req.query);
     if (!opts.ok) return res.status(400).json({ error: opts.error });
 
-    const report = await insightsService.generateClassReport(classId, opts);
+    const report = await insightsService.generateClassReport(classId, {
+      ...opts,
+      generatedBy: req.user.id,
+    });
     return res.status(200).json(report);
   } catch (err) {
     return next(err);

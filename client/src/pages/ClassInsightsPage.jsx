@@ -21,6 +21,7 @@ import {
   getOverview,
   getHeatmap,
   getRoster,
+  getLatestReport,
   generateReport,
   retryFailedAnalyses,
 } from '../services/insightsApi.js'
@@ -139,6 +140,16 @@ export default function ClassInsightsPage() {
       setSearchParams(next, { replace: true })
     },
     [searchParams, setSearchParams]
+  )
+
+  const handleLoadLatestReport = useCallback(
+    (targetClassId) =>
+      getLatestReport({
+        classId: targetClassId,
+        quizId: quizId || undefined,
+        groupBy,
+      }),
+    [quizId, groupBy]
   )
 
   const handleGenerateReport = useCallback(
@@ -360,6 +371,9 @@ export default function ClassInsightsPage() {
 
         <ReportPanel
           classId={classId}
+          quizId={quizId}
+          groupBy={groupBy}
+          onLoadLatest={handleLoadLatestReport}
           onGenerate={handleGenerateReport}
           studentCount={overview?.students_with_submissions ?? overview?.student_count}
         />

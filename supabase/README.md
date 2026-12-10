@@ -17,6 +17,7 @@ They exist so the database can be rebuilt cleanly from scratch if the Supabase p
 | `migrations/0007_table_grants.sql` | Explicitly grants `ALL` on `public` tables, sequences, and functions (plus default privileges for future objects) to `service_role`, grants `SELECT` on `public.profiles` to `authenticated`, and grants `anon` nothing. |
 | `migrations/0008_revoke_excess_grants.sql` | Revokes all excess `public` table privileges (and default privileges) from `anon` and `authenticated`, retains only `SELECT` on `public.profiles` for `authenticated`, and drops the unused profile self-update RLS policy. |
 | `migrations/0009_concepts.sql` | Adds the controlled concept graph tables (`concepts`, `concept_prerequisites`, `subject_aliases`), seeds baseline subject aliases, adds optional `concept_id` linkage columns on `questions` and `ai_analyses` (plus `concept_flagged` and `suggested_concept`), and enables service-role-only RLS (zero policies) with explicit `service_role` grants. |
+| `migrations/0010_class_summaries.sql` | Adds `class_summaries` to persist teacher class reports per `(class_id, quiz_id, group_by)` scope with `(class_id, quiz_id, group_by, generated_at DESC)` index, service-role-only RLS (zero policies), and explicit `service_role` grant. |
 
 ---
 
@@ -33,6 +34,7 @@ Run the migrations in this order:
 7. `0007_table_grants.sql` — grants `service_role` full privileges (and default privileges) in `public`, grants `authenticated` `SELECT` on `public.profiles` only, and grants `anon` nothing.
 8. `0008_revoke_excess_grants.sql` — revokes all excess `public` table privileges (and default privileges) from `anon` and `authenticated`, keeping only `SELECT` on `public.profiles` for `authenticated`, and drops the unused profile self-update RLS policy.
 9. `0009_concepts.sql` — creates `concepts`, `concept_prerequisites`, and `subject_aliases` (seeded with baseline subject aliases), adds optional concept linkage columns on `questions` and `ai_analyses`, and enables service-role-only RLS with explicit `service_role` grants.
+10. `0010_class_summaries.sql` — creates `class_summaries` to persist teacher class reports per `(class_id, quiz_id, group_by)` scope with service-role-only RLS and explicit `service_role` grant.
 
 After applying `0009_concepts.sql`, optionally apply the **DRAFT** concept graph seed `supabase/seeds/concepts_seed.sql` (see `supabase/seeds/README.md` — needs review by a practising teacher before pilot).
 
@@ -163,6 +165,7 @@ Store school codes in uppercase (the backend normalizes codes with `.toUpperCase
 - **`schools`**: RLS is enabled with **zero policies** by design. Only the backend's `service_role` client can read or write it.
 - **`analysis_jobs`**: RLS is enabled with **zero policies** by design. It is an internal backend worker queue accessed exclusively through `service_role`.
 - **`concepts`, `concept_prerequisites`, `subject_aliases`**: RLS is enabled with **zero policies** by design. All reads and writes go through the backend's `service_role` client (exposed read-only via `GET /concepts`).
+- **`class_summaries`**: RLS is enabled with **zero policies** by design. Persisted teacher reports are read and written exclusively through the backend's `service_role` client after teacher ownership verification.
 - **`profiles`**: Users can `SELECT` and `UPDATE` their own row, but there is **deliberately no `INSERT` policy** for the anon/publishable path. Profile creation is handled exclusively by the backend via `service_role` after identity verification.
 - **`questions.correct_answer`**: Postgres RLS filters rows, not columns. Enrolled students are protected from seeing `correct_answer` at the **application layer** (explicit column selection in student-facing backend queries), not by RLS alone.
 - **`classes`, `quizzes`, `quiz_questions`, `submissions`, `ai_analyses`, `student_profiles`**: Policies exist as defense-in-depth / safety nets; in current practice, the backend accesses these via the `service_role` client.

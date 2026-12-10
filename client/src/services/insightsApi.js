@@ -64,6 +64,14 @@ export async function getTopicDetail({ accessToken, classId, key, quizId, groupB
   )
 }
 
+export async function getLatestReport({ accessToken, classId, quizId, groupBy }) {
+  const qs = buildQuery({ quizId, groupBy })
+  return apiRequest(`/insights/${encodeURIComponent(classId)}/report${qs}`, {
+    accessToken,
+    fallbackError: 'Could not load the saved class report.',
+  })
+}
+
 export async function generateReport({ accessToken, classId, quizId, groupBy }) {
   const qs = buildQuery({ quizId, groupBy })
   return apiRequest(`/insights/${encodeURIComponent(classId)}/report${qs}`, {
