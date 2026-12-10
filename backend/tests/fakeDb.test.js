@@ -227,4 +227,52 @@ describe('fakeDb', () => {
 
     expect(limited.data.map((r) => r.name)).toEqual(['Alpha']);
   });
+
+  it('supports is() for null and boolean filters (including class_summaries)', async () => {
+    const s = db.makeSchool();
+    const t = db.makeTeacher({ school_id: s.id });
+    const cls = db.makeClass({ teacher_id: t.id, school_id: s.id });
+    const quiz = db.makeQuiz({ class_id: cls.id, status: 'published' });
+
+    await db.client.from('class_summaries').insert([
+      {
+        class_id: cls.id,
+        quiz_id: null,
+        group_by: 'topic',
+        content: { headline: 'All quizzes' },
+        status: 'ready',
+        source_analysed_count: 10,
+      },
+      {
+        class_id: cls.id,
+        quiz_id: quiz.id,
+        group_by: 'topic',
+        content: { headline: 'Single quiz' },
+        status: 'fallback',
+        source_analysed_count: 5,
+      },
+    ]);
+
+    const nullQuizRes = await db.client
+      .from('class_summaries')
+      .select('id, quiz_id, content')
+      .eq('class_id', cls.id)
+      .is('quiz_id', null);
+
+    expect(nullQuizRes.error).toBeNull();
+    expect(nullQuizRes.data).toHaveLength(1);
+    expect(nullQuizRes.data[0].quiz_id).toBeNull();
+    expect(nullQuizRes.data[0].content).toEqual({ headline: 'All quizzes' });
+
+    const activeSchools = await db.client
+      .from('schools')
+      .select('id')
+      .is('is_active', true);
+    expect(activeSchools.error).toBeNull();
+    expect(activeSchools.data.some((row) => row.id === s.id)).toBe(true);
+
+    expect(() =>
+      db.client.from('class_summaries').select('id').is('quiz_id', 'not-null-or-bool')
+    ).toThrow(/only supports null, true, or false/i);
+  });
 });

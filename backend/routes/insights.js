@@ -162,8 +162,35 @@ router.get('/:classId/topic', insightsController.getTopicInsights);
 /**
  * @swagger
  * /insights/{classId}/report:
+ *   get:
+ *     summary: Fetch latest saved class report for this scope (no AI call, owning teacher only)
+ *     tags: [Insights]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: classId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *       - in: query
+ *         name: quizId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *       - in: query
+ *         name: groupBy
+ *         schema:
+ *           type: string
+ *           enum: [topic, concept]
+ *     responses:
+ *       200:
+ *         description: "Latest saved class report with staleness metadata, or { report: null }."
+ *       403:
+ *         description: Only the owning teacher can view class insights.
  *   post:
- *     summary: Generate ranked top-3 class gap report with AI narrative (deterministic fallback on AI error)
+ *     summary: Generate and save ranked top-3 class gap report with AI narrative (deterministic fallback on AI error)
  *     tags: [Insights]
  *     security:
  *       - BearerAuth: []
@@ -176,10 +203,11 @@ router.get('/:classId/topic', insightsController.getTopicInsights);
  *           format: uuid
  *     responses:
  *       200:
- *         description: Generated class report.
+ *         description: Generated and saved class report.
  *       429:
  *         description: Report generation rate limit exceeded.
  */
+router.get('/:classId/report', insightsController.getLatestClassReport);
 router.post('/:classId/report', reportLimiter, insightsController.generateClassReport);
 
 /**

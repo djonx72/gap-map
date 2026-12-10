@@ -672,4 +672,356 @@ describe('Insights routes (/insights)', () => {
     expect(overview.needs_attention[3].reasons).toEqual(['overdue_quiz']);
     expect(overview.needs_attention[3].average_accuracy).toBeNull();
   });
+
+  describe('Persisted class reports (POST & GET /insights/:classId/report)', () => {
+    function seedReportFixture() {
+      const school = db.makeSchool();
+      const teacher = db.makeTeacher({ school_id: school.id, full_name: 'Ms. Abena Owusu' });
+      const otherTeacher = db.makeTeacher({ school_id: school.id, full_name: 'Mr. Kwesi Other' });
+      const studentA = db.makeStudent({ school_id: school.id, full_name: 'Akua SecretName' });
+      const studentB = db.makeStudent({ school_id: school.id, full_name: 'Yaw SecretName' });
+
+      const cls = db.makeClass({
+        teacher_id: teacher.id,
+        school_id: school.id,
+        name: 'JHS 2A Maths',
+        subject: 'Mathematics',
+      });
+      db.enrollStudent(cls.id, studentA.id);
+      db.enrollStudent(cls.id, studentB.id);
+
+      const cFractions = db.makeConcept({ subject: 'Mathematics', name: 'Adding fractions' });
+      const q1 = db.makeQuestion({
+        class_id: cls.id,
+        teacher_id: teacher.id,
+        topic: 'Fractions',
+        content: 'Compute 1/2 + 1/3',
+        concept_id: cFractions.id,
+      });
+      const q2 = db.makeQuestion({
+        class_id: cls.id,
+        teacher_id: teacher.id,
+        topic: 'Fractions',
+        content: 'Compute 1/4 + 2/5',
+        concept_id: cFractions.id,
+      });
+      const q3 = db.makeQuestion({
+        class_id: cls.id,
+        teacher_id: teacher.id,
+        topic: 'Fractions',
+        content: 'Compute 2/3 + 1/6',
+        concept_id: cFractions.id,
+      });
+      const quiz1 = db.makeQuiz({
+        class_id: cls.id,
+        title: 'Fractions Quiz 1',
+        status: 'published',
+        question_ids: [q1.id, q2.id, q3.id],
+      });
+
+      // 5 usable analysed answers (meets REPORT_MIN_CLASS_ANSWERS=5)
+      db.makeSubmissionWithAnalysis({
+        quiz_id: quiz1.id,
+        question_id: q1.id,
+        student_id: studentA.id,
+        answer_content: 'RAW_SECRET_ANSWER_ALPHA',
+        mode: 'incorrect',
+        root_gap: 'Adding denominators directly',
+        concept_id: cFractions.id,
+      });
+      db.makeSubmissionWithAnalysis({
+        quiz_id: quiz1.id,
+        question_id: q2.id,
+        student_id: studentA.id,
+        answer_content: 'RAW_SECRET_ANSWER_BETA',
+        mode: 'incorrect',
+        root_gap: 'Adding denominators directly',
+        concept_id: cFractions.id,
+      });
+      db.makeSubmissionWithAnalysis({
+        quiz_id: quiz1.id,
+        question_id: q3.id,
+        student_id: studentA.id,
+        answer_content: 'RAW_SECRET_ANSWER_GAMMA',
+        mode: 'incorrect',
+        root_gap: 'LCM confusion',
+        concept_id: cFractions.id,
+      });
+      db.makeSubmissionWithAnalysis({
+        quiz_id: quiz1.id,
+        question_id: q1.id,
+        student_id: studentB.id,
+        answer_content: 'RAW_SECRET_ANSWER_DELTA',
+        mode: 'correct',
+      });
+      db.makeSubmissionWithAnalysis({
+        quiz_id: quiz1.id,
+        question_id: q2.id,
+        student_id: studentB.id,
+        answer_content: 'RAW_SECRET_ANSWER_EPSILON',
+        mode: 'incorrect',
+        root_gap: 'Adding denominators directly',
+        concept_id: cFractions.id,
+      });
+
+      return { school, teacher, otherTeacher, studentA, studentB, cls, quiz1, q1, q2, q3, cFractions };
+    }
+
+    it('persists POST report, returns it from GET with zero AI calls, verifies zero PII in AI prompt, and resolves former students to null', async () => {
+      const { teacher, otherTeacher, studentA, studentB, cls, q3 } = seedReportFixture();
+      const auth = `Bearer ${tokenFor(teacher)}`;
+
+      // Students and non-owning teachers get 403 on GET and POST
+      expect(
+        (await request(app).get(`/insights/${cls.id}/report`).set('Authorization', `Bearer ${tokenFor(studentA)}`)).status
+      ).toBe(403);
+      expect(
+        (await request(app).get(`/insights/${cls.id}/report`).set('Authorization', `Bearer ${tokenFor(otherTeacher)}`)).status
+      ).toBe(403);
+      expect(
+        (await request(app).post(`/insights/${cls.id}/report`).set('Authorization', `Bearer ${tokenFor(studentA)}`)).status
+      ).toBe(403);
+      expect(
+        (await request(app).post(`/insights/${cls.id}/report`).set('Authorization', `Bearer ${tokenFor(otherTeacher)}`)).status
+      ).toBe(403);
+
+      // Before any report is generated, GET returns { report: null } with zero AI calls
+      const emptyGet = await request(app)
+        .get(`/insights/${cls.id}/report`)
+        .set('Authorization', auth);
+      expect(emptyGet.status).toBe(200);
+      expect(emptyGet.body).toEqual({ report: null });
+      expect(aiMock.generateJson).not.toHaveBeenCalled();
+
+      // Mock AI response
+      aiMock.generateJson.mockResolvedValueOnce(
+        JSON.stringify({
+          headline: 'Fractions denominators need a focused 15-minute reteach.',
+          gaps: [
+            {
+              topic: 'Fractions',
+              summary: 'Most students added denominators instead of finding a common denominator.',
+              suggested_action: 'Model equivalent fractions using fraction strips.',
+            },
+          ],
+          teaching_actions: [
+            {
+              action: 'Re-teach LCM with visual bars',
+              why: 'Directly addresses adding denominators',
+              estimated_minutes: 15,
+            },
+            {
+              action: 'Guided pair practice on 3 problems',
+              why: 'Builds fluency before independent work',
+              estimated_minutes: 10,
+            },
+          ],
+          students_to_check_in_with: ['Student 1', 'Student 2', 'Student 99'],
+          warmup_question: 'Find the sum of 1/2 and 1/4 and explain why the denominator is not 6.',
+        })
+      );
+
+      // POST generates and persists
+      const postRes = await request(app)
+        .post(`/insights/${cls.id}/report`)
+        .set('Authorization', auth);
+
+      expect(postRes.status).toBe(200);
+      expect(aiMock.generateJson).toHaveBeenCalledTimes(1);
+
+      // Inspect exact AI prompt: NO student names, emails, UUIDs, or raw answers
+      const [sysPrompt, userMsg] = aiMock.generateJson.mock.calls[0];
+      const combinedPrompt = `${sysPrompt}\n${userMsg}`;
+      expect(combinedPrompt).not.toContain('Akua SecretName');
+      expect(combinedPrompt).not.toContain('Yaw SecretName');
+      expect(combinedPrompt).not.toContain(studentA.id);
+      expect(combinedPrompt).not.toContain(studentB.id);
+      expect(combinedPrompt).not.toContain('@gapmap.test');
+      expect(combinedPrompt).not.toContain('RAW_SECRET_ANSWER_');
+      expect(combinedPrompt).toContain('Student 1');
+      expect(combinedPrompt).toContain('Student 2');
+
+      expect(postRes.body.id).toBeTruthy();
+      expect(postRes.body.ai_generated).toBe(true);
+      expect(postRes.body.status).toBe('ready');
+      expect(postRes.body.headline).toBe('Fractions denominators need a focused 15-minute reteach.');
+      expect(postRes.body.teaching_actions).toHaveLength(2);
+      expect(postRes.body.warmup_question).toContain('1/2');
+      expect(postRes.body.stale).toBe(false);
+      expect(postRes.body.new_analysed_since).toBe(0);
+      // Student 1 = studentA (0% accuracy), Student 2 = studentB (50% accuracy); Student 99 dropped
+      expect(postRes.body.students_to_check_in_with).toEqual([
+        { label: 'Student 1', student_id: studentA.id, full_name: 'Akua SecretName' },
+        { label: 'Student 2', student_id: studentB.id, full_name: 'Yaw SecretName' },
+      ]);
+
+      // Stored content JSONB has IDs only, NEVER student names
+      const storedRows = await db.client.from('class_summaries').select('*').eq('class_id', cls.id);
+      expect(storedRows.data).toHaveLength(1);
+      const serializedContent = JSON.stringify(storedRows.data[0].content);
+      expect(serializedContent).not.toContain('Akua SecretName');
+      expect(serializedContent).not.toContain('Yaw SecretName');
+      expect(storedRows.data[0].content.student_label_map).toEqual({
+        'Student 1': studentA.id,
+        'Student 2': studentB.id,
+      });
+
+      // GET returns the saved report with ZERO additional AI calls
+      const getRes = await request(app)
+        .get(`/insights/${cls.id}/report`)
+        .set('Authorization', auth);
+      expect(getRes.status).toBe(200);
+      expect(aiMock.generateJson).toHaveBeenCalledTimes(1);
+      expect(getRes.body.id).toBe(postRes.body.id);
+      expect(getRes.body.headline).toBe(postRes.body.headline);
+      expect(getRes.body.stale).toBe(false);
+      expect(getRes.body.new_analysed_since).toBe(0);
+
+      // New analysed submission flips stale -> true and new_analysed_since -> 1
+      db.makeSubmissionWithAnalysis({
+        question_id: q3.id,
+        student_id: studentB.id,
+        mode: 'correct',
+      });
+      const staleGet = await request(app)
+        .get(`/insights/${cls.id}/report`)
+        .set('Authorization', auth);
+      expect(staleGet.status).toBe(200);
+      expect(staleGet.body.stale).toBe(true);
+      expect(staleGet.body.new_analysed_since).toBe(1);
+
+      // Regenerating clears stale and keeps history (2 rows in class_summaries)
+      aiMock.generateJson.mockResolvedValueOnce(
+        JSON.stringify({
+          headline: 'Updated fractions headline.',
+          gaps: [{ topic: 'Fractions', summary: 'Updated summary.', suggested_action: 'Updated action.' }],
+          teaching_actions: [{ action: 'Practice', why: 'Reinforce', estimated_minutes: 10 }],
+          students_to_check_in_with: ['Student 1', 'Student 2'],
+          warmup_question: 'What is 1/3 + 1/6?',
+        })
+      );
+      const regenRes = await request(app)
+        .post(`/insights/${cls.id}/report`)
+        .set('Authorization', auth);
+      expect(regenRes.status).toBe(200);
+      expect(regenRes.body.id).not.toBe(postRes.body.id);
+      expect(regenRes.body.stale).toBe(false);
+      expect(regenRes.body.new_analysed_since).toBe(0);
+
+      const historyRows = await db.client.from('class_summaries').select('id').eq('class_id', cls.id);
+      expect(historyRows.data).toHaveLength(2);
+
+      // Former-student resolution: unenroll studentA -> full_name resolves to null
+      await db.client
+        .from('class_enrollments')
+        .delete()
+        .eq('class_id', cls.id)
+        .eq('student_id', studentA.id);
+
+      const afterLeaveGet = await request(app)
+        .get(`/insights/${cls.id}/report`)
+        .set('Authorization', auth);
+      expect(afterLeaveGet.status).toBe(200);
+      expect(afterLeaveGet.body.students_to_check_in_with).toEqual([
+        { label: 'Student 1', student_id: studentA.id, full_name: null },
+        { label: 'Student 2', student_id: studentB.id, full_name: 'Yaw SecretName' },
+      ]);
+    });
+
+    it('keeps scopes (quizId and groupBy) completely independent', async () => {
+      const { teacher, cls, quiz1 } = seedReportFixture();
+      const auth = `Bearer ${tokenFor(teacher)}`;
+
+      aiMock.generateJson.mockResolvedValueOnce(
+        JSON.stringify({
+          headline: 'Topic all-quizzes report.',
+          gaps: [{ topic: 'Fractions', summary: 'Topic summary.', suggested_action: 'Action.' }],
+          teaching_actions: [],
+          students_to_check_in_with: ['Student 1'],
+          warmup_question: null,
+        })
+      );
+      const topicAll = await request(app)
+        .post(`/insights/${cls.id}/report?groupBy=topic`)
+        .set('Authorization', auth);
+      expect(topicAll.status).toBe(200);
+
+      // Concept mode and quiz-scoped topic mode have no report yet
+      const conceptBefore = await request(app)
+        .get(`/insights/${cls.id}/report?groupBy=concept`)
+        .set('Authorization', auth);
+      expect(conceptBefore.status).toBe(200);
+      expect(conceptBefore.body).toEqual({ report: null });
+
+      const quizBefore = await request(app)
+        .get(`/insights/${cls.id}/report?quizId=${quiz1.id}&groupBy=topic`)
+        .set('Authorization', auth);
+      expect(quizBefore.status).toBe(200);
+      expect(quizBefore.body).toEqual({ report: null });
+
+      // Generate concept-mode report
+      aiMock.generateJson.mockResolvedValueOnce(
+        JSON.stringify({
+          headline: 'Concept mode report.',
+          gaps: [{ topic: 'Adding fractions', summary: 'Concept summary.', suggested_action: 'Action.' }],
+          teaching_actions: [],
+          students_to_check_in_with: ['Student 1'],
+          warmup_question: null,
+        })
+      );
+      const conceptPost = await request(app)
+        .post(`/insights/${cls.id}/report?groupBy=concept`)
+        .set('Authorization', auth);
+      expect(conceptPost.status).toBe(200);
+      expect(conceptPost.body.group_by).toBe('concept');
+      expect(conceptPost.body.headline).toBe('Concept mode report.');
+
+      // Both scopes independently return their own latest reports
+      const topicGet = await request(app)
+        .get(`/insights/${cls.id}/report?groupBy=topic`)
+        .set('Authorization', auth);
+      const conceptGet = await request(app)
+        .get(`/insights/${cls.id}/report?groupBy=concept`)
+        .set('Authorization', auth);
+      expect(topicGet.body.id).toBe(topicAll.body.id);
+      expect(conceptGet.body.id).toBe(conceptPost.body.id);
+      expect(topicGet.body.headline).toBe('Topic all-quizzes report.');
+      expect(conceptGet.body.headline).toBe('Concept mode report.');
+    });
+
+    it('applies reportLimiter exclusively to POST and never to GET', async () => {
+      const { teacher, cls } = seedReportFixture();
+      const auth = `Bearer ${tokenFor(teacher)}`;
+
+      // 7 GET requests must all succeed with 200 (not limited by reportLimiter's max=5)
+      for (let i = 0; i < 7; i += 1) {
+        const res = await request(app)
+          .get(`/insights/${cls.id}/report`)
+          .set('Authorization', auth);
+        expect(res.status).toBe(200);
+      }
+
+      // 5 POST requests succeed (using fallback so no mock setup needed), 6th hits 429
+      aiMock.generateJson.mockRejectedValue(new Error('offline'));
+      for (let i = 0; i < 5; i += 1) {
+        const res = await request(app)
+          .post(`/insights/${cls.id}/report`)
+          .set('Authorization', auth);
+        expect(res.status).toBe(200);
+        expect(res.body.status).toBe('fallback');
+      }
+
+      const sixthPost = await request(app)
+        .post(`/insights/${cls.id}/report`)
+        .set('Authorization', auth);
+      expect(sixthPost.status).toBe(429);
+
+      // GET still works even while POST is rate-limited
+      const getWhileLimited = await request(app)
+        .get(`/insights/${cls.id}/report`)
+        .set('Authorization', auth);
+      expect(getWhileLimited.status).toBe(200);
+      expect(getWhileLimited.body.status).toBe('fallback');
+    });
+  });
 });

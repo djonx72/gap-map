@@ -1,5 +1,6 @@
 import supabaseAdmin from '../lib/supabaseAdmin.js';
 import {
+  buildAnonymousCheckInCandidates,
   buildHeatmap,
   buildOverview,
   buildRoster,
@@ -659,42 +660,233 @@ export async function getTopicInsights(
 }
 
 /**
- * Generates the teacher class gap report (top 3 code-ranked weak topics/concepts + AI narrative,
- * degrading deterministically on any AI failure).
+ * Counts usable analysed answers belonging to currently enrolled students and questions in `dataset`.
+ */
+function countUsableAnalysedAnswers(dataset) {
+  const studentIds = new Set((dataset?.students || []).map((s) => s.id));
+  const questionIds = new Set((dataset?.questions || []).map((q) => q.id));
+  let count = 0;
+  for (const ans of dataset?.answers || []) {
+    if (ans.analysed && studentIds.has(ans.student_id) && questionIds.has(ans.question_id)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * Resolves anonymous student labels ("Student 1" ..) against the stored `label -> student_id` map
+ * and the class's currently enrolled students. A student who has left the class resolves to
+ * `full_name: null` ("Former student" in the UI).
+ */
+function resolveCheckInStudents(labels, labelToStudentId, enrolledStudents) {
+  const enrolledNameById = new Map((enrolledStudents || []).map((s) => [s.id, s.full_name ?? null]));
+  const map = labelToStudentId && typeof labelToStudentId === 'object' ? labelToStudentId : {};
+  const resolved = [];
+
+  for (const label of Array.isArray(labels) ? labels : []) {
+    if (typeof label !== 'string') continue;
+    const studentId = map[label];
+    if (!studentId) continue;
+    resolved.push({
+      label,
+      student_id: studentId,
+      full_name: enrolledNameById.has(studentId) ? enrolledNameById.get(studentId) : null,
+    });
+  }
+
+  return resolved;
+}
+
+/**
+ * Generates and persists the teacher class gap report (top 3 code-ranked weak topics/concepts +
+ * AI narrative, headline, teaching actions, anonymous check-ins, and warm-up question; degrading
+ * deterministically on any AI or parse failure).
  *
  * @param {string} classId
  * @param {Object} [options]
+ * @param {string|null} [options.quizId=null]
+ * @param {'topic'|'concept'} [options.groupBy='topic']
+ * @param {string|null} [options.generatedBy=null]
  * @returns {Promise<Object>}
  */
-export async function generateClassReport(classId, { quizId = null, groupBy = 'topic' } = {}) {
+export async function generateClassReport(
+  classId,
+  { quizId = null, groupBy = 'topic', generatedBy = null } = {}
+) {
   const dataset = await loadClassDataset(classId, { quizId });
   const plan = prepareReportCandidates(dataset, { groupBy });
   const generated_at = new Date().toISOString();
 
   if (!plan.canGenerate) {
     return {
+      id: null,
       generated_at,
       group_by: groupBy,
+      status: null,
       based_on: plan.based_on,
       ai_generated: false,
       reason: plan.reason,
+      headline: null,
       gaps: [],
+      teaching_actions: [],
+      students_to_check_in_with: [],
+      warmup_question: null,
+      stale: false,
+      new_analysed_since: 0,
     };
   }
 
-  const { ai_generated, gaps } = await generateReportNarrative({
+  const { anonymousStudents, labelToStudentId } = buildAnonymousCheckInCandidates(dataset, {
+    groupBy,
+  });
+
+  const narrative = await generateReportNarrative({
     className: dataset.class.name,
     subject: dataset.class.subject,
     candidates: plan.candidates,
+    anonymousStudents,
   });
 
-  return {
-    generated_at,
-    group_by: groupBy,
+  // Store label -> student_id (IDs only, never student names) in content JSONB
+  const content = {
     based_on: plan.based_on,
-    ai_generated,
+    ai_generated: narrative.ai_generated,
     reason: null,
-    gaps,
+    headline: narrative.headline,
+    gaps: narrative.gaps,
+    teaching_actions: narrative.teaching_actions,
+    students_to_check_in_with: narrative.students_to_check_in_with,
+    student_label_map: labelToStudentId,
+    warmup_question: narrative.warmup_question,
+  };
+
+  const modelUsed = narrative.ai_generated
+    ? (process.env.GEMINI_MODEL || '').trim() || 'gemini-3.6-flash'
+    : null;
+
+  const { data: savedRow, error: insertError } = await supabaseAdmin
+    .from('class_summaries')
+    .insert({
+      class_id: classId,
+      quiz_id: quizId ?? null,
+      group_by: groupBy,
+      content,
+      status: narrative.status,
+      source_analysed_count: plan.based_on.analysed_answers,
+      model: modelUsed,
+      generated_by: generatedBy ?? null,
+      generated_at,
+    })
+    .select('id, generated_at, status, source_analysed_count')
+    .single();
+
+  if (insertError) {
+    console.error('[insightsService.generateClassReport] DB insert error:', insertError.message || insertError);
+    const err = new Error('Failed to save class report.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to save class report. Please try again.';
+    throw err;
+  }
+
+  const resolvedCheckIns = resolveCheckInStudents(
+    narrative.students_to_check_in_with,
+    labelToStudentId,
+    dataset.students
+  );
+
+  return {
+    id: savedRow.id,
+    generated_at: savedRow.generated_at ?? generated_at,
+    group_by: groupBy,
+    status: savedRow.status ?? narrative.status,
+    based_on: plan.based_on,
+    ai_generated: narrative.ai_generated,
+    reason: null,
+    headline: narrative.headline,
+    gaps: narrative.gaps,
+    teaching_actions: narrative.teaching_actions,
+    students_to_check_in_with: resolvedCheckIns,
+    warmup_question: narrative.warmup_question,
+    stale: false,
+    new_analysed_since: 0,
+  };
+}
+
+/**
+ * Loads the latest saved class report for `(classId, quizId, groupBy)` without calling the AI,
+ * resolving current enrolled student names and computing staleness against the live scope count.
+ * Returns `{ report: null }` when no report has been generated for this scope yet.
+ *
+ * @param {string} classId
+ * @param {Object} [options]
+ * @param {string|null} [options.quizId=null]
+ * @param {'topic'|'concept'} [options.groupBy='topic']
+ * @returns {Promise<Object>}
+ */
+export async function getLatestClassReport(classId, { quizId = null, groupBy = 'topic' } = {}) {
+  const dataset = await loadClassDataset(classId, { quizId });
+
+  let query = supabaseAdmin
+    .from('class_summaries')
+    .select(
+      'id, class_id, quiz_id, group_by, content, status, source_analysed_count, model, generated_by, generated_at'
+    )
+    .eq('class_id', classId)
+    .eq('group_by', groupBy);
+
+  if (quizId) {
+    query = query.eq('quiz_id', quizId);
+  } else {
+    query = query.is('quiz_id', null);
+  }
+
+  const { data: row, error } = await query
+    .order('generated_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    console.error('[insightsService.getLatestClassReport] DB error:', error.message || error);
+    const err = new Error('Failed to load class report.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to load class report. Please try again.';
+    throw err;
+  }
+
+  if (!row) {
+    return { report: null };
+  }
+
+  const currentAnalysedCount = countUsableAnalysedAnswers(dataset);
+  const sourceCount = Number(row.source_analysed_count ?? 0);
+  const new_analysed_since = Math.max(0, currentAnalysedCount - sourceCount);
+  const stale = currentAnalysedCount > sourceCount;
+
+  const storedContent = row.content && typeof row.content === 'object' ? row.content : {};
+  const resolvedCheckIns = resolveCheckInStudents(
+    storedContent.students_to_check_in_with,
+    storedContent.student_label_map,
+    dataset.students
+  );
+
+  return {
+    id: row.id,
+    generated_at: row.generated_at,
+    group_by: row.group_by,
+    status: row.status,
+    based_on: storedContent.based_on ?? { students: 0, analysed_answers: sourceCount },
+    ai_generated: Boolean(storedContent.ai_generated),
+    reason: storedContent.reason ?? null,
+    headline: storedContent.headline ?? null,
+    gaps: Array.isArray(storedContent.gaps) ? storedContent.gaps : [],
+    teaching_actions: Array.isArray(storedContent.teaching_actions)
+      ? storedContent.teaching_actions
+      : [],
+    students_to_check_in_with: resolvedCheckIns,
+    warmup_question: storedContent.warmup_question ?? null,
+    stale,
+    new_analysed_since,
   };
 }
 

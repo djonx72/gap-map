@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 /**
  * Table schemas mirroring supabase/migrations/0001_initial_schema.sql,
  * 0003_ai_analyses_unique_constraint.sql, 0004_phase1_completion_fields.sql,
- * 0005_quizzes.sql, 0006_analysis_jobs.sql, and 0009_concepts.sql.
+ * 0005_quizzes.sql, 0006_analysis_jobs.sql, 0009_concepts.sql, and 0010_class_summaries.sql.
  */
 const TABLE_SCHEMAS = {
   schools: {
@@ -157,6 +157,27 @@ const TABLE_SCHEMAS = {
     unique: [['alias']],
     defaults: () => ({}),
   },
+  class_summaries: {
+    columns: [
+      'id',
+      'class_id',
+      'quiz_id',
+      'group_by',
+      'content',
+      'status',
+      'source_analysed_count',
+      'model',
+      'generated_by',
+      'generated_at',
+    ],
+    unique: [['id']],
+    defaults: (now) => ({
+      quiz_id: null,
+      model: null,
+      generated_by: null,
+      generated_at: now(),
+    }),
+  },
 };
 
 const SUPPORTED_METHODS = new Set([
@@ -166,6 +187,7 @@ const SUPPORTED_METHODS = new Set([
   'update',
   'delete',
   'eq',
+  'is',
   'in',
   'lt',
   'lte',
@@ -598,6 +620,19 @@ export function createFakeDb() {
       eq(column, value) {
         assertColumnExists(table, column);
         state.filters.push((row) => row[column] === value);
+        return proxy;
+      },
+
+      is(column, value) {
+        assertColumnExists(table, column);
+        if (value !== null && typeof value !== 'boolean') {
+          throw new Error(`.is("${column}", value) only supports null, true, or false`);
+        }
+        if (value === null) {
+          state.filters.push((row) => row[column] === null || row[column] === undefined);
+        } else {
+          state.filters.push((row) => row[column] === value);
+        }
         return proxy;
       },
 

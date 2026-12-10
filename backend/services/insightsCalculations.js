@@ -18,6 +18,8 @@ export const INSIGHT_THRESHOLDS = Object.freeze({
 export const REPORT_MIN_CLASS_ANSWERS = 5;
 export const REPORT_MIN_TOPIC_ATTEMPTS = 3;
 export const REPORT_MAX_GAPS = 3;
+export const REPORT_MAX_CHECKIN_CANDIDATES = 8;
+export const REPORT_MAX_CHECKIN_SELECTED = 5;
 export const NEEDS_ATTENTION_MIN_ANSWERS = 3;
 
 /**
@@ -1260,4 +1262,100 @@ export function prepareReportCandidates(dataset, options = {}) {
     based_on,
     candidates,
   };
+}
+
+/**
+ * Builds up to 8 lowest-accuracy anonymous student records ("Student 1" .. "Student 8")
+ * for AI check-in recommendations, along with a deterministic server-side
+ * `label -> student_id` map.
+ *
+ * PRIVACY: `anonymousStudents` contains ONLY anonymous labels, accuracy_percent,
+ * usable-attempt count, and weakest two column labels — NEVER student names,
+ * emails, UUIDs, or raw answers.
+ *
+ * @param {Object} dataset
+ * @param {Object} [options]
+ * @param {'topic'|'concept'} [options.groupBy='topic']
+ * @returns {{
+ *   anonymousStudents: Array<{ label: string, accuracy: number, accuracy_percent: number, attempts: number, weakest_columns: string[] }>,
+ *   labelToStudentId: Record<string, string>
+ * }}
+ */
+export function buildAnonymousCheckInCandidates(dataset, options = {}) {
+  const groupBy = options.groupBy === 'concept' ? 'concept' : 'topic';
+  const strategy = options.strategy ?? createGroupingStrategy(dataset, groupBy);
+
+  const students = dataset?.students || [];
+  const questions = dataset?.questions || [];
+  const answers = dataset?.answers || [];
+
+  const studentIds = new Set(students.map((s) => s.id));
+  const questionIds = new Set(questions.map((q) => q.id));
+
+  const usableByStudent = new Map();
+  for (const ans of answers) {
+    if (!ans.analysed) continue;
+    if (!studentIds.has(ans.student_id) || !questionIds.has(ans.question_id)) continue;
+    let stat = usableByStudent.get(ans.student_id);
+    if (!stat) {
+      stat = { attempts: 0, correct: 0 };
+      usableByStudent.set(ans.student_id, stat);
+    }
+    stat.attempts += 1;
+    if (ans.is_correct === true) stat.correct += 1;
+  }
+
+  const cellsByStudent = computeStudentTopicCells(dataset, { strategy });
+  const labelByKey = new Map(strategy.columns.map((c) => [c.key, c.label]));
+
+  const ranked = [];
+  for (const student of students) {
+    const stat = usableByStudent.get(student.id);
+    if (!stat || stat.attempts === 0) continue;
+
+    const accuracy = stat.correct / stat.attempts;
+    const studentCells = cellsByStudent[student.id] || {};
+    const weakestColumns = Object.entries(studentCells)
+      .filter(([, cell]) => cell && cell.attempts > 0 && cell.accuracy !== null)
+      .sort((a, b) => {
+        if (a[1].accuracy !== b[1].accuracy) return a[1].accuracy - b[1].accuracy;
+        const labelA = labelByKey.get(a[0]) ?? a[0];
+        const labelB = labelByKey.get(b[0]) ?? b[0];
+        return labelA.localeCompare(labelB);
+      })
+      .slice(0, 2)
+      .map(([key]) => labelByKey.get(key) ?? key);
+
+    ranked.push({
+      student_id: student.id,
+      accuracy,
+      attempts: stat.attempts,
+      weakest_columns: weakestColumns,
+    });
+  }
+
+  ranked.sort(
+    (a, b) =>
+      a.accuracy - b.accuracy ||
+      b.attempts - a.attempts ||
+      String(a.student_id).localeCompare(String(b.student_id))
+  );
+
+  const selected = ranked.slice(0, REPORT_MAX_CHECKIN_CANDIDATES);
+  const anonymousStudents = [];
+  const labelToStudentId = {};
+
+  selected.forEach((item, idx) => {
+    const label = `Student ${idx + 1}`;
+    labelToStudentId[label] = item.student_id;
+    anonymousStudents.push({
+      label,
+      accuracy: item.accuracy,
+      accuracy_percent: Math.round(item.accuracy * 100),
+      attempts: item.attempts,
+      weakest_columns: item.weakest_columns,
+    });
+  });
+
+  return { anonymousStudents, labelToStudentId };
 }
