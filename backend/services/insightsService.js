@@ -421,3 +421,77 @@ export async function generateClassReport(classId) {
     gaps,
   };
 }
+
+/**
+ * Requeues all failed analysis_jobs belonging to submissions in a class so the
+ * background worker retries them automatically.
+ *
+ * @param {string} classId
+ * @returns {Promise<{ requeued: number }>}
+ */
+export async function retryFailedAnalyses(classId) {
+  const questions = await fetchAllPaginated(
+    (_batch, from, to) =>
+      supabaseAdmin
+        .from('questions')
+        .select('id')
+        .eq('class_id', classId)
+        .order('id', { ascending: true })
+        .range(from, to),
+    { context: 'insightsService.retryFailedAnalyses.questions' }
+  );
+
+  const questionIds = questions.map((q) => q.id).filter(Boolean);
+  if (questionIds.length === 0) {
+    return { requeued: 0 };
+  }
+
+  const questionBatches = chunkArray(questionIds, IN_BATCH_SIZE);
+  const submissions = await fetchAllPaginated(
+    (qBatch, from, to) =>
+      supabaseAdmin
+        .from('submissions')
+        .select('id')
+        .in('question_id', qBatch)
+        .order('id', { ascending: true })
+        .range(from, to),
+    { batches: questionBatches, context: 'insightsService.retryFailedAnalyses.submissions' }
+  );
+
+  const submissionIds = [...new Set(submissions.map((s) => s.id).filter(Boolean))];
+  if (submissionIds.length === 0) {
+    return { requeued: 0 };
+  }
+
+  const nowIso = new Date().toISOString();
+  const submissionBatches = chunkArray(submissionIds, IN_BATCH_SIZE);
+  let requeued = 0;
+
+  for (const subBatch of submissionBatches) {
+    const { data, error } = await supabaseAdmin
+      .from('analysis_jobs')
+      .update({
+        status: 'pending',
+        attempts: 0,
+        locked_at: null,
+        last_error: null,
+        run_after: nowIso,
+        updated_at: nowIso,
+      })
+      .eq('status', 'failed')
+      .in('submission_id', subBatch)
+      .select('id');
+
+    if (error) {
+      console.error('[insightsService.retryFailedAnalyses] DB error:', error.message || error);
+      const err = new Error('Failed to requeue failed analysis jobs.');
+      err.statusCode = 500;
+      err.publicMessage = 'Could not retry failed analyses right now. Please try again.';
+      throw err;
+    }
+
+    requeued += (data || []).length;
+  }
+
+  return { requeued };
+}

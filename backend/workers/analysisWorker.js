@@ -3,6 +3,7 @@ import supabaseAdmin from '../lib/supabaseAdmin.js';
 import { analyseAnswer } from '../ai/analyseAnswer.js';
 import { updateStudentProfile } from '../services/studentProfileService.js';
 import { isUsableAnalysis } from '../services/insightsCalculations.js';
+import { sendOperationalAlert } from '../lib/alerting.js';
 
 const DEFAULT_CONCURRENCY = 5;
 const MIN_CONCURRENCY = 1;
@@ -15,8 +16,11 @@ const STUCK_LOCK_MS = 2 * 60 * 1000;
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 25_000;
 
 const DEFAULT_RATE_LIMIT_DELAY_SEC = 60;
-const MAX_RATE_LIMIT_DELAY_SEC = 5 * 60; // 5 minutes
+const MAX_RATE_LIMIT_DELAY_SEC = 60 * 60; // 1 hour
+const RATE_LIMIT_BACKOFF_SECONDS = [60, 120, 300, 900, 1800, 3600]; // 1m -> 2m -> 5m -> 15m -> 30m -> 1h
 const MAX_RATE_LIMIT_RELEASES = 20;
+const RATE_LIMIT_AUTO_REQUEUE_AFTER_MS = 60 * 60 * 1000; // 1 hour before auto-retrying rate_limited failures
+const RATE_LIMIT_AUTO_REQUEUE_MAX_AGE_MS = 24 * 60 * 60 * 1000; // stop auto-retrying after 24 hours
 const CONFIG_ERROR_PAUSE_MS = 5 * 60 * 1000; // 5 minutes
 const CONFIG_ERROR_STATUSES = new Set([400, 401, 403, 404]);
 const RETRY_BACKOFF_SECONDS = [10, 30, 90];
@@ -68,11 +72,12 @@ function computeBackoffSeconds(attempts) {
   return RETRY_BACKOFF_SECONDS[index];
 }
 
-function resolveRateLimitDelaySec(retryAfterSeconds) {
+function resolveRateLimitDelaySec(retryAfterSeconds, releaseCount = 0) {
   if (typeof retryAfterSeconds === 'number' && Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0) {
     return Math.min(MAX_RATE_LIMIT_DELAY_SEC, Math.ceil(retryAfterSeconds));
   }
-  return DEFAULT_RATE_LIMIT_DELAY_SEC;
+  const index = Math.max(0, Math.min(releaseCount, RATE_LIMIT_BACKOFF_SECONDS.length - 1));
+  return RATE_LIMIT_BACKOFF_SECONDS[index] ?? DEFAULT_RATE_LIMIT_DELAY_SEC;
 }
 
 /**
@@ -163,6 +168,15 @@ export function createAnalysisWorker(options = {}) {
     options.maxRateLimitReleases,
     MAX_RATE_LIMIT_RELEASES
   );
+  const rateLimitAutoRequeueAfterMs = parsePositiveInt(
+    options.rateLimitAutoRequeueAfterMs ?? process.env.ANALYSIS_RATE_LIMIT_REQUEUE_AFTER_MS,
+    RATE_LIMIT_AUTO_REQUEUE_AFTER_MS
+  );
+  const rateLimitAutoRequeueMaxAgeMs = parsePositiveInt(
+    options.rateLimitAutoRequeueMaxAgeMs,
+    RATE_LIMIT_AUTO_REQUEUE_MAX_AGE_MS
+  );
+  const alertFn = options.sendAlert ?? sendOperationalAlert;
 
   const limit = pLimit(concurrency);
 
@@ -203,6 +217,12 @@ export function createAnalysisWorker(options = {}) {
       console.error(
         `[AnalysisWorker] AI provider configuration error (status ${status}): failing job immediately and pausing all claiming for 5 minutes until ${new Date(configPauseUntilMs).toISOString()}.`
       );
+      void alertFn({
+        event: `provider_config_error:${status}`,
+        severity: 'critical',
+        summary: `AI provider returned configuration error HTTP ${status}. Analysis claiming paused for 5 minutes.`,
+        details: { status, pauseMinutes: 5 },
+      }).catch(() => {});
     }
   }
 
@@ -236,6 +256,52 @@ export function createAnalysisWorker(options = {}) {
       console.warn(`[AnalysisWorker] Recovered ${recoveredCount} stuck processing job(s).`);
     }
     return recoveredCount;
+  }
+
+  /**
+   * Automatically requeues jobs that previously failed due to rate_limited once
+   * the cooldown window (default 1 hour) has elapsed, for up to 24 hours after
+   * creation so daily quota exhaustion self-heals without manual CLI intervention.
+   */
+  async function requeueRateLimitedJobs() {
+    const nowMs = nowFn();
+    if (nowMs < getPauseUntilMs()) {
+      return 0;
+    }
+
+    const updatedCutoffIso = new Date(nowMs - rateLimitAutoRequeueAfterMs).toISOString();
+    const oldestAllowedIso = new Date(nowMs - rateLimitAutoRequeueMaxAgeMs).toISOString();
+    const nowIso = new Date(nowMs).toISOString();
+
+    const { data, error } = await db
+      .from('analysis_jobs')
+      .update({
+        status: 'pending',
+        attempts: 0,
+        locked_at: null,
+        last_error: null,
+        run_after: nowIso,
+        updated_at: nowIso,
+      })
+      .eq('status', 'failed')
+      .eq('last_error', 'rate_limited')
+      .lte('updated_at', updatedCutoffIso)
+      .gte('created_at', oldestAllowedIso)
+      .select('id');
+
+    if (error) {
+      console.error('[AnalysisWorker] Rate-limited auto-requeue failed:', error.message || error);
+      return 0;
+    }
+
+    const requeuedCount = (data || []).length;
+    if (requeuedCount > 0) {
+      for (const row of data) {
+        rateLimitReleaseCounts.delete(row.id);
+      }
+      console.log(`[AnalysisWorker] Auto-requeued ${requeuedCount} rate-limited job(s) for retry.`);
+    }
+    return requeuedCount;
   }
 
   async function pollOnce() {
@@ -517,10 +583,10 @@ export function createAnalysisWorker(options = {}) {
             (typeof retryAfterSeconds === 'number' && Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0);
 
           if (isRateLimited) {
-            const delaySec = resolveRateLimitDelaySec(retryAfterSeconds);
+            const previousReleases = rateLimitReleaseCounts.get(job.id) || 0;
+            const delaySec = resolveRateLimitDelaySec(retryAfterSeconds, previousReleases);
             triggerRateLimitCooldown(nowMs, delaySec);
 
-            const previousReleases = rateLimitReleaseCounts.get(job.id) || 0;
             const restoredAttempts = Math.max(0, (job.attempts || 1) - 1);
 
             if (previousReleases >= maxRateLimitReleases) {
@@ -617,6 +683,15 @@ export function createAnalysisWorker(options = {}) {
       `[AnalysisWorker] Poll complete: claimed=${claimedJobs.length} done=${doneCount} retried=${retriedCount} failed=${failedCount}`
     );
 
+    if (failedCount > 0 && nowFn() >= configPauseUntilMs) {
+      void alertFn({
+        event: 'analysis_jobs_failed',
+        severity: 'warning',
+        summary: `${failedCount} AI analysis job(s) failed in the latest worker poll.`,
+        details: { claimed: claimedJobs.length, done: doneCount, retried: retriedCount, failed: failedCount },
+      }).catch(() => {});
+    }
+
     return {
       claimed: claimedJobs.length,
       done: doneCount,
@@ -677,22 +752,28 @@ export function createAnalysisWorker(options = {}) {
       `[AnalysisWorker] Started (concurrency=${concurrency}, pollMs=${pollIntervalMs}, maxAttempts=${maxAttempts}, maxRpm=${maxRpm}).`
     );
 
-    // Recover stuck jobs on startup, then begin polling immediately
-    recoverStuckJobs()
-      .catch((err) => {
+    // Recover stuck jobs and eligible rate-limited jobs on startup, then begin polling immediately
+    Promise.all([
+      recoverStuckJobs().catch((err) => {
         console.error('[AnalysisWorker] Startup recovery error:', err?.message || err);
-      })
-      .finally(() => {
-        if (running && !stopping) {
-          scheduleNextPoll(0);
-        }
-      });
+      }),
+      requeueRateLimitedJobs().catch((err) => {
+        console.error('[AnalysisWorker] Startup rate-limit auto-requeue error:', err?.message || err);
+      }),
+    ]).finally(() => {
+      if (running && !stopping) {
+        scheduleNextPoll(0);
+      }
+    });
 
-    // Periodic stuck-job recovery every 60s
+    // Periodic stuck-job recovery and rate-limited auto-requeue every 60s
     recoveryTimer = setInterval(() => {
       if (stopping || !running) return;
       recoverStuckJobs().catch((err) => {
         console.error('[AnalysisWorker] Periodic recovery error:', err?.message || err);
+      });
+      requeueRateLimitedJobs().catch((err) => {
+        console.error('[AnalysisWorker] Periodic rate-limit auto-requeue error:', err?.message || err);
       });
     }, recoveryIntervalMs);
 
@@ -752,6 +833,7 @@ export function createAnalysisWorker(options = {}) {
     stop,
     pollOnce,
     recoverStuckJobs,
+    requeueRateLimitedJobs,
     get isRunning() {
       return running;
     },
