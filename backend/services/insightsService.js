@@ -114,34 +114,52 @@ export function keepLatestSubmissions(submissions) {
 
 /**
  * Loads and normalises all class data required for teacher insights:
- *  (a) class (id, name, subject)
+ *  (a) class (id, name, subject) + optional quiz validation (when `quizId` is given)
  *  (b) enrolled students via class_enrollments -> profiles (id, full_name only)
- *  (c) class questions (id, topic, type, difficulty, content, correct_answer, options)
- *  (d) latest submission per (student_id, question_id)
- *  (e) ai_analyses for those latest submissions
+ *  (c) class (or quiz) questions (including optional `concept_id`)
+ *  (d) latest submission per (student_id, question_id), scoped to `quizId` if given
+ *  (e) ai_analyses for those latest submissions (including optional `concept_id`)
+ *  (f) one batched `concepts` lookup mapping all referenced concept IDs to names
+ *
+ * Concept attribution rule (groupBy = 'concept'):
+ *   - Wrong answers count against the diagnosed root concept (`ai_analyses.concept_id`).
+ *   - Correct answers count for the question's tagged concept (`questions.concept_id`).
+ *   - Resolved via `effective_concept_id = analysis.concept_id ?? question.concept_id ?? null`.
  *
  * All multi-row queries are paginated via `.range()` and `.in()` lists are chunked
  * into batches of 100 IDs.
  *
  * @param {string} classId
+ * @param {Object} [options]
+ * @param {string|null} [options.quizId=null]
  * @returns {Promise<Object>}
  */
-export async function loadClassDataset(classId) {
-  // (a) Class metadata
-  const { data: classRow, error: classError } = await supabaseAdmin
-    .from('classes')
-    .select('id, name, subject')
-    .eq('id', classId)
-    .maybeSingle();
+export async function loadClassDataset(classId, { quizId = null } = {}) {
+  // (a) Class metadata (and optional quiz verification)
+  const [classRes, quizRes] = await Promise.all([
+    supabaseAdmin
+      .from('classes')
+      .select('id, name, subject')
+      .eq('id', classId)
+      .maybeSingle(),
+    quizId
+      ? supabaseAdmin
+          .from('quizzes')
+          .select('id, class_id, status')
+          .eq('id', quizId)
+          .maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+  ]);
 
-  if (classError) {
-    console.error('[insightsService.loadClassDataset] class DB error:', classError.message);
+  if (classRes.error) {
+    console.error('[insightsService.loadClassDataset] class DB error:', classRes.error.message);
     const err = new Error('Failed to load class.');
     err.statusCode = 500;
     err.publicMessage = 'Failed to load class insights. Please try again.';
     throw err;
   }
 
+  const classRow = classRes.data;
   if (!classRow) {
     const err = new Error('Class not found.');
     err.statusCode = 404;
@@ -149,29 +167,90 @@ export async function loadClassDataset(classId) {
     throw err;
   }
 
-  // (b) Enrolled student IDs + (c) Class questions (both paginated)
-  const [enrollments, rawQuestions] = await Promise.all([
-    fetchAllPaginated(
-      (_batch, from, to) =>
-        supabaseAdmin
-          .from('class_enrollments')
-          .select('student_id')
-          .eq('class_id', classId)
-          .order('id', { ascending: true })
-          .range(from, to),
-      { context: 'insightsService.loadEnrollments' }
-    ),
-    fetchAllPaginated(
-      (_batch, from, to) =>
-        supabaseAdmin
-          .from('questions')
-          .select('id, topic, type, difficulty, content, correct_answer, options, created_at')
-          .eq('class_id', classId)
-          .order('id', { ascending: true })
-          .range(from, to),
-      { context: 'insightsService.loadQuestions' }
-    ),
-  ]);
+  if (quizId) {
+    if (quizRes.error) {
+      console.error('[insightsService.loadClassDataset] quiz DB error:', quizRes.error.message);
+      const err = new Error('Failed to load quiz.');
+      err.statusCode = 500;
+      err.publicMessage = 'Failed to load class insights. Please try again.';
+      throw err;
+    }
+
+    const quizRow = quizRes.data;
+    if (
+      !quizRow ||
+      quizRow.class_id !== classId ||
+      (quizRow.status !== 'published' && quizRow.status !== 'closed')
+    ) {
+      const err = new Error('Quiz not found.');
+      err.statusCode = 404;
+      err.publicMessage = 'Quiz not found.';
+      throw err;
+    }
+  }
+
+  // (b) Enrolled student IDs + (c) Class (or quiz) questions (both paginated)
+  let rawQuestions = [];
+  const enrollmentsPromise = fetchAllPaginated(
+    (_batch, from, to) =>
+      supabaseAdmin
+        .from('class_enrollments')
+        .select('student_id')
+        .eq('class_id', classId)
+        .order('id', { ascending: true })
+        .range(from, to),
+    { context: 'insightsService.loadEnrollments' }
+  );
+
+  let enrollments;
+  if (quizId) {
+    const [enr, quizQuestionLinks] = await Promise.all([
+      enrollmentsPromise,
+      fetchAllPaginated(
+        (_batch, from, to) =>
+          supabaseAdmin
+            .from('quiz_questions')
+            .select('question_id')
+            .eq('quiz_id', quizId)
+            .order('position', { ascending: true })
+            .range(from, to),
+        { context: 'insightsService.loadQuizQuestions' }
+      ),
+    ]);
+    enrollments = enr;
+
+    const quizQuestionIds = [
+      ...new Set(quizQuestionLinks.map((l) => l.question_id).filter(Boolean)),
+    ];
+    if (quizQuestionIds.length > 0) {
+      const qIdBatches = chunkArray(quizQuestionIds, IN_BATCH_SIZE);
+      rawQuestions = await fetchAllPaginated(
+        (idBatch, from, to) =>
+          supabaseAdmin
+            .from('questions')
+            .select('id, topic, type, difficulty, content, correct_answer, options, concept_id, created_at')
+            .eq('class_id', classId)
+            .in('id', idBatch)
+            .order('id', { ascending: true })
+            .range(from, to),
+        { batches: qIdBatches, context: 'insightsService.loadQuestions' }
+      );
+    }
+  } else {
+    [enrollments, rawQuestions] = await Promise.all([
+      enrollmentsPromise,
+      fetchAllPaginated(
+        (_batch, from, to) =>
+          supabaseAdmin
+            .from('questions')
+            .select('id, topic, type, difficulty, content, correct_answer, options, concept_id, created_at')
+            .eq('class_id', classId)
+            .order('id', { ascending: true })
+            .range(from, to),
+        { context: 'insightsService.loadQuestions' }
+      ),
+    ]);
+  }
 
   const studentIds = [...new Set(enrollments.map((e) => e.student_id).filter(Boolean))];
   const questions = rawQuestions.map((q) => ({
@@ -183,6 +262,7 @@ export async function loadClassDataset(classId) {
     content: q.content,
     correct_answer: q.correct_answer,
     options: q.options ?? null,
+    concept_id: q.concept_id ?? null,
     created_at: q.created_at ?? null,
   }));
   const questionIds = questions.map((q) => q.id);
@@ -209,7 +289,7 @@ export async function loadClassDataset(classId) {
 
   const enrolledProfileIds = students.map((s) => s.id);
 
-  // (d) Submissions for class questions by enrolled students (batched on both IDs + paginated)
+  // (d) Submissions for class/quiz questions by enrolled students (batched on both IDs + paginated)
   let rawSubmissions = [];
   if (questionIds.length > 0 && enrolledProfileIds.length > 0) {
     const questionBatches = chunkArray(questionIds, IN_BATCH_SIZE);
@@ -222,14 +302,17 @@ export async function loadClassDataset(classId) {
     }
 
     rawSubmissions = await fetchAllPaginated(
-      ({ qBatch, sBatch }, from, to) =>
-        supabaseAdmin
+      ({ qBatch, sBatch }, from, to) => {
+        let query = supabaseAdmin
           .from('submissions')
           .select('id, question_id, student_id, answer_content, submitted_at')
           .in('question_id', qBatch)
-          .in('student_id', sBatch)
-          .order('id', { ascending: true })
-          .range(from, to),
+          .in('student_id', sBatch);
+        if (quizId) {
+          query = query.eq('quiz_id', quizId);
+        }
+        return query.order('id', { ascending: true }).range(from, to);
+      },
       { batches: pairBatches, context: 'insightsService.loadSubmissions' }
     );
   }
@@ -246,7 +329,7 @@ export async function loadClassDataset(classId) {
           (idBatch, from, to) =>
             supabaseAdmin
               .from('ai_analyses')
-              .select('submission_id, is_correct, root_gap, explanation, teacher_report, confidence_score')
+              .select('submission_id, is_correct, root_gap, explanation, teacher_report, confidence_score, concept_id')
               .in('submission_id', idBatch)
               .order('id', { ascending: true })
               .range(from, to),
@@ -257,7 +340,34 @@ export async function loadClassDataset(classId) {
   const questionById = new Map(questions.map((q) => [q.id, q]));
   const analysisBySubmissionId = new Map(rawAnalyses.map((a) => [a.submission_id, a]));
 
-  // Normalised answer records combining question info, student answer, and usable analysis
+  // (f) One batched lookup for all referenced concept names (questions + analyses)
+  const referencedConceptIds = new Set();
+  for (const q of questions) {
+    if (q.concept_id) referencedConceptIds.add(q.concept_id);
+  }
+  for (const a of rawAnalyses) {
+    if (a.concept_id) referencedConceptIds.add(a.concept_id);
+  }
+
+  const conceptNames = {};
+  if (referencedConceptIds.size > 0) {
+    const conceptBatches = chunkArray([...referencedConceptIds], IN_BATCH_SIZE);
+    const conceptRows = await fetchAllPaginated(
+      (idBatch, from, to) =>
+        supabaseAdmin
+          .from('concepts')
+          .select('id, name')
+          .in('id', idBatch)
+          .order('id', { ascending: true })
+          .range(from, to),
+      { batches: conceptBatches, context: 'insightsService.loadConceptNames' }
+    );
+    for (const row of conceptRows) {
+      conceptNames[row.id] = row.name;
+    }
+  }
+
+  // Normalised answer records combining question info, student answer, concept attribution, and usable analysis
   const answers = [];
   for (const sub of latestSubmissions) {
     const question = questionById.get(sub.question_id);
@@ -265,6 +375,11 @@ export async function loadClassDataset(classId) {
 
     const rawAnalysis = analysisBySubmissionId.get(sub.id) || null;
     const analysed = isUsableAnalysis(rawAnalysis);
+    const questionConceptId = question.concept_id ?? null;
+    const analysisConceptId = analysed ? (rawAnalysis.concept_id ?? null) : null;
+    const effectiveConceptId = analysed
+      ? (analysisConceptId ?? questionConceptId)
+      : questionConceptId;
 
     answers.push({
       submission_id: sub.id,
@@ -274,6 +389,10 @@ export async function loadClassDataset(classId) {
       submitted_at: sub.submitted_at,
       topic: question.topic,
       topic_key: question.topic_key,
+      question_concept_id: questionConceptId,
+      analysis_concept_id: analysisConceptId,
+      effective_concept_id: effectiveConceptId,
+      concept_name: effectiveConceptId ? (conceptNames[effectiveConceptId] ?? null) : null,
       question_type: question.type,
       difficulty: question.difficulty,
       question_content: question.content,
@@ -300,6 +419,7 @@ export async function loadClassDataset(classId) {
     students,
     questions,
     answers,
+    conceptNames,
   };
 }
 
@@ -308,13 +428,14 @@ export async function loadClassDataset(classId) {
  * Avoids running `loadClassDataset` twice when ClassInsightsPage loads.
  *
  * @param {string} classId
+ * @param {Object} [options]
  * @returns {Promise<{ overview: Object, heatmap: Object }>}
  */
-export async function getClassDashboard(classId) {
-  const dataset = await loadClassDataset(classId);
+export async function getClassDashboard(classId, { quizId = null, groupBy = 'topic' } = {}) {
+  const dataset = await loadClassDataset(classId, { quizId });
   return {
-    overview: buildOverview(dataset),
-    heatmap: buildHeatmap(dataset),
+    overview: buildOverview(dataset, { groupBy }),
+    heatmap: buildHeatmap(dataset, { groupBy }),
   };
 }
 
@@ -322,22 +443,24 @@ export async function getClassDashboard(classId) {
  * Loads the class dataset and builds the teacher overview metrics.
  *
  * @param {string} classId
+ * @param {Object} [options]
  * @returns {Promise<Object>}
  */
-export async function getClassOverview(classId) {
-  const dataset = await loadClassDataset(classId);
-  return buildOverview(dataset);
+export async function getClassOverview(classId, { quizId = null, groupBy = 'topic' } = {}) {
+  const dataset = await loadClassDataset(classId, { quizId });
+  return buildOverview(dataset, { groupBy });
 }
 
 /**
- * Loads the class dataset and builds the aggregate-only students x topics heatmap.
+ * Loads the class dataset and builds the aggregate-only students x topics/concepts heatmap.
  *
  * @param {string} classId
+ * @param {Object} [options]
  * @returns {Promise<Object>}
  */
-export async function getClassHeatmap(classId) {
-  const dataset = await loadClassDataset(classId);
-  return buildHeatmap(dataset);
+export async function getClassHeatmap(classId, { quizId = null, groupBy = 'topic' } = {}) {
+  const dataset = await loadClassDataset(classId, { quizId });
+  return buildHeatmap(dataset, { groupBy });
 }
 
 /**
@@ -347,11 +470,16 @@ export async function getClassHeatmap(classId) {
  *
  * @param {string} classId
  * @param {string} studentId
+ * @param {Object} [options]
  * @returns {Promise<Object>}
  */
-export async function getStudentInsights(classId, studentId) {
-  const dataset = await loadClassDataset(classId);
-  const detail = buildStudentDetail(dataset, studentId);
+export async function getStudentInsights(
+  classId,
+  studentId,
+  { quizId = null, groupBy = 'topic' } = {}
+) {
+  const dataset = await loadClassDataset(classId, { quizId });
+  const detail = buildStudentDetail(dataset, studentId, { groupBy });
 
   if (!detail) {
     const err = new Error('Student not found in this class.');
@@ -364,42 +492,93 @@ export async function getStudentInsights(classId, studentId) {
 }
 
 /**
- * Loads the class dataset and builds the class-wide drill-down for one topic.
- * Throws a structured 404 if no question in the class matches the normalised topic key.
+ * Loads prerequisite concept names (`builds_on`) for a single concept ID.
+ */
+async function loadPrerequisiteNames(conceptId) {
+  const { data: edges, error: edgesError } = await supabaseAdmin
+    .from('concept_prerequisites')
+    .select('prerequisite_id')
+    .eq('concept_id', conceptId);
+
+  if (edgesError) {
+    console.error('[insightsService.loadPrerequisiteNames] edges DB error:', edgesError.message);
+    const err = new Error('Failed to load concept prerequisites.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to load class insights. Please try again.';
+    throw err;
+  }
+
+  const prereqIds = [...new Set((edges || []).map((e) => e.prerequisite_id).filter(Boolean))];
+  if (prereqIds.length === 0) return [];
+
+  const { data: prereqConcepts, error: conceptsError } = await supabaseAdmin
+    .from('concepts')
+    .select('id, name')
+    .in('id', prereqIds);
+
+  if (conceptsError) {
+    console.error('[insightsService.loadPrerequisiteNames] concepts DB error:', conceptsError.message);
+    const err = new Error('Failed to load prerequisite concept names.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to load class insights. Please try again.';
+    throw err;
+  }
+
+  return (prereqConcepts || [])
+    .map((c) => c.name)
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * Loads the class dataset and builds the class-wide drill-down for one topic or concept.
+ * Throws a structured 404 if no matching topic/concept exists in this class/quiz dataset.
  *
  * @param {string} classId
- * @param {string} rawTopicKey
+ * @param {string} rawKey
+ * @param {Object} [options]
  * @returns {Promise<Object>}
  */
-export async function getTopicInsights(classId, rawTopicKey) {
-  const dataset = await loadClassDataset(classId);
-  const detail = buildTopicDetail(dataset, rawTopicKey);
+export async function getTopicInsights(
+  classId,
+  rawKey,
+  { quizId = null, groupBy = 'topic' } = {}
+) {
+  const dataset = await loadClassDataset(classId, { quizId });
+  const detail = buildTopicDetail(dataset, rawKey, { groupBy });
 
   if (!detail) {
-    const err = new Error('Topic not found in this class.');
+    const label = groupBy === 'concept' ? 'Concept' : 'Topic';
+    const err = new Error(`${label} not found in this class.`);
     err.statusCode = 404;
-    err.publicMessage = 'Topic not found in this class.';
+    err.publicMessage = `${label} not found in this class.`;
     throw err;
+  }
+
+  if (groupBy === 'concept') {
+    detail.builds_on = await loadPrerequisiteNames(detail.topic.key);
   }
 
   return detail;
 }
 
 /**
- * Generates the teacher class gap report (top 3 code-ranked weak topics + AI narrative,
+ * Generates the teacher class gap report (top 3 code-ranked weak topics/concepts + AI narrative,
  * degrading deterministically on any AI failure).
  *
  * @param {string} classId
+ * @param {Object} [options]
  * @returns {Promise<Object>}
  */
-export async function generateClassReport(classId) {
-  const dataset = await loadClassDataset(classId);
-  const plan = prepareReportCandidates(dataset);
+export async function generateClassReport(classId, { quizId = null, groupBy = 'topic' } = {}) {
+  const dataset = await loadClassDataset(classId, { quizId });
+  const plan = prepareReportCandidates(dataset, { groupBy });
   const generated_at = new Date().toISOString();
 
   if (!plan.canGenerate) {
     return {
       generated_at,
+      group_by: groupBy,
       based_on: plan.based_on,
       ai_generated: false,
       reason: plan.reason,
@@ -415,6 +594,7 @@ export async function generateClassReport(classId) {
 
   return {
     generated_at,
+    group_by: groupBy,
     based_on: plan.based_on,
     ai_generated,
     reason: null,

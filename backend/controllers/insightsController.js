@@ -3,6 +3,35 @@ import * as profileService from '../services/profileService.js';
 import { verifyClassOwnership } from '../services/questionService.js';
 import * as insightsService from '../services/insightsService.js';
 
+const VALID_GROUP_BY = new Set(['topic', 'concept']);
+
+/**
+ * Parses and validates optional `quizId` and `groupBy` query params.
+ * Returns `{ ok: true, quizId, groupBy }` or `{ ok: false, error }`.
+ */
+function parseInsightQueryOptions(query) {
+  let quizId = null;
+  if (query.quizId !== undefined && query.quizId !== '') {
+    if (typeof query.quizId !== 'string' || !isValidUUID(query.quizId.trim())) {
+      return { ok: false, error: 'Invalid quizId query parameter.' };
+    }
+    quizId = query.quizId.trim();
+  }
+
+  let groupBy = 'topic';
+  if (query.groupBy !== undefined && query.groupBy !== '') {
+    if (typeof query.groupBy !== 'string' || !VALID_GROUP_BY.has(query.groupBy.trim())) {
+      return {
+        ok: false,
+        error: "Invalid groupBy query parameter. Must be 'topic' or 'concept'.",
+      };
+    }
+    groupBy = query.groupBy.trim();
+  }
+
+  return { ok: true, quizId, groupBy };
+}
+
 /**
  * Shared guard enforcing the teacher insights access order:
  *  1. Validate classId UUID (400)
@@ -34,7 +63,7 @@ async function authorizeTeacherClassAccess(req, res, classId) {
 }
 
 /**
- * GET /insights/:classId/dashboard
+ * GET /insights/:classId/dashboard?quizId=<uuid>&groupBy=topic|concept
  * Returns both overview and heatmap from a single dataset load for the owning teacher.
  */
 export const getClassDashboard = async (req, res, next) => {
@@ -42,7 +71,10 @@ export const getClassDashboard = async (req, res, next) => {
     const { classId } = req.params;
     if (!(await authorizeTeacherClassAccess(req, res, classId))) return;
 
-    const dashboard = await insightsService.getClassDashboard(classId);
+    const opts = parseInsightQueryOptions(req.query);
+    if (!opts.ok) return res.status(400).json({ error: opts.error });
+
+    const dashboard = await insightsService.getClassDashboard(classId, opts);
     return res.status(200).json(dashboard);
   } catch (err) {
     return next(err);
@@ -50,7 +82,7 @@ export const getClassDashboard = async (req, res, next) => {
 };
 
 /**
- * GET /insights/:classId/overview
+ * GET /insights/:classId/overview?quizId=<uuid>&groupBy=topic|concept
  * Returns high-level class mastery metrics for the owning teacher.
  */
 export const getClassOverview = async (req, res, next) => {
@@ -58,7 +90,10 @@ export const getClassOverview = async (req, res, next) => {
     const { classId } = req.params;
     if (!(await authorizeTeacherClassAccess(req, res, classId))) return;
 
-    const overview = await insightsService.getClassOverview(classId);
+    const opts = parseInsightQueryOptions(req.query);
+    if (!opts.ok) return res.status(400).json({ error: opts.error });
+
+    const overview = await insightsService.getClassOverview(classId, opts);
     return res.status(200).json(overview);
   } catch (err) {
     return next(err);
@@ -66,15 +101,18 @@ export const getClassOverview = async (req, res, next) => {
 };
 
 /**
- * GET /insights/:classId/heatmap
- * Returns the aggregate-only students x topics mastery grid for the owning teacher.
+ * GET /insights/:classId/heatmap?quizId=<uuid>&groupBy=topic|concept
+ * Returns the aggregate-only students x topics/concepts mastery grid for the owning teacher.
  */
 export const getClassHeatmap = async (req, res, next) => {
   try {
     const { classId } = req.params;
     if (!(await authorizeTeacherClassAccess(req, res, classId))) return;
 
-    const heatmap = await insightsService.getClassHeatmap(classId);
+    const opts = parseInsightQueryOptions(req.query);
+    if (!opts.ok) return res.status(400).json({ error: opts.error });
+
+    const heatmap = await insightsService.getClassHeatmap(classId, opts);
     return res.status(200).json(heatmap);
   } catch (err) {
     return next(err);
@@ -82,7 +120,7 @@ export const getClassHeatmap = async (req, res, next) => {
 };
 
 /**
- * GET /insights/:classId/students/:studentId
+ * GET /insights/:classId/students/:studentId?quizId=<uuid>&groupBy=topic|concept
  * Teacher-only drill-down for one student's performance and answers in this class.
  * Role check runs inside authorizeTeacherClassAccess before any class/student data is loaded.
  */
@@ -95,7 +133,10 @@ export const getStudentInsights = async (req, res, next) => {
 
     if (!(await authorizeTeacherClassAccess(req, res, classId))) return;
 
-    const detail = await insightsService.getStudentInsights(classId, studentId);
+    const opts = parseInsightQueryOptions(req.query);
+    if (!opts.ok) return res.status(400).json({ error: opts.error });
+
+    const detail = await insightsService.getStudentInsights(classId, studentId, opts);
     return res.status(200).json(detail);
   } catch (err) {
     return next(err);
@@ -103,8 +144,8 @@ export const getStudentInsights = async (req, res, next) => {
 };
 
 /**
- * GET /insights/:classId/topic?key=<topicKey>
- * Teacher-only class-wide breakdown for a single topic (accepts either key or label).
+ * GET /insights/:classId/topic?key=<topicKey|conceptId>&quizId=<uuid>&groupBy=topic|concept
+ * Teacher-only class-wide breakdown for a single topic or concept.
  */
 export const getTopicInsights = async (req, res, next) => {
   try {
@@ -118,9 +159,16 @@ export const getTopicInsights = async (req, res, next) => {
       return res.status(400).json({ error: 'A valid topic key query parameter is required.' });
     }
 
+    const opts = parseInsightQueryOptions(req.query);
+    if (!opts.ok) return res.status(400).json({ error: opts.error });
+
+    if (opts.groupBy === 'concept' && !isValidUUID(rawKey)) {
+      return res.status(400).json({ error: 'A valid concept ID key is required when groupBy is concept.' });
+    }
+
     if (!(await authorizeTeacherClassAccess(req, res, classId))) return;
 
-    const detail = await insightsService.getTopicInsights(classId, rawKey);
+    const detail = await insightsService.getTopicInsights(classId, rawKey, opts);
     return res.status(200).json(detail);
   } catch (err) {
     return next(err);
@@ -128,7 +176,7 @@ export const getTopicInsights = async (req, res, next) => {
 };
 
 /**
- * POST /insights/:classId/report
+ * POST /insights/:classId/report?quizId=<uuid>&groupBy=topic|concept
  * Teacher-only ranked class gap report with AI narrative (deterministic fallback on AI failure).
  */
 export const generateClassReport = async (req, res, next) => {
@@ -136,7 +184,10 @@ export const generateClassReport = async (req, res, next) => {
     const { classId } = req.params;
     if (!(await authorizeTeacherClassAccess(req, res, classId))) return;
 
-    const report = await insightsService.generateClassReport(classId);
+    const opts = parseInsightQueryOptions(req.query);
+    if (!opts.ok) return res.status(400).json({ error: opts.error });
+
+    const report = await insightsService.generateClassReport(classId, opts);
     return res.status(200).json(report);
   } catch (err) {
     return next(err);

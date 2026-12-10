@@ -245,4 +245,219 @@ describe('Insights routes (/insights)', () => {
     expect(byId.get(doneJobA.id).status).toBe('done');
     expect(byId.get(failedJobB.id).status).toBe('failed');
   });
+
+  it('supports quizId filter (scoped counts, rejects draft/other-class/unknown with 404) and validates invalid params with 400', async () => {
+    const school = db.makeSchool();
+    const teacherA = db.makeTeacher({ school_id: school.id });
+    const teacherB = db.makeTeacher({ school_id: school.id });
+    const student = db.makeStudent({ school_id: school.id, full_name: 'Ama Mensah' });
+
+    const classA = db.makeClass({ teacher_id: teacherA.id, school_id: school.id, subject: 'Mathematics' });
+    const classB = db.makeClass({ teacher_id: teacherB.id, school_id: school.id, subject: 'Mathematics' });
+    db.enrollStudent(classA.id, student.id);
+
+    const q1 = db.makeQuestion({ class_id: classA.id, teacher_id: teacherA.id, topic: 'Fractions', content: 'Q1' });
+    const q2 = db.makeQuestion({ class_id: classA.id, teacher_id: teacherA.id, topic: 'Algebra', content: 'Q2' });
+    const qOther = db.makeQuestion({ class_id: classB.id, teacher_id: teacherB.id, topic: 'Geometry', content: 'Q3' });
+
+    const quiz1 = db.makeQuiz({ class_id: classA.id, title: 'Quiz 1', status: 'published', question_ids: [q1.id] });
+    const quiz2 = db.makeQuiz({ class_id: classA.id, title: 'Quiz 2', status: 'closed', question_ids: [q2.id] });
+    const draftQuiz = db.makeQuiz({ class_id: classA.id, title: 'Draft Quiz', status: 'draft', question_ids: [q1.id] });
+    const otherClassQuiz = db.makeQuiz({ class_id: classB.id, title: 'Other Class', status: 'published', question_ids: [qOther.id] });
+
+    db.makeSubmissionWithAnalysis({ quiz_id: quiz1.id, question_id: q1.id, student_id: student.id, mode: 'correct' });
+    db.makeSubmissionWithAnalysis({ quiz_id: quiz2.id, question_id: q2.id, student_id: student.id, mode: 'incorrect' });
+
+    const auth = `Bearer ${tokenFor(teacherA)}`;
+
+    // Invalid query params -> 400
+    expect((await request(app).get(`/insights/${classA.id}/overview?quizId=not-a-uuid`).set('Authorization', auth)).status).toBe(400);
+    expect((await request(app).get(`/insights/${classA.id}/heatmap?groupBy=invalid`).set('Authorization', auth)).status).toBe(400);
+    expect((await request(app).get(`/insights/${classA.id}/topic?key=not-a-uuid&groupBy=concept`).set('Authorization', auth)).status).toBe(400);
+    expect((await request(app).post(`/insights/${classA.id}/report?groupBy=bogus`).set('Authorization', auth)).status).toBe(400);
+
+    // Draft, other-class, and unknown quizId -> 404 'Quiz not found.'
+    for (const badQuizId of [draftQuiz.id, otherClassQuiz.id, randomUUID()]) {
+      const res = await request(app)
+        .get(`/insights/${classA.id}/overview?quizId=${badQuizId}`)
+        .set('Authorization', auth);
+      expect(res.status).toBe(404);
+      expect(res.body.error).toBe('Quiz not found.');
+    }
+
+    // Scoped to quiz1 (published): only q1 (1 question, 1 correct -> accuracy 1.0)
+    const ov1 = await request(app)
+      .get(`/insights/${classA.id}/overview?quizId=${quiz1.id}`)
+      .set('Authorization', auth);
+    expect(ov1.status).toBe(200);
+    expect(ov1.body.question_count).toBe(1);
+    expect(ov1.body.total_analysed_answers).toBe(1);
+    expect(ov1.body.class_accuracy).toBe(1);
+
+    // Scoped to quiz2 (closed): only q2 (1 question, 1 incorrect -> accuracy 0.0)
+    const hm2 = await request(app)
+      .get(`/insights/${classA.id}/heatmap?quizId=${quiz2.id}`)
+      .set('Authorization', auth);
+    expect(hm2.status).toBe(200);
+    expect(hm2.body.topics.map((t) => t.key)).toEqual(['algebra']);
+    expect(hm2.body.students[0].cells.algebra).toEqual({
+      attempts: 1,
+      correct: 0,
+      pending: 0,
+      accuracy: 0,
+      level: 'critical',
+    });
+
+    // Students still get 403 even with quizId and groupBy params
+    const studentRes = await request(app)
+      .get(`/insights/${classA.id}/heatmap?quizId=${quiz1.id}&groupBy=concept`)
+      .set('Authorization', `Bearer ${tokenFor(student)}`);
+    expect(studentRes.status).toBe(403);
+  });
+
+  it('groupBy=concept attributes wrong->diagnosed concept, correct->question concept, neither->unclassified_count, tracks per-cell pending, and returns builds_on', async () => {
+    const school = db.makeSchool();
+    const teacher = db.makeTeacher({ school_id: school.id });
+    const student = db.makeStudent({ school_id: school.id, full_name: 'Kofi Mensah' });
+    const cls = db.makeClass({ teacher_id: teacher.id, school_id: school.id, subject: 'Mathematics' });
+    db.enrollStudent(cls.id, student.id);
+
+    const cPrereq = db.makeConcept({ subject: 'Mathematics', name: 'Equivalent fractions' });
+    const cAdd = db.makeConcept({ subject: 'Mathematics', name: 'Adding fractions' });
+    const cLinear = db.makeConcept({ subject: 'Mathematics', name: 'Solving linear equations' });
+    db.addConceptPrerequisite(cAdd.id, cPrereq.id);
+
+    // q1 tagged cAdd: student gets it WRONG, AI diagnoses root gap as cPrereq
+    const q1 = db.makeQuestion({ class_id: cls.id, teacher_id: teacher.id, topic: 'Fractions', content: 'Q1', concept_id: cAdd.id });
+    // q2 tagged cAdd: student gets it CORRECT (analysis.concept_id = null -> falls back to question.concept_id = cAdd)
+    const q2 = db.makeQuestion({ class_id: cls.id, teacher_id: teacher.id, topic: 'Fractions', content: 'Q2', concept_id: cAdd.id });
+    // q3 untagged: student gets it WRONG with analysis.concept_id = null -> unclassified_count = 1
+    const q3 = db.makeQuestion({ class_id: cls.id, teacher_id: teacher.id, topic: 'Misc', content: 'Q3', concept_id: null });
+    // q4 tagged cLinear: pending analysis -> cell has attempts: 0, pending: 1, level: 'none'
+    const q4 = db.makeQuestion({ class_id: cls.id, teacher_id: teacher.id, topic: 'Algebra', content: 'Q4', concept_id: cLinear.id });
+
+    const quiz = db.makeQuiz({
+      class_id: cls.id,
+      status: 'published',
+      question_ids: [q1.id, q2.id, q3.id, q4.id],
+    });
+
+    db.makeSubmissionWithAnalysis({
+      quiz_id: quiz.id,
+      question_id: q1.id,
+      student_id: student.id,
+      mode: 'incorrect',
+      analysis: { concept_id: cPrereq.id, root_gap: 'Could not find common denominator' },
+    });
+    db.makeSubmissionWithAnalysis({
+      quiz_id: quiz.id,
+      question_id: q2.id,
+      student_id: student.id,
+      mode: 'correct',
+      analysis: { concept_id: null },
+    });
+    db.makeSubmissionWithAnalysis({
+      quiz_id: quiz.id,
+      question_id: q3.id,
+      student_id: student.id,
+      mode: 'incorrect',
+      analysis: { concept_id: null, root_gap: 'Unmapped mistake' },
+    });
+    db.makeSubmissionWithAnalysis({
+      quiz_id: quiz.id,
+      question_id: q4.id,
+      student_id: student.id,
+      mode: 'pending',
+    });
+
+    const auth = `Bearer ${tokenFor(teacher)}`;
+
+    // 1. Heatmap in concept mode
+    db.resetCallCount();
+    const hm = await request(app)
+      .get(`/insights/${cls.id}/heatmap?groupBy=concept`)
+      .set('Authorization', auth);
+    expect(hm.status).toBe(200);
+    expect(hm.body.group_by).toBe('concept');
+    expect(hm.body.unclassified_count).toBe(1);
+    expect(hm.body.pending_analysis_count).toBe(1);
+    expect(hm.body.topics.map((t) => t.label)).toEqual([
+      'Adding fractions',
+      'Equivalent fractions',
+      'Solving linear equations',
+    ]);
+
+    const row = hm.body.students[0];
+    // Correct answer counted for question's tagged concept (cAdd)
+    expect(row.cells[cAdd.id]).toEqual({
+      attempts: 1,
+      correct: 1,
+      pending: 0,
+      accuracy: 1,
+      level: 'strong',
+    });
+    // Wrong answer counted against diagnosed root concept (cPrereq)
+    expect(row.cells[cPrereq.id]).toEqual({
+      attempts: 1,
+      correct: 0,
+      pending: 0,
+      accuracy: 0,
+      level: 'critical',
+    });
+    // Pending answer attributed to question's tagged concept (cLinear), level stays 'none'
+    expect(row.cells[cLinear.id]).toEqual({
+      attempts: 0,
+      correct: 0,
+      pending: 1,
+      accuracy: null,
+      level: 'none',
+    });
+
+    // Only ONE batched concepts lookup query for the entire heatmap request
+    expect(db.getCallLog().filter((e) => e.table === 'concepts')).toHaveLength(1);
+
+    // 2. Topic drill-down in concept mode -> builds_on + common_gaps
+    const conceptDetail = await request(app)
+      .get(`/insights/${cls.id}/topic?key=${cAdd.id}&groupBy=concept`)
+      .set('Authorization', auth);
+    expect(conceptDetail.status).toBe(200);
+    expect(conceptDetail.body.group_by).toBe('concept');
+    expect(conceptDetail.body.topic.label).toBe('Adding fractions');
+    expect(conceptDetail.body.builds_on).toEqual(['Equivalent fractions']);
+
+    const prereqDetail = await request(app)
+      .get(`/insights/${cls.id}/topic?key=${cPrereq.id}&groupBy=concept`)
+      .set('Authorization', auth);
+    expect(prereqDetail.status).toBe(200);
+    expect(prereqDetail.body.summary.attempts).toBe(1);
+    expect(prereqDetail.body.common_gaps).toEqual([
+      { root_gap: 'Could not find common denominator', count: 1 },
+    ]);
+    expect(prereqDetail.body.builds_on).toEqual([]);
+
+    // 3. Student detail: answers[] include `concept` in BOTH topic and concept modes
+    const studentTopicMode = await request(app)
+      .get(`/insights/${cls.id}/students/${student.id}`)
+      .set('Authorization', auth);
+    expect(studentTopicMode.status).toBe(200);
+    expect(studentTopicMode.body.group_by).toBe('topic');
+    const q1AnsTopic = studentTopicMode.body.answers.find((a) => a.question_id === q1.id);
+    const q2AnsTopic = studentTopicMode.body.answers.find((a) => a.question_id === q2.id);
+    const q3AnsTopic = studentTopicMode.body.answers.find((a) => a.question_id === q3.id);
+    expect(q1AnsTopic.concept).toBe('Equivalent fractions');
+    expect(q2AnsTopic.concept).toBe('Adding fractions');
+    expect(q3AnsTopic.concept).toBeNull();
+
+    const studentConceptMode = await request(app)
+      .get(`/insights/${cls.id}/students/${student.id}?groupBy=concept`)
+      .set('Authorization', auth);
+    expect(studentConceptMode.status).toBe(200);
+    expect(studentConceptMode.body.group_by).toBe('concept');
+    expect(studentConceptMode.body.unclassified_count).toBe(1);
+    expect(studentConceptMode.body.topics.map((t) => t.label)).toEqual([
+      'Adding fractions',
+      'Equivalent fractions',
+      'Solving linear equations',
+    ]);
+  });
 });

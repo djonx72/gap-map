@@ -1,6 +1,13 @@
 /**
  * Pure calculation functions for GapMap Teacher Insights.
  * No database imports, no Express req/res objects.
+ *
+ * Concept attribution rule (groupBy = 'concept'):
+ *   - Wrong answers count against the AI-diagnosed root-gap concept (`analysis.concept_id`).
+ *   - Correct answers count for the question's tagged concept (`question.concept_id`).
+ *   - In both cases this resolves via `effective_concept_id = analysis.concept_id ?? question.concept_id ?? null`.
+ *   - Pending answers (awaiting a usable analysis) are attributed to the question's tagged concept (`question.concept_id`).
+ *   - Usable answers with no effective concept are counted in `unclassified_count` and excluded from the concept grid.
  */
 
 export const INSIGHT_THRESHOLDS = Object.freeze({
@@ -90,158 +97,23 @@ export function levelFromAccuracy(accuracy) {
 }
 
 /**
- * Computes per-student, per-topic-key mastery cells from a normalised class dataset.
- * Counts only usable analyses (`answer.analysed === true`).
- * Topics with no usable attempts get `{ attempts: 0, correct: 0, accuracy: null, level: 'none' }`.
- *
- * @param {Object} dataset
- * @param {Array<{id: string}>} dataset.students
- * @param {Array<{id: string, topic: string, topic_key?: string}>} dataset.questions
- * @param {Array<Object>} dataset.answers
- * @returns {Record<string, Record<string, {attempts: number, correct: number, accuracy: number|null, level: string}>>}
+ * Resolves the effective concept ID for a normalised answer record:
+ *   - Usable answer: `analysis.concept_id ?? question.concept_id ?? null`
+ *     (wrong answers carry the diagnosed root concept; correct answers carry the question's tagged concept).
+ *   - Pending answer: `question.concept_id ?? null`.
  */
-export function computeStudentTopicCells(dataset) {
-  const students = dataset?.students || [];
-  const questions = dataset?.questions || [];
-  const answers = dataset?.answers || [];
-
-  // Collect all canonical topic keys present in the class's questions
-  const topicKeys = new Set();
-  for (const q of questions) {
-    const key = q.topic_key ?? normaliseTopicKey(q.topic);
-    if (key) topicKeys.add(key);
+export function getEffectiveConceptId(answer) {
+  if (!answer) return null;
+  if (answer.analysed) {
+    return (
+      answer.effective_concept_id ??
+      answer.analysis_concept_id ??
+      answer.concept_id ??
+      answer.question_concept_id ??
+      null
+    );
   }
-
-  // Initialise empty cells for every enrolled student x topic
-  const cellsByStudent = {};
-  const studentIdSet = new Set();
-  for (const student of students) {
-    studentIdSet.add(student.id);
-    const studentCells = {};
-    for (const key of topicKeys) {
-      studentCells[key] = { attempts: 0, correct: 0, accuracy: null, level: 'none' };
-    }
-    cellsByStudent[student.id] = studentCells;
-  }
-
-  // Accumulate usable analysed answers
-  for (const ans of answers) {
-    if (!ans.analysed) continue;
-    if (!studentIdSet.has(ans.student_id)) continue;
-
-    const key = ans.topic_key ?? normaliseTopicKey(ans.topic);
-    if (!key) continue;
-
-    const studentCells = cellsByStudent[ans.student_id];
-    if (!studentCells[key]) {
-      studentCells[key] = { attempts: 0, correct: 0, accuracy: null, level: 'none' };
-    }
-
-    studentCells[key].attempts += 1;
-    if (ans.is_correct === true) {
-      studentCells[key].correct += 1;
-    }
-  }
-
-  // Finalise accuracy and mastery level for every cell
-  for (const studentId of Object.keys(cellsByStudent)) {
-    const studentCells = cellsByStudent[studentId];
-    for (const key of Object.keys(studentCells)) {
-      const cell = studentCells[key];
-      if (cell.attempts > 0) {
-        cell.accuracy = cell.correct / cell.attempts;
-        cell.level = levelFromAccuracy(cell.accuracy);
-      } else {
-        cell.accuracy = null;
-        cell.level = 'none';
-      }
-    }
-  }
-
-  return cellsByStudent;
-}
-
-/**
- * Builds the teacher class overview payload from a normalised class dataset.
- *
- * @param {Object} dataset
- * @returns {Object}
- */
-export function buildOverview(dataset) {
-  const classInfo = dataset?.class || { id: null, name: null, subject: null };
-  const students = dataset?.students || [];
-  const questions = dataset?.questions || [];
-  const answers = dataset?.answers || [];
-
-  const studentIds = new Set(students.map((s) => s.id));
-  const questionIds = new Set(questions.map((q) => q.id));
-
-  const studentsWithSubmissions = new Set();
-  const usableQuestionsByStudent = new Map();
-
-  let totalAnalysedAnswers = 0;
-  let totalCorrectAnswers = 0;
-  let pendingAnalysisCount = 0;
-
-  for (const ans of answers) {
-    if (!studentIds.has(ans.student_id) || !questionIds.has(ans.question_id)) {
-      continue;
-    }
-
-    studentsWithSubmissions.add(ans.student_id);
-
-    if (ans.analysed) {
-      totalAnalysedAnswers += 1;
-      if (ans.is_correct === true) {
-        totalCorrectAnswers += 1;
-      }
-
-      if (!usableQuestionsByStudent.has(ans.student_id)) {
-        usableQuestionsByStudent.set(ans.student_id, new Set());
-      }
-      usableQuestionsByStudent.get(ans.student_id).add(ans.question_id);
-    } else {
-      pendingAnalysisCount += 1;
-    }
-  }
-
-  const questionCount = questions.length;
-  let completedStudents = 0;
-  if (questionCount > 0) {
-    for (const answeredSet of usableQuestionsByStudent.values()) {
-      if (answeredSet.size === questionCount) {
-        completedStudents += 1;
-      }
-    }
-  }
-
-  const classAccuracy =
-    totalAnalysedAnswers > 0 ? totalCorrectAnswers / totalAnalysedAnswers : null;
-
-  const cellsByStudent = computeStudentTopicCells(dataset);
-  let studentsNeedingAttention = 0;
-  for (const studentId of Object.keys(cellsByStudent)) {
-    const topicCells = Object.values(cellsByStudent[studentId]);
-    if (topicCells.some((cell) => cell.level === 'critical')) {
-      studentsNeedingAttention += 1;
-    }
-  }
-
-  return {
-    class: {
-      id: classInfo.id,
-      name: classInfo.name,
-      subject: classInfo.subject,
-    },
-    student_count: students.length,
-    question_count: questionCount,
-    students_with_submissions: studentsWithSubmissions.size,
-    completed_students: completedStudents,
-    total_analysed_answers: totalAnalysedAnswers,
-    pending_analysis_count: pendingAnalysisCount,
-    class_accuracy: classAccuracy,
-    students_needing_attention: studentsNeedingAttention,
-  };
+  return answer.question_concept_id ?? null;
 }
 
 /**
@@ -331,6 +203,281 @@ export function buildTopicList(questions) {
 }
 
 /**
+ * Creates a grouping strategy for either `'topic'` (default) or `'concept'` mode.
+ * Centralises column discovery, key extraction, and label resolution so all
+ * pure builders share one analytics pipeline.
+ */
+export function createGroupingStrategy(dataset, groupBy = 'topic') {
+  const mode = groupBy === 'concept' ? 'concept' : 'topic';
+  const questions = dataset?.questions || [];
+  const answers = dataset?.answers || [];
+  const students = dataset?.students || [];
+  const conceptNames = dataset?.conceptNames || {};
+
+  if (mode === 'concept') {
+    const studentIdSet = new Set(students.map((s) => s.id));
+    const questionIdSet = new Set(questions.map((q) => q.id));
+
+    const keyOfQuestion = (q) => (q?.concept_id ? String(q.concept_id) : '');
+    const keyOfUsableAnswer = (ans) => {
+      const id = getEffectiveConceptId(ans);
+      return id ? String(id) : '';
+    };
+    const keyOfPendingAnswer = (ans) =>
+      ans?.question_concept_id ? String(ans.question_concept_id) : '';
+    const labelForKey = (key) => conceptNames[key] ?? key;
+    const normaliseLookupKey = (rawKey) => (typeof rawKey === 'string' ? rawKey.trim() : '');
+
+    // Distinct effective concepts present in the data + concepts tagged on class questions
+    const questionCountByKey = new Map();
+    const allKeys = new Set();
+
+    for (const q of questions) {
+      const k = keyOfQuestion(q);
+      if (!k) continue;
+      allKeys.add(k);
+      questionCountByKey.set(k, (questionCountByKey.get(k) || 0) + 1);
+    }
+
+    for (const ans of answers) {
+      if (!studentIdSet.has(ans.student_id) || !questionIdSet.has(ans.question_id)) continue;
+      const k = ans.analysed ? keyOfUsableAnswer(ans) : keyOfPendingAnswer(ans);
+      if (k) allKeys.add(k);
+    }
+
+    const columns = [...allKeys]
+      .map((key) => ({
+        key,
+        label: labelForKey(key),
+        question_count: questionCountByKey.get(key) || 0,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label) || a.key.localeCompare(b.key));
+
+    return {
+      groupBy: 'concept',
+      keyOfQuestion,
+      keyOfUsableAnswer,
+      keyOfPendingAnswer,
+      labelForKey,
+      normaliseLookupKey,
+      columns,
+    };
+  }
+
+  // Default: 'topic' mode
+  const topicLabelMap = buildTopicLabelMap(questions);
+  const keyOfQuestion = (q) => q?.topic_key ?? normaliseTopicKey(q?.topic);
+  const keyOfUsableAnswer = (ans) => ans?.topic_key ?? normaliseTopicKey(ans?.topic);
+  const keyOfPendingAnswer = (ans) => ans?.topic_key ?? normaliseTopicKey(ans?.topic);
+  const labelForKey = (key) => topicLabelMap[key] ?? key;
+  const normaliseLookupKey = (rawKey) => normaliseTopicKey(rawKey);
+  const columns = buildTopicList(questions);
+
+  return {
+    groupBy: 'topic',
+    keyOfQuestion,
+    keyOfUsableAnswer,
+    keyOfPendingAnswer,
+    labelForKey,
+    normaliseLookupKey,
+    columns,
+  };
+}
+
+function makeEmptyCell() {
+  return { attempts: 0, correct: 0, pending: 0, accuracy: null, level: 'none' };
+}
+
+function countUnclassifiedUsableAnswers(dataset, strategy, studentFilterId = null) {
+  if (strategy.groupBy !== 'concept') return 0;
+  const studentIds = new Set((dataset?.students || []).map((s) => s.id));
+  const questionIds = new Set((dataset?.questions || []).map((q) => q.id));
+
+  let count = 0;
+  for (const ans of dataset?.answers || []) {
+    if (!ans.analysed) continue;
+    if (!studentIds.has(ans.student_id) || !questionIds.has(ans.question_id)) continue;
+    if (studentFilterId && ans.student_id !== studentFilterId) continue;
+    if (!strategy.keyOfUsableAnswer(ans)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * Computes per-student, per-column mastery cells from a normalised class dataset.
+ * Counts usable analyses (`answer.analysed === true`) in `attempts`/`correct` and
+ * pending answers (`answer.analysed !== true`) in `pending`.
+ * A cell with 0 usable attempts (even when `pending > 0`) keeps `accuracy: null` and `level: 'none'`.
+ *
+ * @param {Object} dataset
+ * @param {Object} [options]
+ * @param {'topic'|'concept'} [options.groupBy='topic']
+ * @param {Object} [options.strategy]
+ * @returns {Record<string, Record<string, {attempts: number, correct: number, pending: number, accuracy: number|null, level: string}>>}
+ */
+export function computeStudentTopicCells(dataset, options = {}) {
+  const students = dataset?.students || [];
+  const questions = dataset?.questions || [];
+  const answers = dataset?.answers || [];
+  const strategy = options.strategy ?? createGroupingStrategy(dataset, options.groupBy);
+
+  const columnKeys = new Set(strategy.columns.map((c) => c.key));
+  const questionIdSet = new Set(questions.map((q) => q.id));
+
+  // Initialise empty cells for every enrolled student x column
+  const cellsByStudent = {};
+  const studentIdSet = new Set();
+  for (const student of students) {
+    studentIdSet.add(student.id);
+    const studentCells = {};
+    for (const key of columnKeys) {
+      studentCells[key] = makeEmptyCell();
+    }
+    cellsByStudent[student.id] = studentCells;
+  }
+
+  // Accumulate usable analysed answers and pending answers
+  for (const ans of answers) {
+    if (!studentIdSet.has(ans.student_id)) continue;
+    if (questionIdSet.size > 0 && ans.question_id && !questionIdSet.has(ans.question_id)) {
+      continue;
+    }
+
+    const studentCells = cellsByStudent[ans.student_id];
+
+    if (ans.analysed) {
+      const key = strategy.keyOfUsableAnswer(ans);
+      if (!key) continue;
+
+      if (!studentCells[key]) {
+        studentCells[key] = makeEmptyCell();
+      }
+      studentCells[key].attempts += 1;
+      if (ans.is_correct === true) {
+        studentCells[key].correct += 1;
+      }
+    } else {
+      const key = strategy.keyOfPendingAnswer(ans);
+      if (!key) continue;
+
+      if (!studentCells[key]) {
+        studentCells[key] = makeEmptyCell();
+      }
+      studentCells[key].pending += 1;
+    }
+  }
+
+  // Finalise accuracy and mastery level for every cell
+  for (const studentId of Object.keys(cellsByStudent)) {
+    const studentCells = cellsByStudent[studentId];
+    for (const key of Object.keys(studentCells)) {
+      const cell = studentCells[key];
+      if (cell.attempts > 0) {
+        cell.accuracy = cell.correct / cell.attempts;
+        cell.level = levelFromAccuracy(cell.accuracy);
+      } else {
+        cell.accuracy = null;
+        cell.level = 'none';
+      }
+    }
+  }
+
+  return cellsByStudent;
+}
+
+/**
+ * Builds the teacher class overview payload from a normalised class dataset.
+ *
+ * @param {Object} dataset
+ * @param {Object} [options]
+ * @param {'topic'|'concept'} [options.groupBy='topic']
+ * @returns {Object}
+ */
+export function buildOverview(dataset, options = {}) {
+  const groupBy = options.groupBy === 'concept' ? 'concept' : 'topic';
+  const strategy = options.strategy ?? createGroupingStrategy(dataset, groupBy);
+
+  const classInfo = dataset?.class || { id: null, name: null, subject: null };
+  const students = dataset?.students || [];
+  const questions = dataset?.questions || [];
+  const answers = dataset?.answers || [];
+
+  const studentIds = new Set(students.map((s) => s.id));
+  const questionIds = new Set(questions.map((q) => q.id));
+
+  const studentsWithSubmissions = new Set();
+  const usableQuestionsByStudent = new Map();
+
+  let totalAnalysedAnswers = 0;
+  let totalCorrectAnswers = 0;
+  let pendingAnalysisCount = 0;
+
+  for (const ans of answers) {
+    if (!studentIds.has(ans.student_id) || !questionIds.has(ans.question_id)) {
+      continue;
+    }
+
+    studentsWithSubmissions.add(ans.student_id);
+
+    if (ans.analysed) {
+      totalAnalysedAnswers += 1;
+      if (ans.is_correct === true) {
+        totalCorrectAnswers += 1;
+      }
+
+      if (!usableQuestionsByStudent.has(ans.student_id)) {
+        usableQuestionsByStudent.set(ans.student_id, new Set());
+      }
+      usableQuestionsByStudent.get(ans.student_id).add(ans.question_id);
+    } else {
+      pendingAnalysisCount += 1;
+    }
+  }
+
+  const questionCount = questions.length;
+  let completedStudents = 0;
+  if (questionCount > 0) {
+    for (const answeredSet of usableQuestionsByStudent.values()) {
+      if (answeredSet.size === questionCount) {
+        completedStudents += 1;
+      }
+    }
+  }
+
+  const classAccuracy =
+    totalAnalysedAnswers > 0 ? totalCorrectAnswers / totalAnalysedAnswers : null;
+
+  const cellsByStudent = computeStudentTopicCells(dataset, { strategy });
+  let studentsNeedingAttention = 0;
+  for (const studentId of Object.keys(cellsByStudent)) {
+    const topicCells = Object.values(cellsByStudent[studentId]);
+    if (topicCells.some((cell) => cell.level === 'critical')) {
+      studentsNeedingAttention += 1;
+    }
+  }
+
+  return {
+    class: {
+      id: classInfo.id,
+      name: classInfo.name,
+      subject: classInfo.subject,
+    },
+    group_by: strategy.groupBy,
+    unclassified_count: countUnclassifiedUsableAnswers(dataset, strategy),
+    student_count: students.length,
+    question_count: questionCount,
+    students_with_submissions: studentsWithSubmissions.size,
+    completed_students: completedStudents,
+    total_analysed_answers: totalAnalysedAnswers,
+    pending_analysis_count: pendingAnalysisCount,
+    class_accuracy: classAccuracy,
+    students_needing_attention: studentsNeedingAttention,
+  };
+}
+
+/**
  * Computes a student's overall answered count (all saved answers in this class,
  * including those awaiting analysis) and overall accuracy (0..1 or null, computed
  * strictly from usable analysed answers).
@@ -359,23 +506,32 @@ export function computeStudentOverallStats(studentCells, savedAnswerCount) {
 
 /**
  * Builds the teacher gap-heatmap payload (aggregate-only) from a normalised class dataset.
+ * Keeps existing field names (`topics[]`, `cells{key}`) in both topic and concept modes,
+ * and adds `group_by`, `unclassified_count`, and per-cell `pending`.
  *
  * @param {Object} dataset
+ * @param {Object} [options]
+ * @param {'topic'|'concept'} [options.groupBy='topic']
  * @returns {Object}
  */
-export function buildHeatmap(dataset) {
+export function buildHeatmap(dataset, options = {}) {
+  const groupBy = options.groupBy === 'concept' ? 'concept' : 'topic';
+  const strategy = options.strategy ?? createGroupingStrategy(dataset, groupBy);
+
   const students = dataset?.students || [];
   const questions = dataset?.questions || [];
   const answers = dataset?.answers || [];
 
-  const topics = buildTopicList(questions);
-  const cellsByStudent = computeStudentTopicCells(dataset);
+  const topics = strategy.columns;
+  const cellsByStudent = computeStudentTopicCells(dataset, { strategy });
 
   const studentIds = new Set(students.map((s) => s.id));
   const questionIds = new Set(questions.map((q) => q.id));
 
   let pendingAnalysisCount = 0;
   const savedAnswersByStudent = new Map();
+  const usableStatsByStudent = new Map();
+
   for (const ans of answers) {
     if (!studentIds.has(ans.student_id) || !questionIds.has(ans.question_id)) {
       continue;
@@ -386,6 +542,11 @@ export function buildHeatmap(dataset) {
     );
     if (!ans.analysed) {
       pendingAnalysisCount += 1;
+    } else {
+      const prev = usableStatsByStudent.get(ans.student_id) || { attempts: 0, correct: 0 };
+      prev.attempts += 1;
+      if (ans.is_correct === true) prev.correct += 1;
+      usableStatsByStudent.set(ans.student_id, prev);
     }
   }
 
@@ -396,28 +557,27 @@ export function buildHeatmap(dataset) {
   const studentRows = sortedStudents.map((student) => {
     const rawCells = cellsByStudent[student.id] || {};
     const cells = {};
-    for (const topic of topics) {
-      cells[topic.key] = rawCells[topic.key] || {
-        attempts: 0,
-        correct: 0,
-        accuracy: null,
-        level: 'none',
-      };
+    for (const col of topics) {
+      cells[col.key] = rawCells[col.key] || makeEmptyCell();
     }
 
     const savedCount = savedAnswersByStudent.get(student.id) || 0;
-    const { answered_count, overall_accuracy } = computeStudentOverallStats(cells, savedCount);
+    const usable = usableStatsByStudent.get(student.id);
+    const overall_accuracy =
+      usable && usable.attempts > 0 ? usable.correct / usable.attempts : null;
 
     return {
       id: student.id,
       full_name: student.full_name,
-      answered_count,
+      answered_count: savedCount,
       overall_accuracy,
       cells,
     };
   });
 
   return {
+    group_by: strategy.groupBy,
+    unclassified_count: countUnclassifiedUsableAnswers(dataset, strategy),
     topics,
     students: studentRows,
     thresholds: { ...INSIGHT_THRESHOLDS },
@@ -431,12 +591,18 @@ export function buildHeatmap(dataset) {
  *
  * @param {Object} dataset
  * @param {string} studentId
+ * @param {Object} [options]
+ * @param {'topic'|'concept'} [options.groupBy='topic']
  * @returns {Object|null}
  */
-export function buildStudentDetail(dataset, studentId) {
+export function buildStudentDetail(dataset, studentId, options = {}) {
+  const groupBy = options.groupBy === 'concept' ? 'concept' : 'topic';
+  const strategy = options.strategy ?? createGroupingStrategy(dataset, groupBy);
+
   const students = dataset?.students || [];
   const questions = dataset?.questions || [];
   const answers = dataset?.answers || [];
+  const conceptNames = dataset?.conceptNames || {};
 
   const student = students.find((s) => s.id === studentId);
   if (!student) {
@@ -445,8 +611,8 @@ export function buildStudentDetail(dataset, studentId) {
 
   const questionIds = new Set(questions.map((q) => q.id));
   const topicLabelMap = buildTopicLabelMap(questions);
-  const topicList = buildTopicList(questions);
-  const cellsByStudent = computeStudentTopicCells(dataset);
+  const columns = strategy.columns;
+  const cellsByStudent = computeStudentTopicCells(dataset, { strategy });
   const studentCells = cellsByStudent[student.id] || {};
 
   const studentAnswers = answers
@@ -473,10 +639,15 @@ export function buildStudentDetail(dataset, studentId) {
     }
 
     const ansTopicKey = ans.topic_key ?? normaliseTopicKey(ans.topic);
+    const effectiveConceptId = getEffectiveConceptId(ans);
+    const conceptName =
+      ans.concept_name ??
+      (effectiveConceptId ? (conceptNames[effectiveConceptId] ?? null) : null);
 
     return {
       question_id: ans.question_id,
       topic: topicLabelMap[ansTopicKey] ?? (typeof ans.topic === 'string' ? ans.topic.trim() : ''),
+      concept: conceptName,
       type: ans.question_type,
       difficulty: ans.difficulty,
       question_text: ans.question_content,
@@ -493,24 +664,22 @@ export function buildStudentDetail(dataset, studentId) {
     };
   });
 
-  const topics = topicList.map((topic) => {
-    const cell = studentCells[topic.key] || {
-      attempts: 0,
-      correct: 0,
-      accuracy: null,
-      level: 'none',
-    };
+  const topics = columns.map((col) => {
+    const cell = studentCells[col.key] || makeEmptyCell();
     return {
-      key: topic.key,
-      label: topic.label,
+      key: col.key,
+      label: col.label,
       attempts: cell.attempts,
       correct: cell.correct,
+      pending: cell.pending,
       accuracy: cell.accuracy,
       level: cell.level,
     };
   });
 
   return {
+    group_by: strategy.groupBy,
+    unclassified_count: countUnclassifiedUsableAnswers(dataset, strategy, student.id),
     student: {
       id: student.id,
       full_name: student.full_name,
@@ -589,48 +758,62 @@ export function computeCommonGaps(answers, limit = 5) {
 }
 
 /**
- * Builds the class-wide topic drill-down payload from a normalised class dataset.
- * Normalises `rawTopicKey` via `normaliseTopicKey` so callers may pass either the key or label.
- * Returns null if no question in the class matches that normalised topic.
+ * Builds the class-wide drill-down payload for one topic (or one concept when `groupBy === 'concept'`).
+ * Returns null if the requested key is not present in this class/quiz dataset.
  *
  * @param {Object} dataset
- * @param {string} rawTopicKey
+ * @param {string} rawKey
+ * @param {Object} [options]
+ * @param {'topic'|'concept'} [options.groupBy='topic']
+ * @param {string[]} [options.buildsOn=[]] - Prerequisite concept names (concept mode)
  * @returns {Object|null}
  */
-export function buildTopicDetail(dataset, rawTopicKey) {
-  const topicKey = normaliseTopicKey(rawTopicKey);
-  if (!topicKey) return null;
+export function buildTopicDetail(dataset, rawKey, options = {}) {
+  const groupBy = options.groupBy === 'concept' ? 'concept' : 'topic';
+  const strategy = options.strategy ?? createGroupingStrategy(dataset, groupBy);
+  const buildsOn = Array.isArray(options.buildsOn) ? options.buildsOn : [];
+
+  const targetKey = strategy.normaliseLookupKey(rawKey);
+  if (!targetKey) return null;
+
+  const column = strategy.columns.find((c) => c.key === targetKey);
+  if (!column) return null;
 
   const students = dataset?.students || [];
   const questions = dataset?.questions || [];
   const answers = dataset?.answers || [];
 
-  const topicQuestions = questions.filter(
-    (q) => (q.topic_key ?? normaliseTopicKey(q.topic)) === topicKey
-  );
-  if (topicQuestions.length === 0) {
-    return null;
-  }
-
-  const topicLabelMap = buildTopicLabelMap(questions);
-  const label = topicLabelMap[topicKey] ?? topicKey;
-
   const studentIds = new Set(students.map((s) => s.id));
-  const topicQuestionIds = new Set(topicQuestions.map((q) => q.id));
+  const questionById = new Map(questions.map((q) => [q.id, q]));
 
-  // Filter answers belonging to enrolled students on this topic's questions
-  const topicAnswers = answers.filter(
-    (ans) => studentIds.has(ans.student_id) && topicQuestionIds.has(ans.question_id)
-  );
+  // Answers attributed to this topic/concept
+  const matchingAnswers = answers.filter((ans) => {
+    if (!studentIds.has(ans.student_id) || !questionById.has(ans.question_id)) return false;
+    const ansKey = ans.analysed
+      ? strategy.keyOfUsableAnswer(ans)
+      : strategy.keyOfPendingAnswer(ans);
+    return ansKey === targetKey;
+  });
 
-  // Per-question usable stats
+  // Questions directly tagged with this topic/concept + any questions whose answers attributed here
+  const taggedQuestions = questions.filter((q) => strategy.keyOfQuestion(q) === targetKey);
+  const relevantQuestionMap = new Map(taggedQuestions.map((q) => [q.id, q]));
+  for (const ans of matchingAnswers) {
+    const q = questionById.get(ans.question_id);
+    if (q && !relevantQuestionMap.has(q.id)) {
+      relevantQuestionMap.set(q.id, q);
+    }
+  }
+  const relevantQuestions = [...relevantQuestionMap.values()];
+
+  // Per-question usable stats (scoped to answers attributed to this column)
   const questionStats = new Map(
-    topicQuestions.map((q) => [q.id, { attempts: 0, correct: 0 }])
+    relevantQuestions.map((q) => [q.id, { attempts: 0, correct: 0 }])
   );
   let totalAttempts = 0;
   let totalCorrect = 0;
 
-  for (const ans of topicAnswers) {
+  for (const ans of matchingAnswers) {
     if (!ans.analysed) continue;
     totalAttempts += 1;
     const qStat = questionStats.get(ans.question_id);
@@ -641,18 +824,13 @@ export function buildTopicDetail(dataset, rawTopicKey) {
     }
   }
 
-  // Per-student cells for this topic, weakest first, no-data last
-  const cellsByStudent = computeStudentTopicCells(dataset);
+  // Per-student cells for this column, weakest first, no-data last
+  const cellsByStudent = computeStudentTopicCells(dataset, { strategy });
   let studentsAttempted = 0;
 
   const studentRows = students
     .map((student) => {
-      const cell = cellsByStudent[student.id]?.[topicKey] || {
-        attempts: 0,
-        correct: 0,
-        accuracy: null,
-        level: 'none',
-      };
+      const cell = cellsByStudent[student.id]?.[targetKey] || makeEmptyCell();
       if (cell.attempts > 0) {
         studentsAttempted += 1;
       }
@@ -661,6 +839,7 @@ export function buildTopicDetail(dataset, rawTopicKey) {
         full_name: student.full_name,
         attempts: cell.attempts,
         correct: cell.correct,
+        pending: cell.pending,
         accuracy: cell.accuracy,
         level: cell.level,
       };
@@ -676,7 +855,7 @@ export function buildTopicDetail(dataset, rawTopicKey) {
       return (a.full_name || '').localeCompare(b.full_name || '') || a.id.localeCompare(b.id);
     });
 
-  const questionRows = topicQuestions
+  const questionRows = relevantQuestions
     .map((q) => {
       const stat = questionStats.get(q.id) || { attempts: 0, correct: 0 };
       const parsedTs = q.created_at ? Date.parse(q.created_at) : Number.POSITIVE_INFINITY;
@@ -706,11 +885,12 @@ export function buildTopicDetail(dataset, rawTopicKey) {
     })
     .map(({ _createdTs, ...row }) => row);
 
-  return {
+  const payload = {
+    group_by: strategy.groupBy,
     topic: {
-      key: topicKey,
-      label,
-      question_count: topicQuestions.length,
+      key: targetKey,
+      label: column.label,
+      question_count: column.question_count,
     },
     summary: {
       attempts: totalAttempts,
@@ -720,25 +900,36 @@ export function buildTopicDetail(dataset, rawTopicKey) {
       students_total: students.length,
     },
     students: studentRows,
-    common_gaps: computeCommonGaps(topicAnswers, 5),
+    common_gaps: computeCommonGaps(matchingAnswers, 5),
     questions: questionRows,
   };
+
+  if (strategy.groupBy === 'concept') {
+    payload.builds_on = buildsOn;
+  }
+
+  return payload;
 }
 
 /**
- * Ranks the top 3 weak topics for a class report using deterministic code-side scoring:
+ * Ranks the top 3 weak topics/concepts for a class report using deterministic code-side scoring:
  *  - Guard rail 1: at least REPORT_MIN_CLASS_ANSWERS (5) usable analysed answers in class,
  *    otherwise returns `{ canGenerate: false, reason: 'insufficient_data', ... }`.
- *  - Eligible topics: attempts >= REPORT_MIN_TOPIC_ATTEMPTS (3) AND accuracy < INSIGHT_THRESHOLDS.strong (0.8).
- *  - Priority = (1 - topic_accuracy) * students_attempted.
- *  - Guard rail 2: if no topic qualifies, returns `{ canGenerate: false, reason: 'no_significant_gaps', ... }`.
- *  - Privacy: returns ONLY canonical topic labels, aggregate numbers, and grouped root_gap strings
+ *  - Eligible items: attempts >= REPORT_MIN_TOPIC_ATTEMPTS (3) AND accuracy < INSIGHT_THRESHOLDS.strong (0.8).
+ *  - Priority = (1 - accuracy) * students_attempted.
+ *  - Guard rail 2: if no item qualifies, returns `{ canGenerate: false, reason: 'no_significant_gaps', ... }`.
+ *  - Privacy: returns ONLY canonical labels, aggregate numbers, and grouped root_gap strings
  *    (no student names, student IDs, raw answers, or teacher_report text).
  *
  * @param {Object} dataset
+ * @param {Object} [options]
+ * @param {'topic'|'concept'} [options.groupBy='topic']
  * @returns {Object}
  */
-export function prepareReportCandidates(dataset) {
+export function prepareReportCandidates(dataset, options = {}) {
+  const groupBy = options.groupBy === 'concept' ? 'concept' : 'topic';
+  const strategy = options.strategy ?? createGroupingStrategy(dataset, groupBy);
+
   const students = dataset?.students || [];
   const questions = dataset?.questions || [];
   const answers = dataset?.answers || [];
@@ -765,29 +956,28 @@ export function prepareReportCandidates(dataset) {
     };
   }
 
-  const topicLabelMap = buildTopicLabelMap(questions);
-  const cellsByStudent = computeStudentTopicCells(dataset);
+  const cellsByStudent = computeStudentTopicCells(dataset, { strategy });
 
-  // Group usable answers by normalised topic key
-  const answersByTopic = new Map();
+  // Group usable answers by column key
+  const answersByKey = new Map();
   for (const ans of usableAnswers) {
-    const key = ans.topic_key ?? normaliseTopicKey(ans.topic);
+    const key = strategy.keyOfUsableAnswer(ans);
     if (!key) continue;
-    if (!answersByTopic.has(key)) {
-      answersByTopic.set(key, []);
+    if (!answersByKey.has(key)) {
+      answersByKey.set(key, []);
     }
-    answersByTopic.get(key).push(ans);
+    answersByKey.get(key).push(ans);
   }
 
   const eligible = [];
 
-  for (const [topicKey, label] of Object.entries(topicLabelMap)) {
-    const topicAnswers = answersByTopic.get(topicKey) || [];
-    const attempts = topicAnswers.length;
+  for (const col of strategy.columns) {
+    const colAnswers = answersByKey.get(col.key) || [];
+    const attempts = colAnswers.length;
     if (attempts < REPORT_MIN_TOPIC_ATTEMPTS) continue;
 
     let correct = 0;
-    for (const ans of topicAnswers) {
+    for (const ans of colAnswers) {
       if (ans.is_correct === true) correct += 1;
     }
     const accuracy = correct / attempts;
@@ -796,7 +986,7 @@ export function prepareReportCandidates(dataset) {
     let studentsAttempted = 0;
     let studentsAffected = 0;
     for (const student of students) {
-      const cell = cellsByStudent[student.id]?.[topicKey];
+      const cell = cellsByStudent[student.id]?.[col.key];
       if (!cell || cell.attempts === 0) continue;
       studentsAttempted += 1;
       if (cell.accuracy !== null && cell.accuracy < INSIGHT_THRESHOLDS.weak) {
@@ -805,11 +995,11 @@ export function prepareReportCandidates(dataset) {
     }
 
     const priority = (1 - accuracy) * studentsAttempted;
-    const rootGaps = computeCommonGaps(topicAnswers, 5).map((g) => g.root_gap);
+    const rootGaps = computeCommonGaps(colAnswers, 5).map((g) => g.root_gap);
 
     eligible.push({
-      topic_key: topicKey,
-      topic: label,
+      topic_key: col.key,
+      topic: col.label,
       priority,
       students_attempted: studentsAttempted,
       evidence: {
