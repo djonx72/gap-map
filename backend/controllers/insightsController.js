@@ -63,6 +63,22 @@ async function authorizeTeacherClassAccess(req, res, classId) {
 }
 
 /**
+ * GET /insights/:classId/roster
+ * Returns enrolled students with per-quiz completion & overdue status (published/closed quizzes only).
+ */
+export const getClassRoster = async (req, res, next) => {
+  try {
+    const { classId } = req.params;
+    if (!(await authorizeTeacherClassAccess(req, res, classId))) return;
+
+    const roster = await insightsService.getClassRoster(classId);
+    return res.status(200).json(roster);
+  } catch (err) {
+    return next(err);
+  }
+};
+
+/**
  * GET /insights/:classId/dashboard?quizId=<uuid>&groupBy=topic|concept
  * Returns both overview and heatmap from a single dataset load for the owning teacher.
  */

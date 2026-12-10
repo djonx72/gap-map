@@ -2,10 +2,14 @@ import { describe, it, expect } from 'vitest';
 import {
   INSIGHT_THRESHOLDS,
   FALLBACK_ROOT_GAP_PREFIX,
+  NEEDS_ATTENTION_MIN_ANSWERS,
   normaliseTopicKey,
   isUsableAnalysis,
   levelFromAccuracy,
   computeStudentTopicCells,
+  rankWeakColumns,
+  buildRoster,
+  computeNeedsAttention,
   buildOverview,
   buildTopicLabelMap,
   buildTopicList,
@@ -222,6 +226,8 @@ describe('insightsCalculations', () => {
         pending_analysis_count: 0,
         class_accuracy: null,
         students_needing_attention: 0,
+        top_gaps: [],
+        needs_attention: [],
       });
     });
 
@@ -275,7 +281,9 @@ describe('insightsCalculations', () => {
         total_analysed_answers: 3, // s1(q1, q2) + s2(q1); fallback excluded
         pending_analysis_count: 1, // s2(q2) fallback
         class_accuracy: 2 / 3, // 2 correct / 3 usable analysed
-        students_needing_attention: 1, // s2 has critical in algebra
+        students_needing_attention: 0, // s2 has only 1 usable answer (< NEEDS_ATTENTION_MIN_ANSWERS=3) and no overdue quiz
+        top_gaps: [],
+        needs_attention: [],
       });
     });
   });

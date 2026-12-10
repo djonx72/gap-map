@@ -2,6 +2,7 @@ import supabaseAdmin from '../lib/supabaseAdmin.js';
 import {
   buildHeatmap,
   buildOverview,
+  buildRoster,
   buildStudentDetail,
   buildTopicDetail,
   isUsableAnalysis,
@@ -145,7 +146,7 @@ export async function loadClassDataset(classId, { quizId = null } = {}) {
     quizId
       ? supabaseAdmin
           .from('quizzes')
-          .select('id, class_id, status')
+          .select('id, class_id, title, status, due_at, created_at')
           .eq('id', quizId)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
@@ -189,13 +190,14 @@ export async function loadClassDataset(classId, { quizId = null } = {}) {
     }
   }
 
-  // (b) Enrolled student IDs + (c) Class (or quiz) questions (both paginated)
+  // (b) Enrolled student IDs + joined_at, (c) Class (or quiz) questions, and published/closed quizzes
   let rawQuestions = [];
+  let quizzes = [];
   const enrollmentsPromise = fetchAllPaginated(
     (_batch, from, to) =>
       supabaseAdmin
         .from('class_enrollments')
-        .select('student_id')
+        .select('student_id, joined_at')
         .eq('class_id', classId)
         .order('id', { ascending: true })
         .range(from, to),
@@ -222,6 +224,19 @@ export async function loadClassDataset(classId, { quizId = null } = {}) {
     const quizQuestionIds = [
       ...new Set(quizQuestionLinks.map((l) => l.question_id).filter(Boolean)),
     ];
+    const qRow = quizRes.data;
+    quizzes = [
+      {
+        id: qRow.id,
+        title: qRow.title,
+        status: qRow.status,
+        due_at: qRow.due_at ?? null,
+        created_at: qRow.created_at ?? null,
+        question_ids: quizQuestionIds,
+        question_count: quizQuestionIds.length,
+      },
+    ];
+
     if (quizQuestionIds.length > 0) {
       const qIdBatches = chunkArray(quizQuestionIds, IN_BATCH_SIZE);
       rawQuestions = await fetchAllPaginated(
@@ -237,7 +252,8 @@ export async function loadClassDataset(classId, { quizId = null } = {}) {
       );
     }
   } else {
-    [enrollments, rawQuestions] = await Promise.all([
+    let rawQuizzes;
+    [enrollments, rawQuestions, rawQuizzes] = await Promise.all([
       enrollmentsPromise,
       fetchAllPaginated(
         (_batch, from, to) =>
@@ -249,10 +265,63 @@ export async function loadClassDataset(classId, { quizId = null } = {}) {
             .range(from, to),
         { context: 'insightsService.loadQuestions' }
       ),
+      fetchAllPaginated(
+        (_batch, from, to) =>
+          supabaseAdmin
+            .from('quizzes')
+            .select('id, title, status, due_at, created_at')
+            .eq('class_id', classId)
+            .in('status', ['published', 'closed'])
+            .order('created_at', { ascending: true })
+            .range(from, to),
+        { context: 'insightsService.loadQuizzes' }
+      ),
     ]);
+
+    const visibleQuizIds = rawQuizzes.map((q) => q.id).filter(Boolean);
+    const quizQuestionLinks =
+      visibleQuizIds.length > 0
+        ? await fetchAllPaginated(
+            (idBatch, from, to) =>
+              supabaseAdmin
+                .from('quiz_questions')
+                .select('quiz_id, question_id')
+                .in('quiz_id', idBatch)
+                .order('position', { ascending: true })
+                .range(from, to),
+            { batches: chunkArray(visibleQuizIds, IN_BATCH_SIZE), context: 'insightsService.loadQuizQuestions' }
+          )
+        : [];
+
+    const qIdsByQuizId = new Map();
+    for (const link of quizQuestionLinks) {
+      if (!qIdsByQuizId.has(link.quiz_id)) {
+        qIdsByQuizId.set(link.quiz_id, new Set());
+      }
+      qIdsByQuizId.get(link.quiz_id).add(link.question_id);
+    }
+
+    quizzes = rawQuizzes.map((q) => {
+      const qIds = [...(qIdsByQuizId.get(q.id) || [])];
+      return {
+        id: q.id,
+        title: q.title,
+        status: q.status,
+        due_at: q.due_at ?? null,
+        created_at: q.created_at ?? null,
+        question_ids: qIds,
+        question_count: qIds.length,
+      };
+    });
   }
 
-  const studentIds = [...new Set(enrollments.map((e) => e.student_id).filter(Boolean))];
+  const joinedAtByStudentId = new Map();
+  for (const e of enrollments) {
+    if (e.student_id && !joinedAtByStudentId.has(e.student_id)) {
+      joinedAtByStudentId.set(e.student_id, e.joined_at ?? null);
+    }
+  }
+  const studentIds = [...joinedAtByStudentId.keys()];
   const questions = rawQuestions.map((q) => ({
     id: q.id,
     topic: q.topic,
@@ -284,7 +353,11 @@ export async function loadClassDataset(classId, { quizId = null } = {}) {
       : [];
 
   const students = rawProfiles
-    .map((p) => ({ id: p.id, full_name: p.full_name }))
+    .map((p) => ({
+      id: p.id,
+      full_name: p.full_name,
+      joined_at: joinedAtByStudentId.get(p.id) ?? null,
+    }))
     .sort((a, b) => (a.full_name || '').localeCompare(b.full_name || '') || a.id.localeCompare(b.id));
 
   const enrolledProfileIds = students.map((s) => s.id);
@@ -305,7 +378,7 @@ export async function loadClassDataset(classId, { quizId = null } = {}) {
       ({ qBatch, sBatch }, from, to) => {
         let query = supabaseAdmin
           .from('submissions')
-          .select('id, question_id, student_id, answer_content, submitted_at')
+          .select('id, quiz_id, question_id, student_id, answer_content, submitted_at')
           .in('question_id', qBatch)
           .in('student_id', sBatch);
         if (quizId) {
@@ -317,12 +390,12 @@ export async function loadClassDataset(classId, { quizId = null } = {}) {
     );
   }
 
-  // Keep only the latest submission per (student_id, question_id)
+  // Keep only the latest submission per (student_id, question_id) for mastery analytics
   const latestSubmissions = keepLatestSubmissions(rawSubmissions);
 
-  // (e) AI analyses for the latest submissions (batched + paginated)
-  const latestSubmissionIds = latestSubmissions.map((s) => s.id);
-  const submissionBatches = chunkArray(latestSubmissionIds, IN_BATCH_SIZE);
+  // (e) AI analyses for all loaded submissions (covers both latest mastery and per-quiz roster counts)
+  const allSubmissionIds = [...new Set(rawSubmissions.map((s) => s.id).filter(Boolean))];
+  const submissionBatches = chunkArray(allSubmissionIds, IN_BATCH_SIZE);
   const rawAnalyses =
     submissionBatches.length > 0
       ? await fetchAllPaginated(
@@ -410,6 +483,14 @@ export async function loadClassDataset(classId, { quizId = null } = {}) {
     });
   }
 
+  const quizSubmissions = rawSubmissions.map((sub) => ({
+    submission_id: sub.id,
+    quiz_id: sub.quiz_id ?? null,
+    question_id: sub.question_id,
+    student_id: sub.student_id,
+    analysed: isUsableAnalysis(analysisBySubmissionId.get(sub.id) || null),
+  }));
+
   return {
     class: {
       id: classRow.id,
@@ -418,9 +499,24 @@ export async function loadClassDataset(classId, { quizId = null } = {}) {
     },
     students,
     questions,
+    quizzes,
     answers,
+    quizSubmissions,
     conceptNames,
   };
+}
+
+/**
+ * Loads the class dataset and builds the student x quiz roster (published & closed quizzes only).
+ * No response pagination: assumes a single class has at most ~100–200 students (typical JHS class <= 80).
+ *
+ * @param {string} classId
+ * @param {Object} [options]
+ * @returns {Promise<{ students: Array, quizzes: Array }>}
+ */
+export async function getClassRoster(classId, { now } = {}) {
+  const dataset = await loadClassDataset(classId);
+  return buildRoster(dataset, { now });
 }
 
 /**

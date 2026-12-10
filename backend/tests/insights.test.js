@@ -1,7 +1,14 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { buildTestApp } from './helpers/buildTestApp.js';
+import {
+  NEEDS_ATTENTION_MIN_ANSWERS,
+  buildOverview,
+  buildRoster,
+  computeNeedsAttention,
+  prepareReportCandidates,
+} from '../services/insightsCalculations.js';
 
 describe('Insights routes (/insights)', () => {
   let app;
@@ -11,6 +18,10 @@ describe('Insights routes (/insights)', () => {
 
   beforeEach(async () => {
     ({ app, db, tokenFor, aiMock } = await buildTestApp());
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   function seedInsightsScenario() {
@@ -61,6 +72,7 @@ describe('Insights routes (/insights)', () => {
     const { teacherA, teacherB, student1, classA } = seedInsightsScenario();
 
     const endpoints = [
+      { method: 'get', path: `/insights/${classA.id}/roster`, badPath: '/insights/not-a-uuid/roster' },
       { method: 'get', path: `/insights/${classA.id}/dashboard`, badPath: '/insights/not-a-uuid/dashboard' },
       { method: 'get', path: `/insights/${classA.id}/overview`, badPath: '/insights/not-a-uuid/overview' },
       { method: 'get', path: `/insights/${classA.id}/heatmap`, badPath: '/insights/not-a-uuid/heatmap' },
@@ -459,5 +471,205 @@ describe('Insights routes (/insights)', () => {
       'Equivalent fractions',
       'Solving linear equations',
     ]);
+  });
+
+  it('GET /insights/:classId/roster computes completion and overdue flags with a fake clock and handles empty/no-quiz classes', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-15T12:00:00Z'));
+
+    const school = db.makeSchool();
+    const teacher = db.makeTeacher({ school_id: school.id });
+    const otherTeacher = db.makeTeacher({ school_id: school.id });
+    const sZara = db.makeStudent({ school_id: school.id, full_name: 'Zara Mensah' });
+    const sAma = db.makeStudent({ school_id: school.id, full_name: 'Ama Boateng' });
+
+    const cls = db.makeClass({ teacher_id: teacher.id, school_id: school.id, subject: 'Mathematics' });
+    db.enrollStudent(cls.id, sZara.id);
+    db.enrollStudent(cls.id, sAma.id);
+
+    const q1 = db.makeQuestion({ class_id: cls.id, teacher_id: teacher.id, topic: 'Fractions', content: 'Q1' });
+    const q2 = db.makeQuestion({ class_id: cls.id, teacher_id: teacher.id, topic: 'Fractions', content: 'Q2' });
+
+    // Published, past due -> overdue if incomplete
+    const overdueQuiz = db.makeQuiz({
+      class_id: cls.id,
+      title: 'Quiz 1 (Past Due)',
+      status: 'published',
+      due_at: '2026-06-10T12:00:00Z',
+      question_ids: [q1.id, q2.id],
+    });
+    // Closed, past due -> NOT overdue even if incomplete
+    const closedQuiz = db.makeQuiz({
+      class_id: cls.id,
+      title: 'Quiz 2 (Closed)',
+      status: 'closed',
+      due_at: '2026-06-01T12:00:00Z',
+      question_ids: [q1.id],
+    });
+    // Draft -> excluded from roster
+    db.makeQuiz({
+      class_id: cls.id,
+      title: 'Draft Quiz',
+      status: 'draft',
+      due_at: '2026-06-01T12:00:00Z',
+      question_ids: [q1.id],
+    });
+
+    // Ama completed overdueQuiz (1 analysed, 1 pending -> submitted_count=2, analysed_count=1, completed=true, overdue=false)
+    db.makeSubmissionWithAnalysis({ quiz_id: overdueQuiz.id, question_id: q1.id, student_id: sAma.id, mode: 'correct' });
+    db.makeSubmissionWithAnalysis({ quiz_id: overdueQuiz.id, question_id: q2.id, student_id: sAma.id, mode: 'pending' });
+    // Zara only submitted 1 of 2 on overdueQuiz -> completed=false, overdue=true
+    db.makeSubmissionWithAnalysis({ quiz_id: overdueQuiz.id, question_id: q1.id, student_id: sZara.id, mode: 'incorrect' });
+
+    // Student gets 403, other teacher gets 403
+    expect(
+      (await request(app).get(`/insights/${cls.id}/roster`).set('Authorization', `Bearer ${tokenFor(sAma)}`)).status
+    ).toBe(403);
+    expect(
+      (await request(app).get(`/insights/${cls.id}/roster`).set('Authorization', `Bearer ${tokenFor(otherTeacher)}`)).status
+    ).toBe(403);
+
+    const res = await request(app)
+      .get(`/insights/${cls.id}/roster`)
+      .set('Authorization', `Bearer ${tokenFor(teacher)}`);
+
+    expect(res.status).toBe(200);
+    // Draft quiz excluded; only published & closed returned
+    expect(res.body.quizzes.map((q) => q.title)).toEqual(['Quiz 1 (Past Due)', 'Quiz 2 (Closed)']);
+    // Students ordered alphabetically by full_name
+    expect(res.body.students.map((s) => s.full_name)).toEqual(['Ama Boateng', 'Zara Mensah']);
+    expect(res.body.students[0].joined_at).toBeTruthy();
+
+    const amaOverdue = res.body.students[0].quizzes.find((q) => q.quiz_id === overdueQuiz.id);
+    expect(amaOverdue).toMatchObject({
+      question_count: 2,
+      submitted_count: 2,
+      analysed_count: 1,
+      completed: true,
+      overdue: false,
+    });
+
+    const amaClosed = res.body.students[0].quizzes.find((q) => q.quiz_id === closedQuiz.id);
+    expect(amaClosed).toMatchObject({
+      submitted_count: 0,
+      completed: false,
+      overdue: false,
+    });
+
+    const zaraOverdue = res.body.students[1].quizzes.find((q) => q.quiz_id === overdueQuiz.id);
+    expect(zaraOverdue).toMatchObject({
+      question_count: 2,
+      submitted_count: 1,
+      analysed_count: 1,
+      completed: false,
+      overdue: true,
+    });
+
+    // Empty class & no-quiz class return empty arrays
+    const emptyClass = db.makeClass({ teacher_id: teacher.id, school_id: school.id, name: 'Empty' });
+    const emptyRoster = await request(app)
+      .get(`/insights/${emptyClass.id}/roster`)
+      .set('Authorization', `Bearer ${tokenFor(teacher)}`);
+    expect(emptyRoster.status).toBe(200);
+    expect(emptyRoster.body).toEqual({ students: [], quizzes: [] });
+
+    const emptyOverview = await request(app)
+      .get(`/insights/${emptyClass.id}/overview`)
+      .set('Authorization', `Bearer ${tokenFor(teacher)}`);
+    expect(emptyOverview.status).toBe(200);
+    expect(emptyOverview.body.top_gaps).toEqual([]);
+    expect(emptyOverview.body.needs_attention).toEqual([]);
+    expect(emptyOverview.body.students_needing_attention).toBe(0);
+  });
+
+  it('overview top_gaps matches report ranking exactly, and needs_attention enforces min-answers rule and sorting', () => {
+    const now = new Date('2026-06-15T12:00:00Z');
+    const dataset = {
+      class: { id: 'cls-1', name: 'JHS 2A', subject: 'Mathematics' },
+      students: [
+        { id: 's-both', full_name: 'Kofi Both', joined_at: '2026-01-01T00:00:00Z' },
+        { id: 's-low-a', full_name: 'Ama Low', joined_at: '2026-01-01T00:00:00Z' },
+        { id: 's-low-b', full_name: 'Ben Lower', joined_at: '2026-01-01T00:00:00Z' },
+        { id: 's-overdue-few', full_name: 'Esi OverdueFew', joined_at: '2026-01-01T00:00:00Z' },
+        { id: 's-too-few', full_name: 'Yao TooFew', joined_at: '2026-01-01T00:00:00Z' },
+      ],
+      questions: [
+        { id: 'q1', topic: 'Fractions', topic_key: 'fractions' },
+        { id: 'q2', topic: 'Fractions', topic_key: 'fractions' },
+        { id: 'q3', topic: 'Algebra', topic_key: 'algebra' },
+        { id: 'q4', topic: 'Geometry', topic_key: 'geometry' },
+      ],
+      quizzes: [
+        {
+          id: 'qz-overdue',
+          title: 'Overdue Quiz',
+          status: 'published',
+          due_at: '2026-06-01T00:00:00Z',
+          created_at: '2026-05-01T00:00:00Z',
+          question_ids: ['q1', 'q2'],
+          question_count: 2,
+        },
+      ],
+      answers: [
+        // s-both: 3 usable (1/3 = 0.333 -> low_average) AND incomplete on qz-overdue (only q1) -> both reasons!
+        { submission_id: 'a1', quiz_id: 'qz-overdue', question_id: 'q1', student_id: 's-both', topic_key: 'fractions', analysed: true, is_correct: false, root_gap: 'LCM' },
+        { submission_id: 'a2', quiz_id: 'qz-other', question_id: 'q3', student_id: 's-both', topic_key: 'algebra', analysed: true, is_correct: false, root_gap: 'Signs' },
+        { submission_id: 'a3', quiz_id: 'qz-other', question_id: 'q4', student_id: 's-both', topic_key: 'geometry', analysed: true, is_correct: true },
+
+        // s-low-a: 3 usable (1/3 = 0.333 -> low_average), completed qz-overdue
+        { submission_id: 'b1', quiz_id: 'qz-overdue', question_id: 'q1', student_id: 's-low-a', topic_key: 'fractions', analysed: true, is_correct: false, root_gap: 'LCM' },
+        { submission_id: 'b2', quiz_id: 'qz-overdue', question_id: 'q2', student_id: 's-low-a', topic_key: 'fractions', analysed: true, is_correct: false, root_gap: 'LCM' },
+        { submission_id: 'b3', quiz_id: 'qz-other', question_id: 'q3', student_id: 's-low-a', topic_key: 'algebra', analysed: true, is_correct: true },
+
+        // s-low-b: 3 usable (0/3 = 0.0 -> low_average, lower than s-low-a), completed qz-overdue
+        { submission_id: 'c1', quiz_id: 'qz-overdue', question_id: 'q1', student_id: 's-low-b', topic_key: 'fractions', analysed: true, is_correct: false, root_gap: 'LCM' },
+        { submission_id: 'c2', quiz_id: 'qz-overdue', question_id: 'q2', student_id: 's-low-b', topic_key: 'fractions', analysed: true, is_correct: false, root_gap: 'LCM' },
+        { submission_id: 'c3', quiz_id: 'qz-other', question_id: 'q3', student_id: 's-low-b', topic_key: 'algebra', analysed: true, is_correct: false, root_gap: 'Signs' },
+
+        // s-overdue-few: only 1 usable answer (< 3 -> average_accuracy null, NOT low_average), incomplete on qz-overdue -> overdue_quiz only
+        { submission_id: 'd1', quiz_id: 'qz-overdue', question_id: 'q1', student_id: 's-overdue-few', topic_key: 'fractions', analysed: true, is_correct: false, root_gap: 'LCM' },
+
+        // s-too-few: only 2 usable (0/2, < NEEDS_ATTENTION_MIN_ANSWERS=3) and completed qz-overdue -> NOT in needs_attention
+        { submission_id: 'e1', quiz_id: 'qz-overdue', question_id: 'q1', student_id: 's-too-few', topic_key: 'fractions', analysed: true, is_correct: false, root_gap: 'LCM' },
+        { submission_id: 'e2', quiz_id: 'qz-overdue', question_id: 'q2', student_id: 's-too-few', topic_key: 'fractions', analysed: true, is_correct: false, root_gap: 'LCM' },
+      ],
+    };
+
+    expect(NEEDS_ATTENTION_MIN_ANSWERS).toBe(3);
+
+    const overview = buildOverview(dataset, { now });
+    const reportPlan = prepareReportCandidates(dataset);
+
+    // top_gaps and report candidates must agree identically in order and stats
+    expect(overview.top_gaps.map((g) => g.key)).toEqual(
+      reportPlan.candidates.map((c) => c.topic_key)
+    );
+    expect(overview.top_gaps.map((g) => ({
+      accuracy: g.accuracy,
+      attempts: g.attempts,
+      students_struggling: g.students_struggling,
+    }))).toEqual(
+      reportPlan.candidates.map((c) => ({
+        accuracy: c.evidence.accuracy,
+        attempts: c.evidence.attempts,
+        students_struggling: c.evidence.students_affected,
+      }))
+    );
+
+    // needs_attention order: more reasons first (s-both), then lowest accuracy (s-low-b 0.0 < s-low-a 0.333 < s-overdue-few null)
+    // s-too-few excluded (only 2 answers, completed overdue quiz)
+    expect(overview.students_needing_attention).toBe(overview.needs_attention.length);
+    expect(overview.needs_attention.map((s) => s.id)).toEqual([
+      's-both',
+      's-low-b',
+      's-low-a',
+      's-overdue-few',
+    ]);
+    expect(overview.needs_attention[0].reasons).toEqual(['low_average', 'overdue_quiz']);
+    expect(overview.needs_attention[0].overdue_quizzes).toEqual([
+      { quiz_id: 'qz-overdue', title: 'Overdue Quiz' },
+    ]);
+    expect(overview.needs_attention[3].reasons).toEqual(['overdue_quiz']);
+    expect(overview.needs_attention[3].average_accuracy).toBeNull();
   });
 });

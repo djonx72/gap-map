@@ -18,6 +18,7 @@ export const INSIGHT_THRESHOLDS = Object.freeze({
 export const REPORT_MIN_CLASS_ANSWERS = 5;
 export const REPORT_MIN_TOPIC_ATTEMPTS = 3;
 export const REPORT_MAX_GAPS = 3;
+export const NEEDS_ATTENTION_MIN_ANSWERS = 3;
 
 /**
  * Matches the AI-failure fallback root_gap returned by backend/ai/analyseAnswer.js
@@ -387,12 +388,281 @@ export function computeStudentTopicCells(dataset, options = {}) {
   return cellsByStudent;
 }
 
+function resolveNowMs(now) {
+  if (typeof now === 'number' && Number.isFinite(now)) return now;
+  if (now instanceof Date && Number.isFinite(now.getTime())) return now.getTime();
+  return Date.now();
+}
+
+/**
+ * Shared pure ranking of weak topics/concepts used by BOTH `buildOverview` (`top_gaps`)
+ * and `prepareReportCandidates` (class gap report) so overview and report can never disagree.
+ *
+ * Eligibility: `attempts >= REPORT_MIN_TOPIC_ATTEMPTS` (3) and `accuracy < INSIGHT_THRESHOLDS.strong` (0.8).
+ * Priority: `(1 - accuracy) * students_attempted`, tie-broken by `accuracy` asc, then `label` asc.
+ */
+export function rankWeakColumns(dataset, options = {}) {
+  const groupBy = options.groupBy === 'concept' ? 'concept' : 'topic';
+  const strategy = options.strategy ?? createGroupingStrategy(dataset, groupBy);
+
+  const students = dataset?.students || [];
+  const questions = dataset?.questions || [];
+  const answers = dataset?.answers || [];
+
+  const studentIds = new Set(students.map((s) => s.id));
+  const questionIds = new Set(questions.map((q) => q.id));
+
+  const usableAnswers = answers.filter(
+    (ans) => ans.analysed && studentIds.has(ans.student_id) && questionIds.has(ans.question_id)
+  );
+
+  const cellsByStudent = computeStudentTopicCells(dataset, { strategy });
+
+  const answersByKey = new Map();
+  for (const ans of usableAnswers) {
+    const key = strategy.keyOfUsableAnswer(ans);
+    if (!key) continue;
+    if (!answersByKey.has(key)) {
+      answersByKey.set(key, []);
+    }
+    answersByKey.get(key).push(ans);
+  }
+
+  const eligible = [];
+
+  for (const col of strategy.columns) {
+    const colAnswers = answersByKey.get(col.key) || [];
+    const attempts = colAnswers.length;
+    if (attempts < REPORT_MIN_TOPIC_ATTEMPTS) continue;
+
+    let correct = 0;
+    for (const ans of colAnswers) {
+      if (ans.is_correct === true) correct += 1;
+    }
+    const accuracy = correct / attempts;
+    if (accuracy >= INSIGHT_THRESHOLDS.strong) continue;
+
+    let studentsAttempted = 0;
+    let studentsStruggling = 0;
+    for (const student of students) {
+      const cell = cellsByStudent[student.id]?.[col.key];
+      if (!cell || cell.attempts === 0) continue;
+      studentsAttempted += 1;
+      if (cell.accuracy !== null && cell.accuracy < INSIGHT_THRESHOLDS.weak) {
+        studentsStruggling += 1;
+      }
+    }
+
+    const priority = (1 - accuracy) * studentsAttempted;
+    const rootGaps = computeCommonGaps(colAnswers, 5).map((g) => g.root_gap);
+
+    eligible.push({
+      key: col.key,
+      label: col.label,
+      accuracy,
+      attempts,
+      students_attempted: studentsAttempted,
+      students_struggling: studentsStruggling,
+      priority,
+      root_gaps: rootGaps,
+    });
+  }
+
+  return eligible
+    .sort(
+      (a, b) =>
+        b.priority - a.priority ||
+        a.accuracy - b.accuracy ||
+        a.label.localeCompare(b.label)
+    )
+    .slice(0, REPORT_MAX_GAPS);
+}
+
+/**
+ * Builds the class roster payload (students x published/closed quizzes with completion & overdue flags).
+ * No response pagination: assumes a single class has at most ~100–200 students (typical JHS class <= 80).
+ *
+ * @param {Object} dataset
+ * @param {Object} [options]
+ * @param {number|Date} [options.now]
+ * @returns {{ students: Array, quizzes: Array }}
+ */
+export function buildRoster(dataset, options = {}) {
+  const nowMs = resolveNowMs(options.now);
+  const students = dataset?.students || [];
+  const rawQuizzes = (dataset?.quizzes || []).filter(
+    (q) => q.status === 'published' || q.status === 'closed'
+  );
+  const quizSubmissions = Array.isArray(dataset?.quizSubmissions)
+    ? dataset.quizSubmissions
+    : dataset?.answers || [];
+
+  const sortedQuizzes = [...rawQuizzes].sort((a, b) => {
+    const tsA = a.created_at ? Date.parse(a.created_at) : 0;
+    const tsB = b.created_at ? Date.parse(b.created_at) : 0;
+    if (tsA !== tsB) return tsA - tsB;
+    return (a.title || '').localeCompare(b.title || '') || String(a.id).localeCompare(String(b.id));
+  });
+
+  const quizMetaList = sortedQuizzes.map((q) => {
+    const questionIds = Array.isArray(q.question_ids) ? q.question_ids : [];
+    const questionCount =
+      typeof q.question_count === 'number' ? q.question_count : questionIds.length;
+    return {
+      quiz_id: q.id,
+      title: q.title,
+      status: q.status,
+      due_at: q.due_at ?? null,
+      question_count: questionCount,
+      _questionIdSet: questionIds.length > 0 ? new Set(questionIds) : null,
+    };
+  });
+
+  const quizMetaById = new Map(quizMetaList.map((q) => [q.quiz_id, q]));
+
+  // Map `${studentId}::${quizId}` -> { submittedQuestions: Set, analysedQuestions: Set }
+  const statsByStudentQuiz = new Map();
+  for (const sub of quizSubmissions) {
+    if (!sub?.student_id || !sub?.quiz_id || !sub?.question_id) continue;
+    const meta = quizMetaById.get(sub.quiz_id);
+    if (!meta) continue;
+    if (meta._questionIdSet && !meta._questionIdSet.has(sub.question_id)) continue;
+
+    const mapKey = `${sub.student_id}::${sub.quiz_id}`;
+    let entry = statsByStudentQuiz.get(mapKey);
+    if (!entry) {
+      entry = { submitted: new Set(), analysed: new Set() };
+      statsByStudentQuiz.set(mapKey, entry);
+    }
+    entry.submitted.add(sub.question_id);
+    if (sub.analysed) {
+      entry.analysed.add(sub.question_id);
+    }
+  }
+
+  const sortedStudents = [...students].sort(
+    (a, b) => (a.full_name || '').localeCompare(b.full_name || '') || a.id.localeCompare(b.id)
+  );
+
+  const studentRows = sortedStudents.map((student) => {
+    const quizzes = quizMetaList.map((q) => {
+      const entry = statsByStudentQuiz.get(`${student.id}::${q.quiz_id}`);
+      const submitted_count = entry ? entry.submitted.size : 0;
+      const analysed_count = entry ? entry.analysed.size : 0;
+      const completed = q.question_count > 0 && submitted_count >= q.question_count;
+      const dueMs = q.due_at ? Date.parse(q.due_at) : Number.NaN;
+      const isPastDue = Number.isFinite(dueMs) && dueMs < nowMs;
+      const overdue = q.status === 'published' && isPastDue && !completed;
+
+      return {
+        quiz_id: q.quiz_id,
+        title: q.title,
+        status: q.status,
+        due_at: q.due_at,
+        question_count: q.question_count,
+        submitted_count,
+        analysed_count,
+        completed,
+        overdue,
+      };
+    });
+
+    return {
+      id: student.id,
+      full_name: student.full_name,
+      joined_at: student.joined_at ?? null,
+      quizzes,
+    };
+  });
+
+  return {
+    students: studentRows,
+    quizzes: quizMetaList.map(({ _questionIdSet, ...q }) => q),
+  };
+}
+
+/**
+ * Builds the `needs_attention` list for a class overview:
+ *  - `low_average`: >= NEEDS_ATTENTION_MIN_ANSWERS (3) usable answers AND accuracy < weak (0.5).
+ *  - `overdue_quiz`: at least one published quiz past `due_at` that is not completed.
+ * Sorted by: more reasons first, then lowest average_accuracy (numeric before null), then name asc.
+ */
+export function computeNeedsAttention(dataset, options = {}) {
+  const students = dataset?.students || [];
+  const questions = dataset?.questions || [];
+  const answers = dataset?.answers || [];
+
+  const studentIds = new Set(students.map((s) => s.id));
+  const questionIds = new Set(questions.map((q) => q.id));
+
+  const usableByStudent = new Map();
+  for (const ans of answers) {
+    if (!ans.analysed) continue;
+    if (!studentIds.has(ans.student_id) || !questionIds.has(ans.question_id)) continue;
+    let stat = usableByStudent.get(ans.student_id);
+    if (!stat) {
+      stat = { attempts: 0, correct: 0 };
+      usableByStudent.set(ans.student_id, stat);
+    }
+    stat.attempts += 1;
+    if (ans.is_correct === true) stat.correct += 1;
+  }
+
+  const roster = buildRoster(dataset, { now: options.now });
+  const rosterByStudentId = new Map(roster.students.map((s) => [s.id, s]));
+
+  const list = [];
+  for (const student of students) {
+    const stat = usableByStudent.get(student.id) || { attempts: 0, correct: 0 };
+    const hasEnoughAnswers = stat.attempts >= NEEDS_ATTENTION_MIN_ANSWERS;
+    const average_accuracy = hasEnoughAnswers ? stat.correct / stat.attempts : null;
+
+    const rosterEntry = rosterByStudentId.get(student.id);
+    const overdue_quizzes = (rosterEntry?.quizzes || [])
+      .filter((q) => q.overdue)
+      .map((q) => ({ quiz_id: q.quiz_id, title: q.title }));
+
+    const reasons = [];
+    if (hasEnoughAnswers && average_accuracy < INSIGHT_THRESHOLDS.weak) {
+      reasons.push('low_average');
+    }
+    if (overdue_quizzes.length > 0) {
+      reasons.push('overdue_quiz');
+    }
+
+    if (reasons.length > 0) {
+      list.push({
+        id: student.id,
+        full_name: student.full_name,
+        reasons,
+        average_accuracy,
+        overdue_quizzes,
+      });
+    }
+  }
+
+  return list.sort((a, b) => {
+    if (b.reasons.length !== a.reasons.length) {
+      return b.reasons.length - a.reasons.length;
+    }
+    const aHasAcc = a.average_accuracy !== null;
+    const bHasAcc = b.average_accuracy !== null;
+    if (aHasAcc && !bHasAcc) return -1;
+    if (!aHasAcc && bHasAcc) return 1;
+    if (aHasAcc && bHasAcc && a.average_accuracy !== b.average_accuracy) {
+      return a.average_accuracy - b.average_accuracy;
+    }
+    return (a.full_name || '').localeCompare(b.full_name || '') || a.id.localeCompare(b.id);
+  });
+}
+
 /**
  * Builds the teacher class overview payload from a normalised class dataset.
  *
  * @param {Object} dataset
  * @param {Object} [options]
  * @param {'topic'|'concept'} [options.groupBy='topic']
+ * @param {number|Date} [options.now]
  * @returns {Object}
  */
 export function buildOverview(dataset, options = {}) {
@@ -449,14 +719,16 @@ export function buildOverview(dataset, options = {}) {
   const classAccuracy =
     totalAnalysedAnswers > 0 ? totalCorrectAnswers / totalAnalysedAnswers : null;
 
-  const cellsByStudent = computeStudentTopicCells(dataset, { strategy });
-  let studentsNeedingAttention = 0;
-  for (const studentId of Object.keys(cellsByStudent)) {
-    const topicCells = Object.values(cellsByStudent[studentId]);
-    if (topicCells.some((cell) => cell.level === 'critical')) {
-      studentsNeedingAttention += 1;
-    }
-  }
+  const rankedGaps = rankWeakColumns(dataset, { strategy });
+  const top_gaps = rankedGaps.map((g) => ({
+    key: g.key,
+    label: g.label,
+    accuracy: g.accuracy,
+    attempts: g.attempts,
+    students_struggling: g.students_struggling,
+  }));
+
+  const needs_attention = computeNeedsAttention(dataset, { now: options.now });
 
   return {
     class: {
@@ -473,7 +745,9 @@ export function buildOverview(dataset, options = {}) {
     total_analysed_answers: totalAnalysedAnswers,
     pending_analysis_count: pendingAnalysisCount,
     class_accuracy: classAccuracy,
-    students_needing_attention: studentsNeedingAttention,
+    students_needing_attention: needs_attention.length,
+    top_gaps,
+    needs_attention,
   };
 }
 
@@ -956,62 +1230,9 @@ export function prepareReportCandidates(dataset, options = {}) {
     };
   }
 
-  const cellsByStudent = computeStudentTopicCells(dataset, { strategy });
+  const ranked = rankWeakColumns(dataset, { strategy });
 
-  // Group usable answers by column key
-  const answersByKey = new Map();
-  for (const ans of usableAnswers) {
-    const key = strategy.keyOfUsableAnswer(ans);
-    if (!key) continue;
-    if (!answersByKey.has(key)) {
-      answersByKey.set(key, []);
-    }
-    answersByKey.get(key).push(ans);
-  }
-
-  const eligible = [];
-
-  for (const col of strategy.columns) {
-    const colAnswers = answersByKey.get(col.key) || [];
-    const attempts = colAnswers.length;
-    if (attempts < REPORT_MIN_TOPIC_ATTEMPTS) continue;
-
-    let correct = 0;
-    for (const ans of colAnswers) {
-      if (ans.is_correct === true) correct += 1;
-    }
-    const accuracy = correct / attempts;
-    if (accuracy >= INSIGHT_THRESHOLDS.strong) continue;
-
-    let studentsAttempted = 0;
-    let studentsAffected = 0;
-    for (const student of students) {
-      const cell = cellsByStudent[student.id]?.[col.key];
-      if (!cell || cell.attempts === 0) continue;
-      studentsAttempted += 1;
-      if (cell.accuracy !== null && cell.accuracy < INSIGHT_THRESHOLDS.weak) {
-        studentsAffected += 1;
-      }
-    }
-
-    const priority = (1 - accuracy) * studentsAttempted;
-    const rootGaps = computeCommonGaps(colAnswers, 5).map((g) => g.root_gap);
-
-    eligible.push({
-      topic_key: col.key,
-      topic: col.label,
-      priority,
-      students_attempted: studentsAttempted,
-      evidence: {
-        accuracy,
-        attempts,
-        students_affected: studentsAffected,
-      },
-      root_gaps: rootGaps,
-    });
-  }
-
-  if (eligible.length === 0) {
+  if (ranked.length === 0) {
     return {
       canGenerate: false,
       reason: 'no_significant_gaps',
@@ -1020,22 +1241,18 @@ export function prepareReportCandidates(dataset, options = {}) {
     };
   }
 
-  const candidates = eligible
-    .sort(
-      (a, b) =>
-        b.priority - a.priority ||
-        a.evidence.accuracy - b.evidence.accuracy ||
-        a.topic.localeCompare(b.topic)
-    )
-    .slice(0, REPORT_MAX_GAPS)
-    .map((item, idx) => ({
-      rank: idx + 1,
-      topic_key: item.topic_key,
-      topic: item.topic,
-      students_attempted: item.students_attempted,
-      evidence: item.evidence,
-      root_gaps: item.root_gaps,
-    }));
+  const candidates = ranked.map((item, idx) => ({
+    rank: idx + 1,
+    topic_key: item.key,
+    topic: item.label,
+    students_attempted: item.students_attempted,
+    evidence: {
+      accuracy: item.accuracy,
+      attempts: item.attempts,
+      students_affected: item.students_struggling,
+    },
+    root_gaps: item.root_gaps,
+  }));
 
   return {
     canGenerate: true,
