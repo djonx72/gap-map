@@ -448,3 +448,161 @@ describe('DRAFT seed data integrity (supabase/seeds/concepts.data.json)', () => 
     expect(migrationSql).toContain('GRANT ALL ON TABLE public.subject_aliases TO service_role;');
   });
 });
+
+describe('POST /questions concept_id validation, teacher lists, and GET /submissions/results concept_name', () => {
+  it('validates concept_id on POST /questions (invalid format, no list, unknown id, wrong subject, valid) and returns concept_name in teacher lists', async () => {
+    const { app, db, tokenFor } = await buildTestApp();
+    const school = db.makeSchool();
+    const teacher = db.makeTeacher({ school_id: school.id });
+
+    db.makeSubjectAlias('maths', 'Mathematics');
+    db.makeSubjectAlias('science', 'Integrated Science');
+
+    const mathClass = db.makeClass({ teacher_id: teacher.id, school_id: school.id, subject: 'Maths' });
+    const historyClass = db.makeClass({ teacher_id: teacher.id, school_id: school.id, subject: 'History' });
+
+    const mathConcept = db.makeConcept({ subject: 'Mathematics', name: 'Adding and subtracting fractions' });
+    const sciConcept = db.makeConcept({ subject: 'Integrated Science', name: 'Balancing chemical equations' });
+
+    const basePayload = {
+      class_id: mathClass.id,
+      topic: 'Fractions',
+      type: 'short',
+      difficulty: 'easy',
+      content: 'What is 1/2 + 1/3?',
+      correct_answer: '5/6',
+    };
+
+    // 1. Invalid UUID format -> 400
+    const badFormat = await request(app)
+      .post('/questions')
+      .set('Authorization', `Bearer ${tokenFor(teacher)}`)
+      .send({ ...basePayload, concept_id: 'not-a-uuid' });
+    expect(badFormat.status).toBe(400);
+
+    // 2. Class subject has no concept list -> 400 with exact message
+    const noList = await request(app)
+      .post('/questions')
+      .set('Authorization', `Bearer ${tokenFor(teacher)}`)
+      .send({ ...basePayload, class_id: historyClass.id, concept_id: mathConcept.id });
+    expect(noList.status).toBe(400);
+    expect(noList.body.error).toBe("This class's subject has no concept list.");
+
+    // 3. Unknown concept_id -> 400
+    const unknownId = await request(app)
+      .post('/questions')
+      .set('Authorization', `Bearer ${tokenFor(teacher)}`)
+      .send({ ...basePayload, concept_id: '99999999-9999-4999-8999-999999999999' });
+    expect(unknownId.status).toBe(400);
+
+    // 4. Concept from wrong subject -> 400
+    const wrongSubject = await request(app)
+      .post('/questions')
+      .set('Authorization', `Bearer ${tokenFor(teacher)}`)
+      .send({ ...basePayload, concept_id: sciConcept.id });
+    expect(wrongSubject.status).toBe(400);
+
+    // 5. Valid concept_id -> 201 with concept_id and concept_name
+    const created = await request(app)
+      .post('/questions')
+      .set('Authorization', `Bearer ${tokenFor(teacher)}`)
+      .send({ ...basePayload, concept_id: mathConcept.id });
+    expect(created.status).toBe(201);
+    expect(created.body.question.concept_id).toBe(mathConcept.id);
+    expect(created.body.question.concept_name).toBe('Adding and subtracting fractions');
+
+    // 6. Teacher question list includes concept_id and concept_name
+    const listRes = await request(app)
+      .get(`/questions/${mathClass.id}`)
+      .set('Authorization', `Bearer ${tokenFor(teacher)}`);
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.questions).toHaveLength(1);
+    expect(listRes.body.questions[0].concept_id).toBe(mathConcept.id);
+    expect(listRes.body.questions[0].concept_name).toBe('Adding and subtracting fractions');
+  });
+
+  it('GET /submissions/results/:quizId includes concept_name (ai_analyses.concept_id -> fallback questions.concept_id -> null) using one batched concepts query', async () => {
+    const { app, db, tokenFor } = await buildTestApp();
+    const school = db.makeSchool();
+    const teacher = db.makeTeacher({ school_id: school.id });
+    const student = db.makeStudent({ school_id: school.id });
+    const cls = db.makeClass({ teacher_id: teacher.id, school_id: school.id, subject: 'Mathematics' });
+    db.enrollStudent(cls.id, student.id);
+
+    const cPrereq = db.makeConcept({ subject: 'Mathematics', name: 'Equivalent fractions and simplifying fractions' });
+    const cQuestion = db.makeConcept({ subject: 'Mathematics', name: 'Adding and subtracting fractions' });
+
+    const q1 = db.makeQuestion({
+      class_id: cls.id,
+      teacher_id: teacher.id,
+      topic: 'Fractions',
+      content: 'Q1',
+      concept_id: cQuestion.id,
+    });
+    const q2 = db.makeQuestion({
+      class_id: cls.id,
+      teacher_id: teacher.id,
+      topic: 'Fractions',
+      content: 'Q2',
+      concept_id: cQuestion.id,
+    });
+    const q3 = db.makeQuestion({
+      class_id: cls.id,
+      teacher_id: teacher.id,
+      topic: 'Fractions',
+      content: 'Q3',
+      concept_id: null,
+    });
+
+    const quiz = db.makeQuiz({
+      class_id: cls.id,
+      status: 'published',
+      question_ids: [q1.id, q2.id, q3.id],
+    });
+
+    // Q1: analysis has prerequisite concept_id -> should use analysis concept_name
+    const { submission: s1 } = db.makeSubmissionWithAnalysis({
+      quiz_id: quiz.id,
+      question_id: q1.id,
+      student_id: student.id,
+      mode: 'incorrect',
+      analysis: { concept_id: cPrereq.id },
+    });
+    db.makeAnalysisJob({ submission_id: s1.id, status: 'done' });
+
+    // Q2: analysis has null concept_id -> should fall back to question.concept_id
+    const { submission: s2 } = db.makeSubmissionWithAnalysis({
+      quiz_id: quiz.id,
+      question_id: q2.id,
+      student_id: student.id,
+      mode: 'correct',
+      analysis: { concept_id: null },
+    });
+    db.makeAnalysisJob({ submission_id: s2.id, status: 'done' });
+
+    // Q3: neither has concept_id -> concept_name should be null
+    const { submission: s3 } = db.makeSubmissionWithAnalysis({
+      quiz_id: quiz.id,
+      question_id: q3.id,
+      student_id: student.id,
+      mode: 'correct',
+      analysis: { concept_id: null },
+    });
+    db.makeAnalysisJob({ submission_id: s3.id, status: 'done' });
+
+    db.resetCallCount();
+    const res = await request(app)
+      .get(`/submissions/results/${quiz.id}`)
+      .set('Authorization', `Bearer ${tokenFor(student)}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.results).toHaveLength(3);
+    expect(res.body.results[0].concept_name).toBe('Equivalent fractions and simplifying fractions');
+    expect(res.body.results[1].concept_name).toBe('Adding and subtracting fractions');
+    expect(res.body.results[2].concept_name).toBeNull();
+
+    // Exactly ONE batched query to the concepts table
+    const conceptQueries = db.getCallLog().filter((e) => e.table === 'concepts');
+    expect(conceptQueries).toHaveLength(1);
+  });
+});

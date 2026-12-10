@@ -144,4 +144,55 @@ describe('QuizResults', () => {
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /back to class/i })).toBeInTheDocument()
   })
+
+  it('shows a quiet Concept line under Area to review when concept_name exists and hides it when null', async () => {
+    mockGetStatus.mockResolvedValueOnce({
+      total: 2,
+      submitted: 2,
+      done: 2,
+      failed: 0,
+      pending: 0,
+      completed: true,
+    })
+
+    mockGetResults.mockResolvedValueOnce([
+      {
+        question_id: 'q1',
+        question_text: 'Calculate 1/2 + 1/3',
+        question_type: 'short',
+        topic: 'Fractions',
+        student_answer: '2/5',
+        status: 'done',
+        analysis_available: true,
+        is_correct: false,
+        root_gap: 'Added denominators directly',
+        concept_name: 'Equivalent fractions and simplifying fractions',
+        explanation: 'Find a common denominator first.',
+        next_step: 'Practise equivalent fractions.',
+        confidence_score: 0.92,
+      },
+      {
+        question_id: 'q2',
+        question_text: 'Name the capital of Ghana',
+        question_type: 'short',
+        topic: 'Geography',
+        student_answer: 'Kumasi',
+        status: 'done',
+        analysis_available: true,
+        is_correct: false,
+        root_gap: 'Capitals of Ghana',
+        concept_name: null,
+        explanation: 'The capital is Accra.',
+        next_step: 'Review Ghana regions.',
+        confidence_score: 0.95,
+      },
+    ])
+
+    renderResults()
+
+    expect(
+      await screen.findByText('Concept: Equivalent fractions and simplifying fractions')
+    ).toBeInTheDocument()
+    expect(screen.getAllByText(/^Concept:/i)).toHaveLength(1)
+  })
 })
