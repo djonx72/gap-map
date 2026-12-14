@@ -274,5 +274,19 @@ describe('fakeDb', () => {
     expect(() =>
       db.client.from('class_summaries').select('id').is('quiz_id', 'not-null-or-bool')
     ).toThrow(/only supports null, true, or false/i);
+
+    // deleted_at defaults to null on classes, questions, quizzes and filters cleanly with .is('deleted_at', null)
+    const deletedCls = db.makeClass({
+      teacher_id: t.id,
+      school_id: s.id,
+      deleted_at: '2026-06-01T00:00:00Z',
+    });
+    const activeClasses = await db.client
+      .from('classes')
+      .select('id')
+      .eq('teacher_id', t.id)
+      .is('deleted_at', null);
+    expect(activeClasses.data.map((r) => r.id)).toEqual([cls.id]);
+    expect(activeClasses.data.map((r) => r.id)).not.toContain(deletedCls.id);
   });
 });

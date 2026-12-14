@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { requireSafeRun } from './_guard.js';
+import { activeClassesQuery, activeQuestionsQuery } from '../services/activeRecords.js';
 
 const __filename = fileURLToPath(import.meta.url);
 
@@ -64,10 +65,10 @@ export async function summarizeFlaggedConcepts({
 
   let questions = [];
   if (questionIds.length > 0) {
-    const { data: qData, error: qErr } = await db
-      .from('questions')
-      .select('id, class_id')
-      .in('id', questionIds);
+    const { data: qData, error: qErr } = await activeQuestionsQuery('id, class_id', db).in(
+      'id',
+      questionIds
+    );
 
     if (qErr) {
       throw new Error(`Failed to query questions: ${qErr.message || qErr}`);
@@ -80,10 +81,10 @@ export async function summarizeFlaggedConcepts({
 
   let classes = [];
   if (classIds.length > 0) {
-    const { data: cData, error: cErr } = await db
-      .from('classes')
-      .select('id, subject')
-      .in('id', classIds);
+    const { data: cData, error: cErr } = await activeClassesQuery('id, subject', db).in(
+      'id',
+      classIds
+    );
 
     if (cErr) {
       throw new Error(`Failed to query classes: ${cErr.message || cErr}`);
@@ -93,14 +94,17 @@ export async function summarizeFlaggedConcepts({
 
   const classById = new Map(classes.map((c) => [c.id, c]));
 
-  // Aggregate counts per subject -> suggested_concept
+  // Aggregate counts per subject -> suggested_concept (active questions & classes only)
   const countsBySubject = new Map();
+  let activeFlaggedCount = 0;
 
   for (const row of flagged) {
     const sub = subById.get(row.submission_id);
     const question = sub ? questionById.get(sub.question_id) : null;
     const cls = question ? classById.get(question.class_id) : null;
-    const subject = cls?.subject?.trim() || '(Unknown subject)';
+    if (!question || !cls) continue;
+    activeFlaggedCount += 1;
+    const subject = cls.subject?.trim() || '(Unknown subject)';
     const suggestion =
       typeof row.suggested_concept === 'string' && row.suggested_concept.trim()
         ? row.suggested_concept.trim()
@@ -114,7 +118,7 @@ export async function summarizeFlaggedConcepts({
   }
 
   const bySubject = {};
-  logger.log(`[flaggedConcepts] Total flagged analyses: ${flagged.length}`);
+  logger.log(`[flaggedConcepts] Total flagged analyses: ${activeFlaggedCount}`);
 
   for (const subject of [...countsBySubject.keys()].sort()) {
     const sorted = [...countsBySubject.get(subject).entries()]
@@ -129,7 +133,7 @@ export async function summarizeFlaggedConcepts({
     }
   }
 
-  return { totalFlagged: flagged.length, bySubject };
+  return { totalFlagged: activeFlaggedCount, bySubject };
 }
 
 // CLI entry point

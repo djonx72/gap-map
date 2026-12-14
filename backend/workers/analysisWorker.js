@@ -430,27 +430,43 @@ export function createAnalysisWorker(options = {}) {
     );
 
     const questionIds = [...new Set(submissions.map((s) => s.question_id).filter(Boolean))];
+    const quizIds = [...new Set(submissions.map((s) => s.quiz_id).filter(Boolean))];
     let questions = [];
-    if (questionIds.length > 0) {
-      const { data: qData, error: qError } = await db
-        .from('questions')
-        .select('id, class_id, topic, type, difficulty, content, correct_answer, options, explanation, concept_id')
-        .in('id', questionIds);
+    let quizzes = [];
+    const [qRes, qzRes] = await Promise.all([
+      questionIds.length > 0
+        ? db
+            .from('questions')
+            .select('id, class_id, topic, type, difficulty, content, correct_answer, options, explanation, concept_id, deleted_at')
+            .in('id', questionIds)
+        : Promise.resolve({ data: [], error: null }),
+      quizIds.length > 0
+        ? db
+            .from('quizzes')
+            .select('id, deleted_at')
+            .in('id', quizIds)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
 
-      if (qError) {
-        console.error('[AnalysisWorker] Failed to batch-load questions:', qError.message || qError);
-        return { claimed: claimedJobs.length, done: 0, retried: 0, failed: 0 };
-      }
-      questions = qData || [];
+    if (qRes.error) {
+      console.error('[AnalysisWorker] Failed to batch-load questions:', qRes.error.message || qRes.error);
+      return { claimed: claimedJobs.length, done: 0, retried: 0, failed: 0 };
     }
+    if (qzRes.error) {
+      console.error('[AnalysisWorker] Failed to batch-load quizzes:', qzRes.error.message || qzRes.error);
+      return { claimed: claimedJobs.length, done: 0, retried: 0, failed: 0 };
+    }
+    questions = qRes.data || [];
+    quizzes = qzRes.data || [];
 
     const questionById = new Map(questions.map((q) => [q.id, q]));
+    const quizById = new Map(quizzes.map((qz) => [qz.id, qz]));
     const classIds = [...new Set(questions.map((q) => q.class_id).filter(Boolean))];
     let classes = [];
     if (classIds.length > 0) {
       const { data: cData, error: cError } = await db
         .from('classes')
-        .select('id, subject')
+        .select('id, subject, deleted_at')
         .in('id', classIds);
 
       if (cError) {
@@ -461,12 +477,29 @@ export function createAnalysisWorker(options = {}) {
     }
     const classById = new Map(classes.map((c) => [c.id, c]));
 
-    // Load concept context ONCE per class per poll cycle (60s per-class cache)
+    // Load concept context ONCE per active class that has at least one active claimed job (60s per-class cache)
+    const activeClassIdsNeedingConcepts = new Set();
+    for (const job of claimedJobs) {
+      const sub = subById.get(job.submission_id);
+      const question = sub ? questionById.get(sub.question_id) : null;
+      const cls = question ? classById.get(question.class_id) : null;
+      const quiz = sub?.quiz_id ? quizById.get(sub.quiz_id) : null;
+      if (
+        sub &&
+        question &&
+        question.deleted_at === null &&
+        cls?.subject &&
+        cls.deleted_at === null &&
+        (!quiz || quiz.deleted_at === null)
+      ) {
+        activeClassIdsNeedingConcepts.add(cls.id);
+      }
+    }
+
     const conceptContextByClassId = new Map();
     await Promise.all(
-      classIds.map(async (classId) => {
+      [...activeClassIdsNeedingConcepts].map(async (classId) => {
         const cls = classById.get(classId);
-        if (!cls?.subject) return;
         const ctx = await getConceptContextForClass(classId, cls.subject);
         conceptContextByClassId.set(classId, ctx);
       })
@@ -482,6 +515,8 @@ export function createAnalysisWorker(options = {}) {
         const jobPromise = (async () => {
           const sub = subById.get(job.submission_id);
           const question = sub ? questionById.get(sub.question_id) : null;
+          const cls = question ? classById.get(question.class_id) : null;
+          const quiz = sub?.quiz_id ? quizById.get(sub.quiz_id) : null;
 
           if (!sub || !question) {
             await db
@@ -490,6 +525,25 @@ export function createAnalysisWorker(options = {}) {
                 status: 'failed',
                 locked_at: null,
                 last_error: 'Missing submission or question',
+                updated_at: new Date(nowFn()).toISOString(),
+              })
+              .eq('id', job.id);
+            rateLimitReleaseCounts.delete(job.id);
+            failedCount += 1;
+            return;
+          }
+
+          if (
+            question.deleted_at !== null ||
+            (cls && cls.deleted_at !== null) ||
+            (quiz && quiz.deleted_at !== null)
+          ) {
+            await db
+              .from('analysis_jobs')
+              .update({
+                status: 'failed',
+                locked_at: null,
+                last_error: 'source_deleted',
                 updated_at: new Date(nowFn()).toISOString(),
               })
               .eq('id', job.id);

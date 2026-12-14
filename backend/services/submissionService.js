@@ -3,6 +3,12 @@ import { verifyStudentEnrollment } from './classService.js';
 import { updateStudentProfile } from './studentProfileService.js';
 import { tryGradeLocally } from '../ai/analyseAnswer.js';
 import { isUsableAnalysis } from './insightsCalculations.js';
+import {
+  activeQuestionsQuery,
+  filterActiveQuestionIds,
+  getActiveQuizById,
+  getActiveQuizWithClass,
+} from './activeRecords.js';
 
 const makeError = (statusCode, publicMessage, internalMessage) => {
   const err = new Error(internalMessage || publicMessage);
@@ -18,19 +24,18 @@ export const processQuizSubmission = async (studentId, quizId, answers) => {
     return { quiz_id: quizId, total: 0, pending: 0, afterResponse: noopAfterResponse };
   }
 
-  // 1. Verify quiz exists and is published (draft/unknown -> 404, closed -> 403)
-  const { data: quiz, error: quizError } = await supabaseAdmin
-    .from('quizzes')
-    .select('id, class_id, status')
-    .eq('id', quizId)
-    .maybeSingle();
+  // 1. Verify quiz and its parent class are active, and quiz is published (draft/deleted/unknown -> 404, closed -> 403)
+  const { quiz, cls, error: quizError } = await getActiveQuizWithClass(quizId, {
+    quizSelect: 'id, class_id, status',
+    classSelect: 'id, subject',
+  });
 
   if (quizError) {
     console.error('[processQuizSubmission] Failed to fetch quiz:', quizError);
     throw makeError(500, 'Failed to process your quiz submission. Please try again.', 'Failed to load quiz.');
   }
 
-  if (!quiz || quiz.status === 'draft') {
+  if (!quiz || !cls || quiz.status === 'draft') {
     throw makeError(404, 'Quiz not found.');
   }
 
@@ -79,17 +84,11 @@ export const processQuizSubmission = async (studentId, quizId, answers) => {
 
   const questionIds = uniqueAnswers.map((a) => a.question_id);
 
-  // 4. Batch-fetch referenced questions, class subject, and existing submissions for (student, quiz)
-  const [questionsRes, classRes, existingSubsRes] = await Promise.all([
-    supabaseAdmin
-      .from('questions')
-      .select('id, class_id, topic, type, difficulty, content, correct_answer, options, explanation, concept_id')
-      .in('id', questionIds),
-    supabaseAdmin
-      .from('classes')
-      .select('id, subject')
-      .eq('id', quiz.class_id)
-      .maybeSingle(),
+  // 4. Batch-fetch active referenced questions and existing submissions for (student, quiz)
+  const [questionsRes, existingSubsRes] = await Promise.all([
+    activeQuestionsQuery(
+      'id, class_id, topic, type, difficulty, content, correct_answer, options, explanation, concept_id'
+    ).in('id', questionIds),
     supabaseAdmin
       .from('submissions')
       .select('id, question_id, answer_content')
@@ -109,7 +108,13 @@ export const processQuizSubmission = async (studentId, quizId, answers) => {
   }
 
   const questionById = new Map((questionsRes.data || []).map((q) => [q.id, q]));
-  const subject = classRes.data?.subject || 'General';
+  // Reject if any submitted question was soft-deleted
+  for (const item of uniqueAnswers) {
+    if (!questionById.has(item.question_id)) {
+      throw makeError(400, 'One or more answers do not belong to this quiz.');
+    }
+  }
+  const subject = cls.subject || 'General';
   const existingSubByQuestionId = new Map(
     (existingSubsRes.data || []).map((s) => [s.question_id, s])
   );
@@ -310,11 +315,10 @@ export const processQuizSubmission = async (studentId, quizId, answers) => {
 };
 
 export const getSubmissionStatus = async (quizId, studentId) => {
-  const { data: quiz, error: quizError } = await supabaseAdmin
-    .from('quizzes')
-    .select('id, class_id, status')
-    .eq('id', quizId)
-    .maybeSingle();
+  const { data: quiz, error: quizError } = await getActiveQuizById(
+    quizId,
+    'id, class_id, status'
+  );
 
   if (quizError) {
     console.error('[submissionService.getSubmissionStatus] quiz DB error:', quizError);
@@ -334,7 +338,7 @@ export const getSubmissionStatus = async (quizId, studentId) => {
       .eq('quiz_id', quizId),
     supabaseAdmin
       .from('submissions')
-      .select('id')
+      .select('id, question_id')
       .eq('student_id', studentId)
       .eq('quiz_id', quizId),
   ]);
@@ -349,8 +353,18 @@ export const getSubmissionStatus = async (quizId, studentId) => {
     throw makeError(500, 'Failed to check quiz status. Please try again.');
   }
 
-  const total = (qqRes.data || []).length;
-  const submissions = submissionsRes.data || [];
+  const { activeIds: activeQuestionIds, error: activeQErr } = await filterActiveQuestionIds(
+    (qqRes.data || []).map((row) => row.question_id)
+  );
+  if (activeQErr) {
+    console.error('[submissionService.getSubmissionStatus] active questions DB error:', activeQErr);
+    throw makeError(500, 'Failed to check quiz status. Please try again.');
+  }
+
+  const total = activeQuestionIds.size;
+  const submissions = (submissionsRes.data || []).filter((s) =>
+    activeQuestionIds.has(s.question_id)
+  );
   const submitted = submissions.length;
 
   if (submitted === 0) {
@@ -430,11 +444,10 @@ export const getSubmissionStatus = async (quizId, studentId) => {
 };
 
 export const getStudentQuizResults = async (quizId, studentId) => {
-  const { data: quiz, error: quizError } = await supabaseAdmin
-    .from('quizzes')
-    .select('id, class_id, status')
-    .eq('id', quizId)
-    .maybeSingle();
+  const { data: quiz, error: quizError } = await getActiveQuizById(
+    quizId,
+    'id, class_id, status'
+  );
 
   if (quizError) {
     console.error('[submissionService.getStudentQuizResults] quiz DB error:', quizError);
@@ -465,12 +478,9 @@ export const getStudentQuizResults = async (quizId, studentId) => {
 
   const questionIds = links.map((l) => l.question_id);
 
-  // 2. Fetch questions (never select correct_answer) and this student's quiz submissions
+  // 2. Fetch active questions (never select correct_answer) and this student's quiz submissions
   const [questionsRes, submissionsRes] = await Promise.all([
-    supabaseAdmin
-      .from('questions')
-      .select('id, topic, type, content, concept_id')
-      .in('id', questionIds),
+    activeQuestionsQuery('id, topic, type, content, concept_id').in('id', questionIds),
     supabaseAdmin
       .from('submissions')
       .select('id, question_id, answer_content')

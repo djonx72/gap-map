@@ -1,14 +1,18 @@
 import supabaseAdmin from '../lib/supabaseAdmin.js';
 import { verifyStudentEnrollment } from './classService.js';
 import { resolveConceptSubject } from './conceptService.js';
+import {
+  activeClassesQuery,
+  activeQuestionsQuery,
+  activeQuizzesQuery,
+  getActiveClassById,
+} from './activeRecords.js';
 
 export const verifyClassOwnership = async (classId, teacherId) => {
-  const { data, error } = await supabaseAdmin
-    .from('classes')
-    .select('id')
+  const { data, error } = await activeClassesQuery('id')
     .eq('id', classId)
     .eq('teacher_id', teacherId)
-    .single();
+    .maybeSingle();
 
   if (error || !data) {
     if (error && error.code !== 'PGRST116') {
@@ -33,11 +37,7 @@ export const createQuestion = async (teacherId, classId, questionData) => {
 
   let resolvedConceptName = null;
   if (concept_id) {
-    const { data: cls, error: classErr } = await supabaseAdmin
-      .from('classes')
-      .select('id, subject')
-      .eq('id', classId)
-      .maybeSingle();
+    const { data: cls, error: classErr } = await getActiveClassById(classId, 'id, subject');
 
     if (classErr || !cls) {
       console.error('[questionService.createQuestion] class lookup error:', classErr);
@@ -120,9 +120,9 @@ export const createQuestion = async (teacherId, classId, questionData) => {
 export const getClassQuestions = async (classId, userId) => {
   await verifyClassOwnership(classId, userId);
 
-  const { data, error } = await supabaseAdmin
-    .from('questions')
-    .select('id, class_id, teacher_id, topic, type, difficulty, content, correct_answer, options, explanation, concept_id, created_at')
+  const { data, error } = await activeQuestionsQuery(
+    'id, class_id, teacher_id, topic, type, difficulty, content, correct_answer, options, explanation, concept_id, created_at'
+  )
     .eq('class_id', classId)
     .order('created_at', { ascending: false });
 
@@ -171,9 +171,7 @@ export const getClassQuestions = async (classId, userId) => {
 export const getQuizQuestions = async (classId, studentId) => {
   await verifyStudentEnrollment(classId, studentId);
 
-  const { data: publishedQuizzes, error: quizzesError } = await supabaseAdmin
-    .from('quizzes')
-    .select('id')
+  const { data: publishedQuizzes, error: quizzesError } = await activeQuizzesQuery('id')
     .eq('class_id', classId)
     .eq('status', 'published');
 
@@ -208,9 +206,7 @@ export const getQuizQuestions = async (classId, studentId) => {
     return [];
   }
 
-  const { data, error } = await supabaseAdmin
-    .from('questions')
-    .select('id, topic, type, difficulty, content, options')
+  const { data, error } = await activeQuestionsQuery('id, topic, type, difficulty, content, options')
     .eq('class_id', classId)
     .in('id', publishedQuestionIds)
     .order('created_at', { ascending: true });

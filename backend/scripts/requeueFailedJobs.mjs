@@ -1,5 +1,11 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  activeClassesQuery,
+  activeQuestionsQuery,
+  activeQuizzesQuery,
+  getActiveQuizById,
+} from '../services/activeRecords.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -62,6 +68,22 @@ export async function requeueFailedJobs({
 
   let submissionIdsFilter = null;
   if (quizId) {
+    const { data: activeQuiz, error: quizErr } = await getActiveQuizById(quizId, 'id, class_id', db);
+    if (quizErr) {
+      throw new Error(`Failed to verify quiz ${quizId}: ${quizErr.message || quizErr}`);
+    }
+    if (!activeQuiz) {
+      logger.log(`[requeueFailedJobs] Quiz ${quizId} not found or deleted — skipping.`);
+      return {
+        ok: true,
+        refused: false,
+        dryRun: !confirm,
+        totalFailed: 0,
+        countsByError: {},
+        requeued: 0,
+      };
+    }
+
     const { data: subs, error: subsErr } = await db
       .from('submissions')
       .select('id')
@@ -99,7 +121,48 @@ export async function requeueFailedJobs({
     throw new Error(`Failed to query failed analysis_jobs: ${fetchErr.message || fetchErr}`);
   }
 
-  const jobs = failedJobs || [];
+  // Exclude jobs whose source question, quiz, or class is soft-deleted (or already marked source_deleted)
+  let jobs = (failedJobs || []).filter((j) => j.last_error !== 'source_deleted');
+  if (jobs.length > 0) {
+    const jobSubIds = [...new Set(jobs.map((j) => j.submission_id).filter(Boolean))];
+    const { data: jobSubs, error: jobSubsErr } = await db
+      .from('submissions')
+      .select('id, quiz_id, question_id')
+      .in('id', jobSubIds);
+    if (jobSubsErr) {
+      throw new Error(`Failed to verify submission sources: ${jobSubsErr.message || jobSubsErr}`);
+    }
+
+    const subById = new Map((jobSubs || []).map((s) => [s.id, s]));
+    const qIds = [...new Set((jobSubs || []).map((s) => s.question_id).filter(Boolean))];
+    const qzIds = [...new Set((jobSubs || []).map((s) => s.quiz_id).filter(Boolean))];
+
+    const [activeQRes, activeQzRes] = await Promise.all([
+      qIds.length > 0 ? activeQuestionsQuery('id, class_id', db).in('id', qIds) : Promise.resolve({ data: [], error: null }),
+      qzIds.length > 0 ? activeQuizzesQuery('id, class_id', db).in('id', qzIds) : Promise.resolve({ data: [], error: null }),
+    ]);
+    if (activeQRes.error) throw new Error(`Failed to verify active questions: ${activeQRes.error.message}`);
+    if (activeQzRes.error) throw new Error(`Failed to verify active quizzes: ${activeQzRes.error.message}`);
+
+    const activeQById = new Map((activeQRes.data || []).map((q) => [q.id, q]));
+    const activeQzById = new Map((activeQzRes.data || []).map((qz) => [qz.id, qz]));
+    const cIds = [...new Set([...activeQById.values()].map((q) => q.class_id).filter(Boolean))];
+    const activeCRes =
+      cIds.length > 0
+        ? await activeClassesQuery('id', db).in('id', cIds)
+        : { data: [], error: null };
+    if (activeCRes.error) throw new Error(`Failed to verify active classes: ${activeCRes.error.message}`);
+    const activeClassIds = new Set((activeCRes.data || []).map((c) => c.id));
+
+    jobs = jobs.filter((job) => {
+      const sub = subById.get(job.submission_id);
+      if (!sub) return false;
+      const q = activeQById.get(sub.question_id);
+      if (!q || !activeClassIds.has(q.class_id)) return false;
+      if (sub.quiz_id && !activeQzById.has(sub.quiz_id)) return false;
+      return true;
+    });
+  }
   const countsByError = {};
   for (const job of jobs) {
     const key = job.last_error || '(none)';

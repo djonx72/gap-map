@@ -1,5 +1,10 @@
 import { randomInt } from 'node:crypto';
 import supabaseAdmin from '../lib/supabaseAdmin.js';
+import {
+  activeClassesQuery,
+  getActiveClassByCode,
+  getActiveClassById,
+} from './activeRecords.js';
 
 const CLASS_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -86,9 +91,9 @@ export const createClass = async (teacherId, name, subject, schoolId) => {
 };
 
 export const getTeacherClasses = async (teacherId) => {
-  const { data, error } = await supabaseAdmin
-    .from('classes')
-    .select('id, name, subject, teacher_id, class_code, school_id, created_at')
+  const { data, error } = await activeClassesQuery(
+    'id, name, subject, teacher_id, class_code, school_id, created_at'
+  )
     .eq('teacher_id', teacherId)
     .order('created_at', { ascending: false });
 
@@ -104,12 +109,11 @@ export const getTeacherClasses = async (teacherId) => {
 };
 
 export const getClassById = async (classId, userId) => {
-  // 1. Fetch the class first
-  const { data: classData, error: classError } = await supabaseAdmin
-    .from('classes')
-    .select('id, name, subject, teacher_id, class_code, school_id, created_at')
-    .eq('id', classId)
-    .single();
+  // 1. Fetch the active class first (soft-deleted classes return the same 404 as unknown)
+  const { data: classData, error: classError } = await getActiveClassById(
+    classId,
+    'id, name, subject, teacher_id, class_code, school_id, created_at'
+  );
 
   if (classError || !classData) {
     if (classError && classError.code !== 'PGRST116') {
@@ -164,11 +168,10 @@ export const getClassById = async (classId, userId) => {
 export const findClassByCode = async (code) => {
   const normalizedCode = code.toUpperCase().trim();
 
-  const { data, error } = await supabaseAdmin
-    .from('classes')
-    .select('id, name, subject, teacher_id, class_code, school_id, created_at')
-    .eq('class_code', normalizedCode)
-    .maybeSingle();
+  const { data, error } = await getActiveClassByCode(
+    normalizedCode,
+    'id, name, subject, teacher_id, class_code, school_id, created_at'
+  );
 
   if (error) {
     const err = new Error(`DB query failed in findClassByCode: ${error.message}`);
@@ -209,10 +212,10 @@ export const enrollStudent = async ({ classId, studentId }) => {
 };
 
 export const getSchoolClasses = async (schoolId, studentId) => {
-  // Step A: Query classes for the given school, selecting specific fields (NO class_code)
-  const { data: classesData, error: classesError } = await supabaseAdmin
-    .from('classes')
-    .select('id, name, subject, teacher_id, created_at')
+  // Step A: Query active classes for the given school, selecting specific fields (NO class_code)
+  const { data: classesData, error: classesError } = await activeClassesQuery(
+    'id, name, subject, teacher_id, created_at'
+  )
     .eq('school_id', schoolId)
     .order('created_at', { ascending: false });
 
@@ -278,21 +281,38 @@ export const getSchoolClasses = async (schoolId, studentId) => {
 };
 
 export const verifyStudentEnrollment = async (classId, studentId) => {
-  const { data, error } = await supabaseAdmin
-    .from('class_enrollments')
-    .select('id')
-    .eq('class_id', classId)
-    .eq('student_id', studentId)
-    .maybeSingle();
+  const [classRes, enrollRes] = await Promise.all([
+    getActiveClassById(classId, 'id'),
+    supabaseAdmin
+      .from('class_enrollments')
+      .select('id')
+      .eq('class_id', classId)
+      .eq('student_id', studentId)
+      .maybeSingle(),
+  ]);
 
-  if (error) {
-    const err = new Error(`DB query failed in verifyStudentEnrollment: ${error.message}`);
+  if (classRes.error) {
+    const err = new Error(`DB query failed in verifyStudentEnrollment: ${classRes.error.message}`);
     err.statusCode = 500;
     err.publicMessage = 'Unable to verify enrollment right now. Please try again.';
     throw err;
   }
 
-  if (!data) {
+  if (!classRes.data) {
+    const err = new Error('Class not found.');
+    err.statusCode = 404;
+    err.publicMessage = 'Class not found.';
+    throw err;
+  }
+
+  if (enrollRes.error) {
+    const err = new Error(`DB query failed in verifyStudentEnrollment: ${enrollRes.error.message}`);
+    err.statusCode = 500;
+    err.publicMessage = 'Unable to verify enrollment right now. Please try again.';
+    throw err;
+  }
+
+  if (!enrollRes.data) {
     const err = new Error('Not enrolled');
     err.statusCode = 403;
     err.publicMessage = 'You are not enrolled in this class.';

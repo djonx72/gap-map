@@ -17,9 +17,9 @@ const TABLE_SCHEMAS = {
     defaults: (now) => ({ school_name: null, school_id: null, created_at: now() }),
   },
   classes: {
-    columns: ['id', 'name', 'subject', 'teacher_id', 'class_code', 'school_id', 'created_at'],
+    columns: ['id', 'name', 'subject', 'teacher_id', 'class_code', 'school_id', 'created_at', 'deleted_at'],
     unique: [['id'], ['class_code']],
-    defaults: (now) => ({ school_id: null, created_at: now() }),
+    defaults: (now) => ({ school_id: null, created_at: now(), deleted_at: null }),
   },
   class_enrollments: {
     columns: ['id', 'class_id', 'student_id', 'joined_at'],
@@ -40,14 +40,15 @@ const TABLE_SCHEMAS = {
       'explanation',
       'concept_id',
       'created_at',
+      'deleted_at',
     ],
     unique: [['id']],
-    defaults: (now) => ({ options: null, explanation: null, concept_id: null, created_at: now() }),
+    defaults: (now) => ({ options: null, explanation: null, concept_id: null, created_at: now(), deleted_at: null }),
   },
   quizzes: {
-    columns: ['id', 'class_id', 'title', 'status', 'due_at', 'created_at'],
+    columns: ['id', 'class_id', 'title', 'status', 'due_at', 'created_at', 'deleted_at'],
     unique: [['id']],
-    defaults: (now) => ({ status: 'draft', due_at: null, created_at: now() }),
+    defaults: (now) => ({ status: 'draft', due_at: null, created_at: now(), deleted_at: null }),
   },
   quiz_questions: {
     columns: ['quiz_id', 'question_id', 'position', 'created_at'],
