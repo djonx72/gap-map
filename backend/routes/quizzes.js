@@ -147,6 +147,7 @@ router.get('/:id', quizController.getQuiz);
  *         description: Illegal status transition.
  */
 router.patch('/:id', writeLimiter, quizController.updateQuiz);
+router.delete('/:id', writeLimiter, quizController.deleteQuiz);
 
 /**
  * @swagger

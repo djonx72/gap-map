@@ -264,12 +264,12 @@ describe('Soft-delete foundation (0011_soft_delete)', () => {
       expect(takeRes.status).toBe(200);
       expect(takeRes.body.questions.map((q) => q.id)).toEqual([q1.id]);
 
-      // Student submit rejects answer for soft-deleted q2 with 400
+      // Student submit rejects answer for soft-deleted q2 with 404 (no partial processing)
       const submitDeletedQ = await request(app)
         .post('/submissions/quiz')
         .set('Authorization', pAuth)
         .send({ quiz_id: publishedQuiz.id, answers: [{ question_id: q2.id, answer_content: '3' }] });
-      expect(submitDeletedQ.status).toBe(400);
+      expect(submitDeletedQ.status).toBe(404);
 
       // Student status counts only active questions (total: 1, submitted: 1, done: 1, completed: true)
       const statusRes = await request(app).get(`/submissions/status/${publishedQuiz.id}`).set('Authorization', sAuth);

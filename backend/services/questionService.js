@@ -6,7 +6,12 @@ import {
   activeQuestionsQuery,
   activeQuizzesQuery,
   getActiveClassById,
+  getActiveQuestionById,
 } from './activeRecords.js';
+import {
+  QUESTION_LOCKED_WHEN_USED_FIELDS,
+  validateCreateQuestionInput,
+} from '../validators/questionValidators.js';
 
 export const verifyClassOwnership = async (classId, teacherId) => {
   const { data, error } = await activeClassesQuery('id')
@@ -30,61 +35,63 @@ export const verifyClassOwnership = async (classId, teacherId) => {
   return true;
 };
 
+async function validateAndResolveConceptForClass(classId, conceptId) {
+  if (!conceptId) return null;
+
+  const { data: cls, error: classErr } = await getActiveClassById(classId, 'id, subject');
+
+  if (classErr || !cls) {
+    console.error('[questionService.validateAndResolveConceptForClass] class lookup error:', classErr);
+    const err = new Error('Failed to load class subject.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to save question. Please try again.';
+    throw err;
+  }
+
+  const resolvedSubject = await resolveConceptSubject(cls.subject);
+  if (!resolvedSubject) {
+    const err = new Error('Class subject has no concept list.');
+    err.statusCode = 400;
+    err.publicMessage = "This class's subject has no concept list.";
+    throw err;
+  }
+
+  const { data: conceptRow, error: conceptErr } = await supabaseAdmin
+    .from('concepts')
+    .select('id, subject, name')
+    .eq('id', conceptId)
+    .maybeSingle();
+
+  if (conceptErr) {
+    console.error('[questionService.validateAndResolveConceptForClass] concept lookup error:', conceptErr);
+    const err = new Error('Failed to verify concept.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to save question. Please try again.';
+    throw err;
+  }
+
+  if (!conceptRow) {
+    const err = new Error('Concept not found.');
+    err.statusCode = 400;
+    err.publicMessage = 'Selected concept was not found.';
+    throw err;
+  }
+
+  if (conceptRow.subject !== resolvedSubject) {
+    const err = new Error('Concept subject mismatch.');
+    err.statusCode = 400;
+    err.publicMessage = 'Selected concept does not belong to this class subject.';
+    throw err;
+  }
+
+  return conceptRow.name;
+}
+
 export const createQuestion = async (teacherId, classId, questionData) => {
   await verifyClassOwnership(classId, teacherId);
 
   const { topic, type, difficulty, content, correct_answer, options, explanation, concept_id } = questionData;
-
-  let resolvedConceptName = null;
-  if (concept_id) {
-    const { data: cls, error: classErr } = await getActiveClassById(classId, 'id, subject');
-
-    if (classErr || !cls) {
-      console.error('[questionService.createQuestion] class lookup error:', classErr);
-      const err = new Error('Failed to load class subject.');
-      err.statusCode = 500;
-      err.publicMessage = 'Failed to create question. Please try again.';
-      throw err;
-    }
-
-    const resolvedSubject = await resolveConceptSubject(cls.subject);
-    if (!resolvedSubject) {
-      const err = new Error("Class subject has no concept list.");
-      err.statusCode = 400;
-      err.publicMessage = "This class's subject has no concept list.";
-      throw err;
-    }
-
-    const { data: conceptRow, error: conceptErr } = await supabaseAdmin
-      .from('concepts')
-      .select('id, subject, name')
-      .eq('id', concept_id)
-      .maybeSingle();
-
-    if (conceptErr) {
-      console.error('[questionService.createQuestion] concept lookup error:', conceptErr);
-      const err = new Error('Failed to verify concept.');
-      err.statusCode = 500;
-      err.publicMessage = 'Failed to create question. Please try again.';
-      throw err;
-    }
-
-    if (!conceptRow) {
-      const err = new Error('Concept not found.');
-      err.statusCode = 400;
-      err.publicMessage = 'Selected concept was not found.';
-      throw err;
-    }
-
-    if (conceptRow.subject !== resolvedSubject) {
-      const err = new Error('Concept subject mismatch.');
-      err.statusCode = 400;
-      err.publicMessage = 'Selected concept does not belong to this class subject.';
-      throw err;
-    }
-
-    resolvedConceptName = conceptRow.name;
-  }
+  const resolvedConceptName = await validateAndResolveConceptForClass(classId, concept_id);
 
   const { data, error } = await supabaseAdmin
     .from('questions')
@@ -220,4 +227,350 @@ export const getQuizQuestions = async (classId, studentId) => {
   }
 
   return data || [];
+};
+
+/**
+ * Updates an active question with history-preserving rules:
+ * - If the question has any submission (`hasSubmissions`) OR belongs to an active
+ *   published/closed quiz (`isLive`), only `topic`, `content`, `difficulty`, and
+ *   `explanation` may change. Attempting to modify `correct_answer`, `options`,
+ *   `type`, or `concept_id` returns 409.
+ * - Otherwise, full edits are allowed and re-validated through `validateCreateQuestionInput`.
+ */
+export const updateQuestion = async (questionId, teacherId, patch) => {
+  const { data: existing, error: fetchErr } = await getActiveQuestionById(
+    questionId,
+    'id, class_id, teacher_id, topic, type, difficulty, content, correct_answer, options, explanation, concept_id, created_at'
+  );
+
+  if (fetchErr) {
+    console.error('[questionService.updateQuestion] DB fetch error:', fetchErr);
+    const err = new Error('Failed to load question.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to update question. Please try again.';
+    throw err;
+  }
+
+  if (!existing) {
+    const err = new Error('Question not found.');
+    err.statusCode = 404;
+    err.publicMessage = 'Question not found.';
+    throw err;
+  }
+
+  await verifyClassOwnership(existing.class_id, teacherId);
+
+  // Check usage state: hasSubmissions and isLive (in an active published or closed quiz)
+  const [subsRes, linksRes] = await Promise.all([
+    supabaseAdmin
+      .from('submissions')
+      .select('id')
+      .eq('question_id', questionId)
+      .limit(1),
+    supabaseAdmin
+      .from('quiz_questions')
+      .select('quiz_id')
+      .eq('question_id', questionId),
+  ]);
+
+  if (subsRes.error || linksRes.error) {
+    console.error('[questionService.updateQuestion] usage check error:', subsRes.error || linksRes.error);
+    const err = new Error('Failed to verify question usage.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to update question. Please try again.';
+    throw err;
+  }
+
+  const hasSubmissions = (subsRes.data || []).length > 0;
+  let isLive = false;
+  const linkedQuizIds = [...new Set((linksRes.data || []).map((l) => l.quiz_id).filter(Boolean))];
+  if (linkedQuizIds.length > 0) {
+    const { data: liveQuizzes, error: liveErr } = await activeQuizzesQuery('id')
+      .in('id', linkedQuizIds)
+      .in('status', ['published', 'closed'])
+      .limit(1);
+
+    if (liveErr) {
+      console.error('[questionService.updateQuestion] live quiz check error:', liveErr);
+      const err = new Error('Failed to verify question usage.');
+      err.statusCode = 500;
+      err.publicMessage = 'Failed to update question. Please try again.';
+      throw err;
+    }
+    isLive = (liveQuizzes || []).length > 0;
+  }
+
+  if (hasSubmissions || isLive) {
+    const touchesLocked = QUESTION_LOCKED_WHEN_USED_FIELDS.some((field) =>
+      Object.prototype.hasOwnProperty.call(patch, field)
+    );
+    if (touchesLocked) {
+      const err = new Error('Question is locked for structural edits.');
+      err.statusCode = 409;
+      err.publicMessage =
+        'This question has been used. Duplicate it to change the answer, options, type or concept.';
+      throw err;
+    }
+  }
+
+  const mergedCandidate = {
+    class_id: existing.class_id,
+    topic: Object.prototype.hasOwnProperty.call(patch, 'topic') ? patch.topic : existing.topic,
+    type: Object.prototype.hasOwnProperty.call(patch, 'type') ? patch.type : existing.type,
+    difficulty: Object.prototype.hasOwnProperty.call(patch, 'difficulty')
+      ? patch.difficulty
+      : existing.difficulty,
+    content: Object.prototype.hasOwnProperty.call(patch, 'content') ? patch.content : existing.content,
+    correct_answer: Object.prototype.hasOwnProperty.call(patch, 'correct_answer')
+      ? patch.correct_answer
+      : existing.correct_answer,
+    options: Object.prototype.hasOwnProperty.call(patch, 'options') ? patch.options : existing.options,
+    explanation: Object.prototype.hasOwnProperty.call(patch, 'explanation')
+      ? patch.explanation
+      : existing.explanation,
+    concept_id: Object.prototype.hasOwnProperty.call(patch, 'concept_id')
+      ? patch.concept_id
+      : existing.concept_id,
+  };
+
+  const validation = validateCreateQuestionInput(mergedCandidate);
+  if (!validation.isValid) {
+    const err = new Error(validation.error);
+    err.statusCode = 400;
+    err.publicMessage = validation.error;
+    throw err;
+  }
+
+  const valid = validation.data;
+  const resolvedConceptName = await validateAndResolveConceptForClass(
+    existing.class_id,
+    valid.concept_id
+  );
+
+  const { data: updated, error: updateErr } = await supabaseAdmin
+    .from('questions')
+    .update({
+      topic: valid.topic,
+      type: valid.type,
+      difficulty: valid.difficulty,
+      content: valid.content,
+      correct_answer: valid.correct_answer,
+      options: valid.type === 'mcq' ? valid.options : null,
+      explanation: valid.explanation,
+      concept_id: valid.concept_id,
+    })
+    .eq('id', questionId)
+    .is('deleted_at', null)
+    .select('id, class_id, teacher_id, topic, type, difficulty, content, correct_answer, options, explanation, concept_id, created_at')
+    .single();
+
+  if (updateErr) {
+    console.error('[questionService.updateQuestion] DB update error:', updateErr);
+    const err = new Error('Failed to update question.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to update question. Please try again.';
+    throw err;
+  }
+
+  return {
+    ...updated,
+    concept_name: resolvedConceptName,
+  };
+};
+
+/**
+ * Soft-deletes an active question.
+ * - If it sits in any active draft quiz, removes its `quiz_questions` row and renumbers
+ *   remaining positions sequentially (1..N).
+ * - If it sits in any active published or closed quiz, soft-delete still succeeds and
+ *   returns a `warning` string for the client.
+ */
+export const softDeleteQuestion = async (questionId, teacherId) => {
+  const { data: existing, error: fetchErr } = await getActiveQuestionById(
+    questionId,
+    'id, class_id'
+  );
+
+  if (fetchErr) {
+    console.error('[questionService.softDeleteQuestion] DB fetch error:', fetchErr);
+    const err = new Error('Failed to delete question.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to delete question. Please try again.';
+    throw err;
+  }
+
+  if (!existing) {
+    const err = new Error('Question not found.');
+    err.statusCode = 404;
+    err.publicMessage = 'Question not found.';
+    throw err;
+  }
+
+  await verifyClassOwnership(existing.class_id, teacherId);
+
+  const { data: links, error: linksErr } = await supabaseAdmin
+    .from('quiz_questions')
+    .select('quiz_id, position')
+    .eq('question_id', questionId);
+
+  if (linksErr) {
+    console.error('[questionService.softDeleteQuestion] quiz_questions lookup error:', linksErr);
+    const err = new Error('Failed to delete question.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to delete question. Please try again.';
+    throw err;
+  }
+
+  let warning = null;
+  const linkedQuizIds = [...new Set((links || []).map((l) => l.quiz_id).filter(Boolean))];
+  if (linkedQuizIds.length > 0) {
+    const { data: quizzes, error: quizzesErr } = await activeQuizzesQuery('id, status').in(
+      'id',
+      linkedQuizIds
+    );
+    if (quizzesErr) {
+      console.error('[questionService.softDeleteQuestion] quizzes lookup error:', quizzesErr);
+      const err = new Error('Failed to delete question.');
+      err.statusCode = 500;
+      err.publicMessage = 'Failed to delete question. Please try again.';
+      throw err;
+    }
+
+    const draftQuizIds = [];
+    let liveCount = 0;
+    for (const qz of quizzes || []) {
+      if (qz.status === 'draft') draftQuizIds.push(qz.id);
+      else if (qz.status === 'published' || qz.status === 'closed') liveCount += 1;
+    }
+
+    for (const draftQuizId of draftQuizIds) {
+      const { error: delLinkErr } = await supabaseAdmin
+        .from('quiz_questions')
+        .delete()
+        .eq('quiz_id', draftQuizId)
+        .eq('question_id', questionId);
+      if (delLinkErr) {
+        console.error('[questionService.softDeleteQuestion] draft unlink error:', delLinkErr);
+        const err = new Error('Failed to delete question.');
+        err.statusCode = 500;
+        err.publicMessage = 'Failed to delete question. Please try again.';
+        throw err;
+      }
+
+      // Keep remaining draft quiz positions cleanly ordered 1..N
+      const { data: remaining, error: remErr } = await supabaseAdmin
+        .from('quiz_questions')
+        .select('question_id, position')
+        .eq('quiz_id', draftQuizId)
+        .order('position', { ascending: true });
+
+      if (remErr) {
+        console.error('[questionService.softDeleteQuestion] reorder lookup error:', remErr);
+        const err = new Error('Failed to delete question.');
+        err.statusCode = 500;
+        err.publicMessage = 'Failed to delete question. Please try again.';
+        throw err;
+      }
+
+      for (let idx = 0; idx < (remaining || []).length; idx += 1) {
+        const expectedPos = idx + 1;
+        if (remaining[idx].position !== expectedPos) {
+          await supabaseAdmin
+            .from('quiz_questions')
+            .update({ position: expectedPos })
+            .eq('quiz_id', draftQuizId)
+            .eq('question_id', remaining[idx].question_id);
+        }
+      }
+    }
+
+    if (liveCount > 0) {
+      warning =
+        'This question belonged to a published or closed quiz. It is now hidden from students and analytics, and quiz question totals have been updated.';
+    }
+  }
+
+  const { error: deleteErr } = await supabaseAdmin
+    .from('questions')
+    .update({ deleted_at: new Date().toISOString() })
+    .eq('id', questionId)
+    .is('deleted_at', null);
+
+  if (deleteErr) {
+    console.error('[questionService.softDeleteQuestion] DB update error:', deleteErr);
+    const err = new Error('Failed to delete question.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to delete question. Please try again.';
+    throw err;
+  }
+
+  return { deleted: true, id: questionId, warning };
+};
+
+/**
+ * Duplicates an active question in the same class (same fields and concept_id,
+ * no quiz membership, no submissions). Returns the new copy.
+ */
+export const duplicateQuestion = async (questionId, teacherId) => {
+  const { data: existing, error: fetchErr } = await getActiveQuestionById(
+    questionId,
+    'id, class_id, teacher_id, topic, type, difficulty, content, correct_answer, options, explanation, concept_id'
+  );
+
+  if (fetchErr) {
+    console.error('[questionService.duplicateQuestion] DB fetch error:', fetchErr);
+    const err = new Error('Failed to duplicate question.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to duplicate question. Please try again.';
+    throw err;
+  }
+
+  if (!existing) {
+    const err = new Error('Question not found.');
+    err.statusCode = 404;
+    err.publicMessage = 'Question not found.';
+    throw err;
+  }
+
+  await verifyClassOwnership(existing.class_id, teacherId);
+
+  let conceptName = null;
+  if (existing.concept_id) {
+    const { data: cRow } = await supabaseAdmin
+      .from('concepts')
+      .select('name')
+      .eq('id', existing.concept_id)
+      .maybeSingle();
+    conceptName = cRow?.name ?? null;
+  }
+
+  const { data: copy, error: insertErr } = await supabaseAdmin
+    .from('questions')
+    .insert([{
+      class_id: existing.class_id,
+      teacher_id: teacherId,
+      topic: existing.topic,
+      type: existing.type,
+      difficulty: existing.difficulty,
+      content: existing.content,
+      correct_answer: existing.correct_answer,
+      options: existing.type === 'mcq' ? existing.options : null,
+      explanation: existing.explanation ?? null,
+      concept_id: existing.concept_id ?? null,
+    }])
+    .select('id, class_id, teacher_id, topic, type, difficulty, content, correct_answer, options, explanation, concept_id, created_at')
+    .single();
+
+  if (insertErr) {
+    console.error('[questionService.duplicateQuestion] DB insert error:', insertErr);
+    const err = new Error('Failed to duplicate question.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to duplicate question. Please try again.';
+    throw err;
+  }
+
+  return {
+    ...copy,
+    concept_name: conceptName,
+  };
 };

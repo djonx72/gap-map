@@ -135,5 +135,8 @@ router.get('/', classController.listClasses);
  *         description: Class not found or student not enrolled.
  */
 router.get('/:id', classController.getClass);
+router.patch('/:id', writeLimiter, classController.updateClass);
+router.delete('/:id', writeLimiter, classController.deleteClass);
+router.delete('/:id/students/:studentId', writeLimiter, classController.removeStudent);
 
 export default router;

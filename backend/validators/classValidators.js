@@ -20,6 +20,43 @@ export const validateCreateClassInput = (body) => {
   return { isValid: true, data: { name, subject } };
 };
 
+export const validateUpdateClassInput = (body) => {
+  if (!body || typeof body !== 'object') {
+    return { isValid: false, error: 'Request body is required.' };
+  }
+
+  const hasName = Object.prototype.hasOwnProperty.call(body, 'name');
+  const hasSubject = Object.prototype.hasOwnProperty.call(body, 'subject');
+
+  if (!hasName && !hasSubject) {
+    return { isValid: false, error: 'Provide at least one field to update (name or subject).' };
+  }
+
+  const data = {};
+
+  if (hasName) {
+    if (typeof body.name !== 'string') {
+      return { isValid: false, error: 'Name must be a string.' };
+    }
+    const name = stripHtmlTags(body.name).trim();
+    if (name.length === 0) return { isValid: false, error: 'Name cannot be empty.' };
+    if (name.length > 200) return { isValid: false, error: 'Name cannot exceed 200 characters.' };
+    data.name = name;
+  }
+
+  if (hasSubject) {
+    if (typeof body.subject !== 'string') {
+      return { isValid: false, error: 'Subject must be a string.' };
+    }
+    const subject = stripHtmlTags(body.subject).trim();
+    if (subject.length === 0) return { isValid: false, error: 'Subject cannot be empty.' };
+    if (subject.length > 200) return { isValid: false, error: 'Subject cannot exceed 200 characters.' };
+    data.subject = subject;
+  }
+
+  return { isValid: true, data };
+};
+
 export const isValidUUID = (value) => {
   if (typeof value !== 'string') return false;
   const uuidRegex = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;

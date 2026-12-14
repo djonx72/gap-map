@@ -113,4 +113,8 @@ router.get('/:classId', questionController.listClassQuestions);
 // @deprecated Use GET /quizzes/:id/take instead.
 router.get('/:classId/quiz', questionController.getQuizQuestions);
 
+router.patch('/:id', writeLimiter, questionController.updateQuestion);
+router.delete('/:id', writeLimiter, questionController.deleteQuestion);
+router.post('/:id/duplicate', writeLimiter, questionController.duplicateQuestion);
+
 export default router;

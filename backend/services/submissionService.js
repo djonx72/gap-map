@@ -108,10 +108,10 @@ export const processQuizSubmission = async (studentId, quizId, answers) => {
   }
 
   const questionById = new Map((questionsRes.data || []).map((q) => [q.id, q]));
-  // Reject if any submitted question was soft-deleted
+  // Reject with clear 404 (no partial processing) if any submitted quiz question was hidden mid-quiz
   for (const item of uniqueAnswers) {
     if (!questionById.has(item.question_id)) {
-      throw makeError(400, 'One or more answers do not belong to this quiz.');
+      throw makeError(404, 'One or more questions in this quiz are no longer available.');
     }
   }
   const subject = cls.subject || 'General';

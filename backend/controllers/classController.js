@@ -1,4 +1,9 @@
-import { validateCreateClassInput, validateJoinClassInput, isValidUUID } from '../validators/classValidators.js';
+import {
+  validateCreateClassInput,
+  validateUpdateClassInput,
+  validateJoinClassInput,
+  isValidUUID,
+} from '../validators/classValidators.js';
 import * as classService from '../services/classService.js';
 import * as profileService from '../services/profileService.js';
 
@@ -115,6 +120,77 @@ export const browseSchoolClasses = async (req, res, next) => {
     const classes = await classService.getSchoolClasses(profile.school_id, req.user.id);
 
     res.status(200).json({ classes });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updateClass = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!isValidUUID(id)) {
+      return res.status(400).json({ error: 'Invalid class ID.' });
+    }
+
+    const profile = await profileService.getProfileById(req.user.id);
+    if (!profile) {
+      return res.status(404).json({ error: 'Profile not found.' });
+    }
+    if (profile.role !== 'teacher') {
+      return res.status(403).json({ error: 'Only teachers can update classes.' });
+    }
+
+    const validation = validateUpdateClassInput(req.body);
+    if (!validation.isValid) {
+      return res.status(400).json({ error: validation.error });
+    }
+
+    const updated = await classService.updateClass(id, req.user.id, validation.data);
+    res.status(200).json({ message: 'Class updated successfully', class: updated });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const deleteClass = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!isValidUUID(id)) {
+      return res.status(400).json({ error: 'Invalid class ID.' });
+    }
+
+    const profile = await profileService.getProfileById(req.user.id);
+    if (!profile) {
+      return res.status(404).json({ error: 'Profile not found.' });
+    }
+    if (profile.role !== 'teacher') {
+      return res.status(403).json({ error: 'Only teachers can delete classes.' });
+    }
+
+    await classService.softDeleteClass(id, req.user.id);
+    res.status(204).send();
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const removeStudent = async (req, res, next) => {
+  try {
+    const { id, studentId } = req.params;
+    if (!isValidUUID(id) || !isValidUUID(studentId)) {
+      return res.status(400).json({ error: 'Invalid class ID or student ID.' });
+    }
+
+    const profile = await profileService.getProfileById(req.user.id);
+    if (!profile) {
+      return res.status(404).json({ error: 'Profile not found.' });
+    }
+    if (profile.role !== 'teacher') {
+      return res.status(403).json({ error: 'Only teachers can remove students from a class.' });
+    }
+
+    await classService.removeStudentFromClass(id, studentId, req.user.id);
+    res.status(204).send();
   } catch (err) {
     next(err);
   }

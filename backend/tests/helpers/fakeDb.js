@@ -334,9 +334,11 @@ export function createFakeDb() {
 
   reset();
 
-  function checkUniqueViolation(table, candidateRows, ignoreIds = new Set()) {
+  function checkUniqueViolation(table, candidateRows, ignoreRowsOrIds = new Set()) {
     const schema = TABLE_SCHEMAS[table];
-    const existing = tables[table].filter((r) => !ignoreIds.has(r.id));
+    const existing = tables[table].filter(
+      (r) => !ignoreRowsOrIds.has(r) && !(r.id !== undefined && ignoreRowsOrIds.has(r.id))
+    );
     const combined = [...existing];
 
     for (const candidate of candidateRows) {
@@ -492,14 +494,14 @@ export function createFakeDb() {
           ...row,
           ...cloneValue(state.updatePayload),
         }));
-        const ignoreIds = new Set(matching.map((r) => r.id));
-        const uniqueErr = checkUniqueViolation(table, updatedCandidates, ignoreIds);
+        const ignoreRows = new Set(matching);
+        const uniqueErr = checkUniqueViolation(table, updatedCandidates, ignoreRows);
         if (uniqueErr) {
           return { data: null, error: uniqueErr };
         }
 
-        const byId = new Map(updatedCandidates.map((r) => [r.id, r]));
-        tables[table] = tables[table].map((row) => byId.get(row.id) ?? row);
+        const updatedByRef = new Map(matching.map((orig, i) => [orig, updatedCandidates[i]]));
+        tables[table] = tables[table].map((row) => updatedByRef.get(row) ?? row);
 
         if (!state.returnInsertedOrUpdated) {
           return { data: null, error: null };

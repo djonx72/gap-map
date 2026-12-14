@@ -180,6 +180,7 @@ Teacher insights endpoints (`/insights/:classId/{dashboard,overview,heatmap,stud
 - **Quiz totals & completion:** a student's quiz total and completion counts include only active questions in that quiz.
 - **Reserved class codes:** a soft-deleted class's `class_code` cannot be joined (generic `404`) and remains reserved so it is never re-issued.
 - **Background worker:** any `analysis_jobs` row whose submission's question, quiz, or class is soft-deleted is marked `status = 'failed'`, `last_error = 'source_deleted'` without calling the AI.
+- **Removing a student (`DELETE /classes/:id/students/:studentId`):** hard-deletes only the `class_enrollments` row. Submissions and analyses are preserved; the student immediately loses access (403/404) and disappears from class analytics. If the student rejoins using the class code, their historical submissions and analyses automatically reappear in class views.
 
 ## Database
 

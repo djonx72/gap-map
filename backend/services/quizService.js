@@ -547,3 +547,23 @@ export const getQuizForTaking = async (quizId, studentId) => {
     questions: orderedQuestions,
   };
 };
+
+/**
+ * Soft-deletes an active quiz in any status (draft, published, or closed).
+ * Submissions stay in the database but disappear from all views.
+ */
+export const softDeleteQuiz = async (quizId, teacherId) => {
+  const quiz = await fetchQuizByIdOr404(quizId, 'softDeleteQuiz');
+  await verifyClassOwnership(quiz.class_id, teacherId);
+
+  const { error: deleteErr } = await supabaseAdmin
+    .from('quizzes')
+    .update({ deleted_at: new Date().toISOString() })
+    .eq('id', quizId)
+    .is('deleted_at', null);
+
+  if (deleteErr) {
+    console.error('[quizService.softDeleteQuiz] DB update error:', deleteErr);
+    throw makeError(500, 'Failed to delete quiz. Please try again.', 'Failed to delete quiz.');
+  }
+};
