@@ -1,3 +1,4 @@
+import MathText from '../math/MathText.jsx'
 /**
  * AnswerReviewCard — expandable review card for a single student answer.
  */
@@ -76,7 +77,7 @@ export default function AnswerReviewCard({ answer, onToggleAnnounce }) {
           </div>
 
           <p className={`text-sm font-medium text-ink ${expanded ? '' : 'truncate'}`}>
-            {question_text}
+            <MathText>{question_text}</MathText>
           </p>
         </div>
 
@@ -117,7 +118,7 @@ export default function AnswerReviewCard({ answer, onToggleAnnounce }) {
                 Question
               </p>
               <p className="text-sm leading-relaxed text-ink">
-                {question_text}
+                <MathText>{question_text}</MathText>
               </p>
             </div>
 
@@ -146,7 +147,7 @@ export default function AnswerReviewCard({ answer, onToggleAnnounce }) {
                       >
                         <span>
                           <span className="mr-2 text-slate">{letter}.</span>
-                          {opt}
+                          <MathText>{opt}</MathText>
                         </span>
 
                         <span className="text-xs font-medium">
@@ -171,7 +172,7 @@ export default function AnswerReviewCard({ answer, onToggleAnnounce }) {
                   Student&apos;s answer
                 </p>
                 <p className={`text-sm leading-relaxed ${student_answer?.trim() ? 'text-charcoal' : 'text-slate'}`}>
-                  {student_answer?.trim() ? student_answer : 'No answer submitted'}
+                  {student_answer?.trim() ? <MathText>{student_answer}</MathText> : 'No answer submitted'}
                 </p>
               </div>
 
@@ -180,7 +181,7 @@ export default function AnswerReviewCard({ answer, onToggleAnnounce }) {
                   Correct answer
                 </p>
                 <p className="text-sm leading-relaxed text-charcoal">
-                  {correct_answer}
+                  <MathText>{correct_answer}</MathText>
                 </p>
               </div>
             </div>
@@ -197,7 +198,7 @@ export default function AnswerReviewCard({ answer, onToggleAnnounce }) {
                       Area to review
                     </p>
                     <p className="text-sm font-medium leading-relaxed text-ink">
-                      {root_gap}
+                      <MathText>{root_gap}</MathText>
                     </p>
                   </div>
                 )}
@@ -208,7 +209,7 @@ export default function AnswerReviewCard({ answer, onToggleAnnounce }) {
                       Explanation given to the student
                     </p>
                     <p className="text-sm leading-relaxed text-charcoal">
-                      {explanation}
+                      <MathText>{explanation}</MathText>
                     </p>
                   </div>
                 )}
@@ -224,7 +225,7 @@ export default function AnswerReviewCard({ answer, onToggleAnnounce }) {
                       </span>
                     </div>
                     <p className="text-sm leading-relaxed text-charcoal">
-                      {teacher_report}
+                      <MathText>{teacher_report}</MathText>
                     </p>
                   </div>
                 )}

@@ -8,6 +8,12 @@ import {
   resolveConceptSubject,
   loadConceptContext,
 } from '../services/conceptService.js';
+import { getAiHealth } from '../ai/providers/index.js';
+import { createTokenBucket } from '../ai/guard/tokenBucket.js';
+import {
+  createCircuitBreaker,
+  CONFIG_ERROR_STATUSES,
+} from '../ai/guard/circuitBreaker.js';
 
 const DEFAULT_CONCURRENCY = 5;
 const MIN_CONCURRENCY = 1;
@@ -26,8 +32,6 @@ const RATE_LIMIT_BACKOFF_SECONDS = [60, 120, 300, 900, 1800, 3600]; // 1m -> 2m 
 const MAX_RATE_LIMIT_RELEASES = 20;
 const RATE_LIMIT_AUTO_REQUEUE_AFTER_MS = 60 * 60 * 1000; // 1 hour before auto-retrying rate_limited failures
 const RATE_LIMIT_AUTO_REQUEUE_MAX_AGE_MS = 24 * 60 * 60 * 1000; // stop auto-retrying after 24 hours
-const CONFIG_ERROR_PAUSE_MS = 5 * 60 * 1000; // 5 minutes
-const CONFIG_ERROR_STATUSES = new Set([400, 401, 403, 404]);
 const RETRY_BACKOFF_SECONDS = [10, 30, 90];
 
 function defaultSleep(ms) {
@@ -83,52 +87,6 @@ function resolveRateLimitDelaySec(retryAfterSeconds, releaseCount = 0) {
   }
   const index = Math.max(0, Math.min(releaseCount, RATE_LIMIT_BACKOFF_SECONDS.length - 1));
   return RATE_LIMIT_BACKOFF_SECONDS[index] ?? DEFAULT_RATE_LIMIT_DELAY_SEC;
-}
-
-/**
- * Simple token bucket rate limiter (requests per minute) applied before each
- * provider call. When maxRpm <= 0, limiting is disabled.
- */
-function createRpmBucket(maxRpm, nowFn, sleepFn, isStoppingFn) {
-  if (!maxRpm || maxRpm <= 0) {
-    return {
-      acquire: async () => {},
-    };
-  }
-
-  const refillRatePerMs = maxRpm / 60_000;
-  let tokens = maxRpm;
-  let lastRefillMs = nowFn();
-  let queue = Promise.resolve();
-
-  function refill() {
-    const now = nowFn();
-    const elapsed = Math.max(0, now - lastRefillMs);
-    if (elapsed > 0) {
-      tokens = Math.min(maxRpm, tokens + elapsed * refillRatePerMs);
-      lastRefillMs = now;
-    }
-  }
-
-  function acquire() {
-    const run = async () => {
-      while (!isStoppingFn()) {
-        refill();
-        if (tokens >= 1) {
-          tokens -= 1;
-          return;
-        }
-        const waitMs = Math.max(1, Math.ceil((1 - tokens) / refillRatePerMs));
-        await sleepFn(waitMs);
-      }
-    };
-
-    const next = queue.then(run, run);
-    queue = next.catch(() => {});
-    return next;
-  }
-
-  return { acquire };
 }
 
 /**
@@ -194,9 +152,21 @@ export function createAnalysisWorker(options = {}) {
   let activePollPromise = null;
   const inFlightJobs = new Set();
 
-  // Worker-wide pause/cooldown state (shared across 429 cooldowns and 4xx config pauses)
-  let cooldownUntilMs = 0;
-  let configPauseUntilMs = 0;
+  // Rate limiting, cooldown, and config-error pause live in backend/ai/guard/.
+  // Use the injected/local guard primitives when tests override clock/sleep/maxRpm;
+  // otherwise consult the shared provider guard via getAiHealth().
+  const getAiHealthFn = options.getAiHealth ?? getAiHealth;
+  const breaker = options.circuitBreaker ?? createCircuitBreaker({ now: nowFn });
+  const tokenBucket =
+    maxRpm > 0
+      ? createTokenBucket({
+          capacity: maxRpm,
+          interactiveReserve: 0,
+          now: nowFn,
+          sleep: sleepFn,
+        })
+      : null;
+
   const rateLimitReleaseCounts = new Map();
   const classConceptCache = new Map();
 
@@ -227,31 +197,14 @@ export function createAnalysisWorker(options = {}) {
     }
   }
 
-  const rpmBucket = createRpmBucket(maxRpm, nowFn, sleepFn, () => stopping);
-
-  function triggerRateLimitCooldown(nowMs, delaySec) {
-    const untilMs = nowMs + delaySec * 1000;
-    const isNewCooldown = nowMs >= cooldownUntilMs;
-    if (untilMs > cooldownUntilMs) {
-      cooldownUntilMs = untilMs;
-    }
-    if (isNewCooldown) {
-      console.warn(
-        `[AnalysisWorker] Rate limited (429/Retry-After): entering ${delaySec}s worker-wide cooldown until ${new Date(cooldownUntilMs).toISOString()}.`
-      );
-    }
+  function triggerRateLimitCooldown(_nowMs, delaySec) {
+    breaker.recordRateLimit(delaySec);
   }
 
-  function triggerConfigErrorPause(nowMs, status) {
-    const untilMs = nowMs + CONFIG_ERROR_PAUSE_MS;
-    const isNewPause = nowMs >= configPauseUntilMs;
-    if (untilMs > configPauseUntilMs) {
-      configPauseUntilMs = untilMs;
-    }
-    if (isNewPause) {
-      console.error(
-        `[AnalysisWorker] AI provider configuration error (status ${status}): failing job immediately and pausing all claiming for 5 minutes until ${new Date(configPauseUntilMs).toISOString()}.`
-      );
+  function triggerConfigErrorPause(_nowMs, status) {
+    const prevState = breaker.getHealth().state;
+    breaker.recordConfigError(status);
+    if (prevState !== 'config_error') {
       void alertFn({
         event: `provider_config_error:${status}`,
         severity: 'critical',
@@ -262,7 +215,13 @@ export function createAnalysisWorker(options = {}) {
   }
 
   function getPauseUntilMs() {
-    return Math.max(cooldownUntilMs, configPauseUntilMs);
+    const localPause = breaker.getPauseUntilMs();
+    const sharedHealth = getAiHealthFn();
+    const sharedRetryMs =
+      sharedHealth && sharedHealth.state !== 'ok' && sharedHealth.retryAt
+        ? Date.parse(sharedHealth.retryAt) || 0
+        : 0;
+    return Math.max(localPause, sharedRetryMs);
   }
 
   async function recoverStuckJobs() {
@@ -466,7 +425,7 @@ export function createAnalysisWorker(options = {}) {
     if (classIds.length > 0) {
       const { data: cData, error: cError } = await db
         .from('classes')
-        .select('id, subject, deleted_at')
+        .select('id, subject, school_id, deleted_at')
         .in('id', classIds);
 
       if (cError) {
@@ -573,25 +532,35 @@ export function createAnalysisWorker(options = {}) {
           const subject = classById.get(question.class_id)?.subject || 'General';
           const conceptContext = conceptContextByClassId.get(question.class_id) ?? null;
 
-          // Apply optional GEMINI_MAX_RPM token bucket before calling the provider
-          await rpmBucket.acquire();
+          // Apply guard-backed token bucket when explicit maxRpm is configured
+          if (tokenBucket) {
+            await tokenBucket.acquire('background', { shouldStop: () => stopping });
+          }
 
           let aiResult;
           try {
-            aiResult = await analyseFn({
-              submission_id: sub.id,
-              subject,
-              topic: question.topic,
-              difficulty: question.difficulty,
-              question: question.content,
-              correct_answer: question.correct_answer,
-              student_answer: sub.answer_content,
-              question_type: question.type,
-              options: question.options || [],
-              question_explanation: question.explanation || null,
-              question_concept_id: question.concept_id ?? null,
-              ...(conceptContext ? { concept_context: conceptContext } : {}),
-            });
+            aiResult = await analyseFn(
+              {
+                submission_id: sub.id,
+                subject,
+                topic: question.topic,
+                difficulty: question.difficulty,
+                question: question.content,
+                correct_answer: question.correct_answer,
+                student_answer: sub.answer_content,
+                question_type: question.type,
+                options: question.options || [],
+                question_explanation: question.explanation || null,
+                question_concept_id: question.concept_id ?? null,
+                ...(conceptContext ? { concept_context: conceptContext } : {}),
+              },
+              {
+                priority: 'background',
+                feature: 'analysis',
+                classId: cls?.id ?? null,
+                schoolId: cls?.school_id ?? null,
+              }
+            );
           } catch (unexpectedErr) {
             // analyseAnswer never throws on provider failures, but guard against validation errors
             aiResult = {
@@ -679,8 +648,28 @@ export function createAnalysisWorker(options = {}) {
           // AI failure path — do NOT write a fallback ai_analyses row
           const status = aiResult?.ai_error_status;
           const retryAfterSeconds = aiResult?.ai_retry_after_seconds ?? null;
+          const errorName = aiResult?.ai_error_name ?? null;
           const nowMs = nowFn();
           const nowUpdateIso = new Date(nowMs).toISOString();
+
+          // (0) Guard shed (AiBusyError / AiUnavailableError): never consume an attempt
+          if (errorName === 'AiBusyError' || errorName === 'AiUnavailableError') {
+            const delaySec = resolveRateLimitDelaySec(retryAfterSeconds, 0);
+            const restoredAttempts = Math.max(0, (job.attempts || 1) - 1);
+            await db
+              .from('analysis_jobs')
+              .update({
+                status: 'pending',
+                attempts: restoredAttempts,
+                locked_at: null,
+                run_after: new Date(nowMs + delaySec * 1000).toISOString(),
+                last_error: errorName === 'AiBusyError' ? 'ai_busy' : 'ai_unavailable',
+                updated_at: nowUpdateIso,
+              })
+              .eq('id', job.id);
+            retriedCount += 1;
+            return;
+          }
 
           // (a) Rate limit: 429 or any status with Retry-After
           // Does NOT consume an attempt; triggers worker-wide cooldown; capped at 20 releases/job
@@ -789,7 +778,7 @@ export function createAnalysisWorker(options = {}) {
       `[AnalysisWorker] Poll complete: claimed=${claimedJobs.length} done=${doneCount} retried=${retriedCount} failed=${failedCount}`
     );
 
-    if (failedCount > 0 && nowFn() >= configPauseUntilMs) {
+    if (failedCount > 0 && breaker.getHealth().state !== 'config_error') {
       void alertFn({
         event: 'analysis_jobs_failed',
         severity: 'warning',

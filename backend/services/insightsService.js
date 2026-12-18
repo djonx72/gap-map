@@ -758,6 +758,8 @@ export async function generateClassReport(
     subject: dataset.class.subject,
     candidates: plan.candidates,
     anonymousStudents,
+    classId: dataset.class?.id ?? classId,
+    schoolId: dataset.class?.school_id ?? null,
   });
 
   // Store label -> student_id (IDs only, never student names) in content JSONB
@@ -774,7 +776,7 @@ export async function generateClassReport(
   };
 
   const modelUsed = narrative.ai_generated
-    ? (process.env.GEMINI_MODEL || '').trim() || 'gemini-3.6-flash'
+    ? (process.env.GEMINI_MODEL || '').trim() || 'gemini-3.8-flash'
     : null;
 
   const { data: savedRow, error: insertError } = await supabaseAdmin

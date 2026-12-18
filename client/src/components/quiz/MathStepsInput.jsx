@@ -4,8 +4,10 @@
  * Serializes steps as newline-separated plain text so it integrates seamlessly with
  * sessionStorage drafts, backend validation, and Gemini's line-by-line math diagnosis.
  */
-import { useRef } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Plus, X } from 'lucide-react'
+import { tokenizeMath } from '../../lib/mathTokenize.js'
+import MathPreview from '../math/MathPreview.jsx'
 
 const MAX_STEPS = 20
 
@@ -18,6 +20,32 @@ function parseSteps(value) {
 export default function MathStepsInput({ value, onChange, maxChars = 2000 }) {
   const steps = parseSteps(value)
   const inputRefs = useRef([])
+  const [activeStep, setActiveStep] = useState(0)
+  const pendingCaret = useRef(null)
+
+  useLayoutEffect(() => {
+    if (!pendingCaret.current) return
+    const { index, position } = pendingCaret.current
+    pendingCaret.current = null
+    const input = inputRefs.current[index]
+    input?.focus()
+    input?.setSelectionRange(position, position)
+  }, [value])
+
+  const insertMath = (snippet, caretOffset) => {
+    const index = Math.min(activeStep, steps.length - 1)
+    const input = inputRefs.current[index]
+    if (!input) return
+    const step = steps[index]
+    const start = input.selectionStart ?? step.length
+    const end = input.selectionEnd ?? start
+    const inside = tokenizeMath(step).some(token => token.type === 'math' &&
+      start >= token.start + token.openLength && end <= token.end - token.closeLength)
+    const insertion = inside ? snippet : `$${snippet}$`
+    if ((value || '').length - (end - start) + insertion.length > maxChars) return
+    pendingCaret.current = { index, position: start + (inside ? 0 : 1) + caretOffset }
+    handleStepChange(index, step.slice(0, start) + insertion + step.slice(end))
+  }
 
   const emitSteps = (nextSteps) => {
     const joined = nextSteps.join('\n').slice(0, maxChars)
@@ -75,6 +103,7 @@ export default function MathStepsInput({ value, onChange, maxChars = 2000 }) {
               ref={el => { inputRefs.current[index] = el }}
               type="text"
               value={step}
+              onFocus={() => setActiveStep(index)}
               onChange={e => handleStepChange(index, e.target.value)}
               onKeyDown={e => handleKeyDown(e, index)}
               placeholder={index === 0 ? 'e.g. 2x = 10 - 4' : 'Next step…'}
@@ -94,6 +123,21 @@ export default function MathStepsInput({ value, onChange, maxChars = 2000 }) {
           </li>
         ))}
       </ol>
+
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Insert math">
+        {[
+          ['Fraction', '\\frac{}{}', 6],
+          ['Square root', '\\sqrt{}', 6],
+          ['Exponent', '^{}', 2],
+        ].map(([label, snippet, offset]) => (
+          <button key={label} type="button" onClick={() => insertMath(snippet, offset)}
+            aria-label={`Insert ${label.toLowerCase()}`}
+            className="rounded-lg border border-border px-2.5 py-1 text-xs font-medium text-ink hover:bg-paper">
+            {label}
+          </button>
+        ))}
+      </div>
+      <MathPreview value={value} />
 
       <div className="flex items-center justify-between pt-1">
         <button

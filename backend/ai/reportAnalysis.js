@@ -104,8 +104,15 @@ export async function generateReportNarrative({
   subject,
   candidates,
   anonymousStudents = [],
+  classId = null,
+  schoolId = null,
   callModel = (systemPrompt, userMessage) =>
-    getProvider().generateJson(systemPrompt, userMessage),
+    getProvider().generateJson(systemPrompt, userMessage, {
+      priority: 'interactive',
+      feature: 'report',
+      classId,
+      schoolId,
+    }),
 }) {
   const candidateByKey = new Map(
     (candidates || []).map((c) => [normaliseTopicKey(c.topic), c])

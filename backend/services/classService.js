@@ -2,9 +2,12 @@ import { randomInt } from 'node:crypto';
 import supabaseAdmin from '../lib/supabaseAdmin.js';
 import {
   activeClassesQuery,
+  activeQuestionsQuery,
   getActiveClassByCode,
   getActiveClassById,
 } from './activeRecords.js';
+import { getAiHealth } from '../ai/providers/index.js';
+import { retryFailedAnalyses } from './insightsService.js';
 
 const CLASS_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -496,4 +499,140 @@ export const removeStudentFromClass = async (classId, studentId, teacherId) => {
     err.publicMessage = 'Student not found in this class.';
     throw err;
   }
+};
+
+/**
+ * Returns analysis queue health for an active class owned by `teacherId`:
+ * pending/processing/failed job counts, current AI guard state, most recent
+ * error code/reason (never student content), and a `healthy` boolean.
+ */
+export const getClassAnalysisHealth = async (classId, teacherId) => {
+  const { data: existing, error: fetchErr } = await getActiveClassById(classId, 'id, teacher_id');
+
+  if (fetchErr) {
+    console.error('[classService.getClassAnalysisHealth] DB fetch error:', fetchErr);
+    const err = new Error('Failed to load analysis health.');
+    err.statusCode = 500;
+    err.publicMessage = 'Could not load analysis health right now.';
+    throw err;
+  }
+
+  if (!existing || existing.teacher_id !== teacherId) {
+    const err = new Error('You do not have access to this class.');
+    err.statusCode = 403;
+    err.publicMessage = 'You do not have access to this class.';
+    throw err;
+  }
+
+  const ai = getAiHealth();
+
+  const { data: questions, error: qErr } = await activeQuestionsQuery('id').eq('class_id', classId);
+  if (qErr) {
+    console.error('[classService.getClassAnalysisHealth] questions DB error:', qErr);
+    const err = new Error('Failed to load analysis health.');
+    err.statusCode = 500;
+    err.publicMessage = 'Could not load analysis health right now.';
+    throw err;
+  }
+
+  const questionIds = (questions || []).map((q) => q.id).filter(Boolean);
+  if (questionIds.length === 0) {
+    return {
+      counts: { pending: 0, processing: 0, failed: 0 },
+      ai,
+      last_error: null,
+      healthy: ai.state === 'ok',
+    };
+  }
+
+  const { data: submissions, error: subErr } = await supabaseAdmin
+    .from('submissions')
+    .select('id')
+    .in('question_id', questionIds);
+
+  if (subErr) {
+    console.error('[classService.getClassAnalysisHealth] submissions DB error:', subErr);
+    const err = new Error('Failed to load analysis health.');
+    err.statusCode = 500;
+    err.publicMessage = 'Could not load analysis health right now.';
+    throw err;
+  }
+
+  const submissionIds = (submissions || []).map((s) => s.id).filter(Boolean);
+  if (submissionIds.length === 0) {
+    return {
+      counts: { pending: 0, processing: 0, failed: 0 },
+      ai,
+      last_error: null,
+      healthy: ai.state === 'ok',
+    };
+  }
+
+  const { data: jobs, error: jobErr } = await supabaseAdmin
+    .from('analysis_jobs')
+    .select('status, last_error, updated_at')
+    .in('submission_id', submissionIds);
+
+  if (jobErr) {
+    console.error('[classService.getClassAnalysisHealth] analysis_jobs DB error:', jobErr);
+    const err = new Error('Failed to load analysis health.');
+    err.statusCode = 500;
+    err.publicMessage = 'Could not load analysis health right now.';
+    throw err;
+  }
+
+  const counts = { pending: 0, processing: 0, failed: 0 };
+  let lastError = null;
+  let lastErrorTime = -1;
+
+  for (const job of jobs || []) {
+    if (job.status === 'pending') counts.pending += 1;
+    else if (job.status === 'processing') counts.processing += 1;
+    else if (job.status === 'failed') counts.failed += 1;
+
+    if (job.last_error) {
+      const ts = Date.parse(job.updated_at || '') || 0;
+      if (ts >= lastErrorTime) {
+        lastErrorTime = ts;
+        lastError = String(job.last_error).slice(0, 120);
+      }
+    }
+  }
+
+  const healthy =
+    ai.state === 'ok' &&
+    counts.pending === 0 &&
+    counts.processing === 0 &&
+    counts.failed === 0;
+
+  return {
+    counts,
+    ai,
+    last_error: lastError,
+    healthy,
+  };
+};
+
+/**
+ * Requeues failed analysis jobs for an active class owned by `teacherId`.
+ */
+export const retryClassAnalyses = async (classId, teacherId) => {
+  const { data: existing, error: fetchErr } = await getActiveClassById(classId, 'id, teacher_id');
+
+  if (fetchErr) {
+    console.error('[classService.retryClassAnalyses] DB fetch error:', fetchErr);
+    const err = new Error('Failed to retry analyses.');
+    err.statusCode = 500;
+    err.publicMessage = 'Could not retry failed analyses right now.';
+    throw err;
+  }
+
+  if (!existing || existing.teacher_id !== teacherId) {
+    const err = new Error('You do not have access to this class.');
+    err.statusCode = 403;
+    err.publicMessage = 'You do not have access to this class.';
+    throw err;
+  }
+
+  return retryFailedAnalyses(classId);
 };

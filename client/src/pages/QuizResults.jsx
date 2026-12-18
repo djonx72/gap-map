@@ -1,3 +1,4 @@
+import MathText from '../components/math/MathText.jsx'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import DashboardNav from '../components/dashboard/DashboardNav.jsx'
@@ -15,7 +16,7 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import { getSubmissionStatus, getQuizResults } from '../services/submissionApi.js'
 
 const FAST_POLL_MS = 2000
-const SLOW_POLL_MS = 4000
+const DELAYED_POLL_MS = 5000
 const SLOW_AFTER_MS = 30_000
 const MAX_POLL_MS = 180_000
 const ANNOUNCE_INTERVAL_MS = 6000
@@ -55,6 +56,7 @@ export default function QuizResults() {
 
   const [phase, setPhase] = useState('checking') // 'checking' | 'polling' | 'timeout' | 'loading-results' | 'ready' | 'empty' | 'error'
   const [statusData, setStatusData] = useState(null)
+  const [isDelayed, setIsDelayed] = useState(false)
   const [results, setResults] = useState([])
   const [error, setError] = useState(null)
   const [retryToken, setRetryToken] = useState(0)
@@ -66,6 +68,7 @@ export default function QuizResults() {
 
   const retry = useCallback(() => {
     setError(null)
+    setIsDelayed(false)
     setPhase('checking')
     startedAtRef.current = Date.now()
     lastAnnouncedAtRef.current = 0
@@ -115,6 +118,9 @@ export default function QuizResults() {
           return
         }
 
+        const delayedNow = Boolean(status.delayed) || elapsed >= SLOW_AFTER_MS
+        setIsDelayed(delayedNow)
+
         const total = status.submitted || status.total || 0
         const done = (status.done || 0) + (status.failed || 0)
         const now = Date.now()
@@ -124,11 +130,15 @@ export default function QuizResults() {
         ) {
           lastAnnouncedAtRef.current = now
           lastAnnouncedCountRef.current = done
-          setPollAnnouncement(`Analysing your answers: ${done} of ${total} complete.`)
+          setPollAnnouncement(
+            delayedNow
+              ? "Your answers are saved. Analysis is taking longer than usual. We'll finish it automatically."
+              : `Analysing your answers: ${done} of ${total} complete.`
+          )
         }
 
         setPhase('polling')
-        const nextInterval = elapsed >= SLOW_AFTER_MS ? SLOW_POLL_MS : FAST_POLL_MS
+        const nextInterval = delayedNow ? DELAYED_POLL_MS : FAST_POLL_MS
         timerId = setTimeout(poll, nextInterval)
       } catch (err) {
         if (cancelled) return
@@ -183,23 +193,54 @@ export default function QuizResults() {
             ariaLabel={`Analysis progress ${Math.round(ratio * 100)}%`}
           />
 
-          <h2 className="font-display text-2xl font-semibold mt-6 mb-2 text-ink tabular-nums">
-            <CountUp
-              value={analysedSoFar}
-              prefix="Analysing your answers… "
-              suffix={` of ${totalToAnalyse}`}
-            />
-          </h2>
-          <p className="text-sm text-slate mb-8 max-w-md">
-            Your answers are saved. Results will appear automatically as soon as analysis finishes.
-          </p>
-          <ProgressBar
-            value={analysedSoFar}
-            max={totalToAnalyse || 1}
-            tone="amber"
-            label="Analysis progress"
-            height={8}
-          />
+          {isDelayed ? (
+            <>
+              <h2 className="font-display text-2xl font-semibold mt-6 mb-3 text-ink">
+                Your answers are saved
+              </h2>
+              <p className="text-base text-slate leading-relaxed mb-3 max-w-md">
+                Your answers are saved. Analysis is taking longer than usual. We&apos;ll finish it automatically.
+              </p>
+              <p className="text-sm text-slate mb-8 max-w-md">
+                You can leave this page and return later — your results will appear automatically when ready.
+              </p>
+              <div className="w-full max-w-md mb-8">
+                <ProgressBar
+                  value={analysedSoFar}
+                  max={totalToAnalyse || 1}
+                  tone="amber"
+                  label="Analysis progress"
+                  height={8}
+                />
+              </div>
+              <Button
+                variant="secondary"
+                onClick={() => navigate(`/student/class/${classId}`)}
+              >
+                Back to class
+              </Button>
+            </>
+          ) : (
+            <>
+              <h2 className="font-display text-2xl font-semibold mt-6 mb-2 text-ink tabular-nums">
+                <CountUp
+                  value={analysedSoFar}
+                  prefix="Analysing your answers… "
+                  suffix={` of ${totalToAnalyse}`}
+                />
+              </h2>
+              <p className="text-sm text-slate mb-8 max-w-md">
+                Your answers are saved. Results will appear automatically as soon as analysis finishes.
+              </p>
+              <ProgressBar
+                value={analysedSoFar}
+                max={totalToAnalyse || 1}
+                tone="amber"
+                label="Analysis progress"
+                height={8}
+              />
+            </>
+          )}
         </main>
       </div>
     )
@@ -362,7 +403,7 @@ export default function QuizResults() {
                 </div>
 
                 <h3 className="font-display text-xl font-medium mb-5 text-ink">
-                  {result.question_text}
+                  <MathText>{result.question_text}</MathText>
                 </h3>
 
                 {/* Your Answer Block */}
@@ -371,7 +412,7 @@ export default function QuizResults() {
                     Your answer
                   </div>
                   <p className="text-base leading-relaxed text-charcoal whitespace-pre-wrap break-words">
-                    {result.student_answer}
+                    <MathText>{result.student_answer}</MathText>
                   </p>
                 </div>
 
@@ -384,7 +425,7 @@ export default function QuizResults() {
                   <div className="rounded-lg p-4 text-sm leading-relaxed bg-sage-light text-sage-dark">
                     <p className="font-semibold mb-1">Nice work on this one.</p>
                     {result.explanation && (
-                      <p className="text-charcoal">{result.explanation}</p>
+                      <p className="text-charcoal"><MathText>{result.explanation}</MathText></p>
                     )}
                   </div>
                 ) : (
@@ -396,7 +437,7 @@ export default function QuizResults() {
                         </h4>
                         {result.root_gap && (
                           <p className="text-sm font-semibold text-ink">
-                            {result.root_gap}
+                            <MathText>{result.root_gap}</MathText>
                           </p>
                         )}
                         {result.concept_name && (
@@ -413,7 +454,7 @@ export default function QuizResults() {
                           Feedback
                         </h4>
                         <p className="text-sm leading-relaxed text-charcoal">
-                          {result.explanation}
+                          <MathText>{result.explanation}</MathText>
                         </p>
                       </div>
                     )}
@@ -423,7 +464,7 @@ export default function QuizResults() {
                         Suggested next step
                       </h4>
                       <p className="text-sm font-medium leading-relaxed text-charcoal">
-                        {getSuggestedNextStep(result)}
+                        <MathText>{getSuggestedNextStep(result)}</MathText>
                       </p>
                     </div>
                   </div>

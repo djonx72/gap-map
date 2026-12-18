@@ -151,6 +151,10 @@ playwright/.cache/
 .vitest-cache/
 vitest.results.json
 
+# AI quality harness outputs (keep baseline.json committed)
+backend/tests/quality/results/*.json
+!backend/tests/quality/results/baseline.json
+
 
 # ─────────────────────────────────────────
 #  🔍 LINTING & FORMATTING CACHE

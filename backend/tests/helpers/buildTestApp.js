@@ -101,6 +101,8 @@ export async function buildTestApp() {
 
   vi.doMock('../../ai/providers/index.js', () => ({
     getProvider: () => aiMock.provider,
+    getAiHealth: () => ({ state: 'ok', since: null, retryAt: null, consecutiveFailures: 0 }),
+    flushAiUsageLog: async () => ({ flushed: 0, dropped: 0 }),
     resetProviderForTests: () => {},
   }));
 

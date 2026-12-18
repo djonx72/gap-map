@@ -1,11 +1,12 @@
 import { useState, useRef, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 
 /**
  * PendingAnalysisNotice — slim, calm muted notice shown only when
- * answers are still awaiting analysis. Optionally includes a one-click
- * "Retry analysis" button for teachers to requeue any failed AI jobs.
+ * answers are still awaiting analysis. Optionally includes a link to the
+ * class dashboard's System health panel and/or a one-click retry button.
  */
-export default function PendingAnalysisNotice({ count = 0, onRetryAnalysis }) {
+export default function PendingAnalysisNotice({ count = 0, onRetryAnalysis, healthHref }) {
   const [retrying, setRetrying] = useState(false)
   const [feedback, setFeedback] = useState(null)
   const [error, setError] = useState(null)
@@ -55,16 +56,26 @@ export default function PendingAnalysisNotice({ count = 0, onRetryAnalysis }) {
           {count === 1 ? "isn't" : "aren't"} counted yet.
         </span>
 
-        {onRetryAnalysis && (
-          <button
-            type="button"
-            onClick={handleRetry}
-            disabled={retrying}
-            className="text-xs font-semibold text-ink underline underline-offset-2 hover:text-amber-dark disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed shrink-0"
-          >
-            {retrying ? 'Retrying…' : 'Retry analysis'}
-          </button>
-        )}
+        <div className="flex items-center gap-4 shrink-0">
+          {healthHref && (
+            <Link
+              to={healthHref}
+              className="text-xs font-semibold text-ink underline underline-offset-2 hover:text-amber-dark"
+            >
+              View system health
+            </Link>
+          )}
+          {onRetryAnalysis && (
+            <button
+              type="button"
+              onClick={handleRetry}
+              disabled={retrying}
+              className="text-xs font-semibold text-ink underline underline-offset-2 hover:text-amber-dark disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed shrink-0"
+            >
+              {retrying ? 'Retrying…' : 'Retry analysis'}
+            </button>
+          )}
+        </div>
       </div>
 
       {feedback && <p className="text-xs text-sage-dark">{feedback}</p>}

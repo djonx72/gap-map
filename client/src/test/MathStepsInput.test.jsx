@@ -37,3 +37,15 @@ describe('MathStepsInput', () => {
     expect(screen.getByLabelText('Step 2')).toHaveValue('x = 3')
   })
 })
+
+it('inserts math at the active caret and previews it', async () => {
+  const user = userEvent.setup()
+  render(<Harness />)
+  const step = screen.getByLabelText('Step 1')
+  await user.click(step)
+  await user.click(screen.getByRole('button', { name: 'Insert fraction' }))
+  expect(step).toHaveValue('$\\frac{}{}$')
+  expect(step.selectionStart).toBe(7)
+  await user.type(step, '1', { skipClick: true })
+  expect(step).toHaveValue('$\\frac{1}{}$')
+})

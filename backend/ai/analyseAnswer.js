@@ -142,7 +142,7 @@ function finalizeProviderResult({
  *
  * @returns {Object} { submission_id, is_correct, root_gap, explanation, next_step, teacher_report, confidence_score, concept_id, concept_flagged, suggested_concept }
  */
-async function analyseAnswer(submission) {
+async function analyseAnswer(submission, opts) {
   const VALID_TYPES = ['mcq', 'short', 'long', 'math'];
   const VALID_DIFFICULTIES = ['easy', 'medium', 'hard'];
 
@@ -198,6 +198,8 @@ async function analyseAnswer(submission) {
     };
   }
 
+  const callOpts = opts && typeof opts === 'object' ? opts : undefined;
+
   // MCQ path for remaining non-local verdicts ('incorrect' or 'ungradable')
   if (submission.question_type === 'mcq') {
     const verdict = gradeMcq({
@@ -212,10 +214,11 @@ async function analyseAnswer(submission) {
       );
     } else if (verdict === 'incorrect') {
       try {
-        const result = await getProvider().analyse({
-          ...providerInput,
-          known_is_correct: false,
-        });
+        const provider = getProvider();
+        const mcqPayload = { ...providerInput, known_is_correct: false };
+        const result = callOpts
+          ? await provider.analyse(mcqPayload, callOpts)
+          : await provider.analyse(mcqPayload);
 
         // Deterministic verdict cannot be flipped by the AI model
         return finalizeProviderResult({
@@ -247,7 +250,10 @@ async function analyseAnswer(submission) {
 
   try {
     // Delegate prompt building, model call (with retries), and response parsing to the AI provider
-    const result = await getProvider().analyse(providerInput);
+    const provider = getProvider();
+    const result = callOpts
+      ? await provider.analyse(providerInput, callOpts)
+      : await provider.analyse(providerInput);
 
     return finalizeProviderResult({
       submission_id,
@@ -288,6 +294,10 @@ async function analyseAnswer(submission) {
         typeof err?.retryAfterSeconds === 'number' && Number.isFinite(err.retryAfterSeconds)
           ? err.retryAfterSeconds
           : null,
+      enumerable: false,
+    });
+    Object.defineProperty(fallback, 'ai_error_name', {
+      value: typeof err?.name === 'string' ? err.name : null,
       enumerable: false,
     });
     Object.defineProperty(fallback, 'ai_error_reason', {

@@ -192,6 +192,7 @@ const options = {
             failed: { type: 'integer' },
             pending: { type: 'integer' },
             completed: { type: 'boolean' },
+            delayed: { type: 'boolean' },
           },
         },
         SubmissionResultItem: {

@@ -1,3 +1,4 @@
+import MathText from '../math/MathText.jsx'
 /**
  * QuestionPerformanceRow — question-level summary row on TopicInsightsPage.
  */
@@ -20,7 +21,7 @@ export default function QuestionPerformanceRow({ question }) {
           <DifficultyBadge level={question.difficulty} />
         </div>
         <p className="text-sm font-medium truncate text-ink">
-          {question.question_text}
+          <MathText>{question.question_text}</MathText>
         </p>
       </div>
 

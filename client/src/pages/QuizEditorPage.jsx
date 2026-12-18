@@ -1,3 +1,4 @@
+import MathText from '../components/math/MathText.jsx'
 /**
  * QuizEditorPage — teacher page for managing a single quiz.
  * Route: /class/:classId/quizzes/:quizId
@@ -347,7 +348,7 @@ export default function QuizEditorPage() {
                               </span>
                             </div>
                             <p className="text-sm leading-relaxed text-charcoal">
-                              {q.content}
+                              <MathText>{q.content}</MathText>
                             </p>
                           </div>
 
@@ -414,7 +415,7 @@ export default function QuizEditorPage() {
                             </span>
                           </div>
                           <p className="text-sm leading-relaxed text-charcoal">
-                            {q.content}
+                            <MathText>{q.content}</MathText>
                           </p>
                         </div>
 

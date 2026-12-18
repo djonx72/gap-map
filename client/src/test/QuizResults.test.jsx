@@ -241,4 +241,88 @@ describe('QuizResults', () => {
 
     window.matchMedia = originalMatchMedia
   })
+
+  it('shows calm delayed copy and slows polling to 5s when delayed:true, then resumes 2s when cleared', async () => {
+    vi.useFakeTimers()
+
+    mockGetStatus
+      .mockResolvedValueOnce({
+        total: 3,
+        submitted: 3,
+        done: 1,
+        failed: 0,
+        pending: 2,
+        completed: false,
+        delayed: true,
+      })
+      .mockResolvedValueOnce({
+        total: 3,
+        submitted: 3,
+        done: 2,
+        failed: 0,
+        pending: 1,
+        completed: false,
+        delayed: false,
+      })
+      .mockResolvedValueOnce({
+        total: 3,
+        submitted: 3,
+        done: 3,
+        failed: 0,
+        pending: 0,
+        completed: true,
+        delayed: false,
+      })
+
+    mockGetResults.mockResolvedValueOnce([
+      {
+        question_id: 'q1',
+        question_text: 'Q1',
+        question_type: 'short',
+        topic: 'Fractions',
+        student_answer: '1',
+        status: 'done',
+        analysis_available: true,
+        is_correct: true,
+        root_gap: null,
+        explanation: 'Nice!',
+        next_step: null,
+        confidence_score: 0.9,
+      },
+    ])
+
+    renderResults()
+
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(
+      screen.getByText(
+        /Your answers are saved\. Analysis is taking longer than usual\. We'll finish it automatically\./i,
+        { selector: 'p' }
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByText(/You can leave this page and return later/i)).toBeInTheDocument()
+
+    // Should NOT poll after 2s while delayed
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000)
+    })
+    expect(mockGetStatus).toHaveBeenCalledTimes(1)
+
+    // Polls at 5s mark -> receives delayed: false
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000)
+    })
+    expect(mockGetStatus).toHaveBeenCalledTimes(2)
+    expect(screen.getByText(/Analysing your answers… 2 of 3/i)).toBeInTheDocument()
+
+    // Resumes 2s interval once delayed clears
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000)
+    })
+    expect(mockGetStatus).toHaveBeenCalledTimes(3)
+    expect(mockGetResults).toHaveBeenCalledTimes(1)
+  })
 })

@@ -187,6 +187,7 @@ describe('Submissions routes (/submissions)', () => {
       failed: 0,
       pending: 0,
       completed: false,
+      delayed: false,
     });
 
     // 1 done, 1 processing (counts as pending), 1 failed, 1 unanswered
@@ -194,7 +195,7 @@ describe('Submissions routes (/submissions)', () => {
     db.makeAnalysisJob({ submission_id: s1.id, status: 'done' });
 
     const { submission: s2 } = db.makeSubmissionWithAnalysis({ quiz_id: quiz.id, question_id: q2.id, student_id: student.id, mode: 'pending' });
-    db.makeAnalysisJob({ submission_id: s2.id, status: 'processing' });
+    db.makeAnalysisJob({ submission_id: s2.id, status: 'processing', created_at: new Date().toISOString() });
 
     const { submission: s3 } = db.makeSubmissionWithAnalysis({ quiz_id: quiz.id, question_id: q3.id, student_id: student.id, mode: 'pending' });
     db.makeAnalysisJob({ submission_id: s3.id, status: 'failed' });
@@ -211,6 +212,7 @@ describe('Submissions routes (/submissions)', () => {
       failed: 1,
       pending: 1,
       completed: false,
+      delayed: false,
     });
 
     // Mark s2 done -> pending becomes 0 -> completed is true
@@ -231,7 +233,23 @@ describe('Submissions routes (/submissions)', () => {
       failed: 1,
       pending: 0,
       completed: true,
+      delayed: false,
     });
+
+    // Stale pending job (> 60s old) sets delayed: true
+    const { submission: s4 } = db.makeSubmissionWithAnalysis({ quiz_id: quiz.id, question_id: q4.id, student_id: student.id, mode: 'pending' });
+    db.makeAnalysisJob({
+      submission_id: s4.id,
+      status: 'pending',
+      created_at: new Date(Date.now() - 90_000).toISOString(),
+    });
+    const delayedRes = await request(app)
+      .get(`/submissions/status/${quiz.id}`)
+      .set('Authorization', `Bearer ${tokenFor(student)}`);
+    expect(delayedRes.status).toBe(200);
+    expect(delayedRes.body.delayed).toBe(true);
+    expect(delayedRes.body.pending).toBe(1);
+    expect(delayedRes.body.completed).toBe(false);
   });
 
   it('GET /submissions/results/:quizId never contains teacher_report or correct_answer and handles done, pending, failed, and legacy fallback rows', async () => {
@@ -417,6 +435,7 @@ describe('Submissions routes (/submissions)', () => {
       failed: 0,
       pending: 0,
       completed: true,
+      delayed: false,
     });
 
     // Results contain all 3 locally graded items without teacher_report
