@@ -15,8 +15,8 @@ import { getDashboardPathForRole } from '../utils/validation.js'
 export default function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { user, profile, loading: authLoading, reloadProfile } = useAuth()
-  const statusMessage = location.state?.message || ''
+  const { user, profile, loading: authLoading, isRecoverySession, reloadProfile } = useAuth()
+  const [statusMessage] = useState(() => location.state?.message || '')
 
   const [email, setEmail]       = useState('')
   const [password, setPassword] = useState('')
@@ -24,15 +24,22 @@ export default function LoginPage() {
   const [loading, setLoading]   = useState(false)
   const [error, setError]       = useState('')
 
+  // Clear one-time route-state message from browser history so refresh doesn't repeat it
+  useEffect(() => {
+    if (location.state?.message) {
+      navigate(location.pathname, { replace: true, state: null })
+    }
+  }, [location.pathname, location.state, navigate])
+
   // Redirect already-authenticated users with a valid profile straight to their dashboard
   useEffect(() => {
-    if (!authLoading && user && profile?.role) {
+    if (!authLoading && !isRecoverySession && user && profile?.role) {
       const dest = getDashboardPathForRole(profile.role)
       if (dest !== '/login') {
         navigate(dest, { replace: true })
       }
     }
-  }, [authLoading, user, profile, navigate])
+  }, [authLoading, isRecoverySession, user, profile, navigate])
 
   async function handleSubmit(e) {
     e.preventDefault()

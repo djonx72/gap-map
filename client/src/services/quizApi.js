@@ -71,3 +71,11 @@ export async function takeQuiz({ accessToken, quizId }) {
     fallbackError: 'An unexpected error occurred while loading the quiz.',
   })
 }
+
+export async function deleteQuiz({ accessToken, quizId }) {
+  return apiRequest(`/quizzes/${encodeURIComponent(quizId)}`, {
+    method: 'DELETE',
+    accessToken,
+    fallbackError: 'Could not delete the quiz right now.',
+  })
+}
