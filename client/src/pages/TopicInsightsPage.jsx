@@ -14,7 +14,9 @@ import TopicSummaryHeader from '../components/insights/TopicSummaryHeader.jsx'
 import CommonGapsList from '../components/insights/CommonGapsList.jsx'
 import StudentTopicRow from '../components/insights/StudentTopicRow.jsx'
 import QuestionPerformanceRow from '../components/insights/QuestionPerformanceRow.jsx'
+import Reveal from '../components/motion/Reveal.jsx'
 import { useAsync } from '../hooks/useAsync.js'
+import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import { getTopicDetail } from '../services/insightsApi.js'
 
 const EMPTY_LIST = []
@@ -40,6 +42,9 @@ export default function TopicInsightsPage() {
   const questions = data?.questions ?? EMPTY_LIST
   const buildsOn = Array.isArray(data?.builds_on) ? data.builds_on : EMPTY_LIST
   const isConceptMode = (data?.group_by ?? groupBy) === 'concept'
+  useDocumentTitle(
+    data?.topic?.label ? `${data.topic.label} · Topic insights` : 'Topic insights'
+  )
 
   return (
     <div className="min-h-screen flex flex-col overflow-x-hidden bg-paper">
@@ -154,10 +159,16 @@ export default function TopicInsightsPage() {
                   body="Once students join and answer questions on this topic, their results will appear here."
                 />
               ) : (
-                <div className="rounded-2xl border border-border bg-surface overflow-hidden">
-                  {students.map(student => (
-                    <StudentTopicRow key={student.id} classId={classId} student={student} />
-                  ))}
+                <div className="stagger rounded-2xl border border-border bg-surface overflow-hidden">
+                  {students.map((student, idx) =>
+                    idx < 12 ? (
+                      <Reveal key={student.id} index={idx}>
+                        <StudentTopicRow classId={classId} student={student} />
+                      </Reveal>
+                    ) : (
+                      <StudentTopicRow key={student.id} classId={classId} student={student} />
+                    )
+                  )}
                 </div>
               )}
             </section>

@@ -15,7 +15,9 @@ import StudentSummaryHeader from '../components/insights/StudentSummaryHeader.js
 import PendingAnalysisNotice from '../components/insights/PendingAnalysisNotice.jsx'
 import TopicBreakdownRow from '../components/insights/TopicBreakdownRow.jsx'
 import AnswerReviewCard from '../components/insights/AnswerReviewCard.jsx'
+import Reveal from '../components/motion/Reveal.jsx'
 import { useAsync } from '../hooks/useAsync.js'
+import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import { getStudentDetail, retryFailedAnalyses } from '../services/insightsApi.js'
 
 const EMPTY_LIST = []
@@ -47,6 +49,9 @@ export default function StudentInsightsPage() {
   const notFound = status === 404
   const topics = data?.topics ?? EMPTY_LIST
   const answers = data?.answers ?? EMPTY_LIST
+  useDocumentTitle(
+    data?.student?.full_name ? `${data.student.full_name} · Student insights` : 'Student insights'
+  )
   const effectiveGroupBy = data?.group_by ?? groupBy
   const pendingCount = Math.max(
     0,
@@ -191,13 +196,13 @@ export default function StudentInsightsPage() {
                     Answers
                   </h2>
                   {filterKey && (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-surface border border-border text-charcoal">
+                    <span className="gm-badge-pop inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-surface border border-border text-charcoal">
                       <span>Showing: {filterLabel}</span>
                       <button
                         type="button"
                         onClick={handleClearKeyFilter}
                         aria-label="Clear filter"
-                        className="ml-0.5 text-slate hover:text-ink cursor-pointer bg-transparent border-0 p-0 leading-none"
+                        className="press ml-0.5 text-slate hover:text-ink cursor-pointer bg-transparent border-0 p-0 leading-none"
                       >
                         &times;
                       </button>
@@ -244,14 +249,23 @@ export default function StudentInsightsPage() {
                   No answers flagged as needing work right now.
                 </div>
               ) : (
-                <div className="flex flex-col gap-3">
-                  {filteredAnswers.map(answer => (
-                    <AnswerReviewCard
-                      key={`${answer.question_id}-${answer.submitted_at}`}
-                      answer={answer}
-                      onToggleAnnounce={setAnnouncement}
-                    />
-                  ))}
+                <div className="stagger flex flex-col gap-3">
+                  {filteredAnswers.map((answer, idx) => {
+                    const card = (
+                      <AnswerReviewCard
+                        key={`${answer.question_id}-${answer.submitted_at}`}
+                        answer={answer}
+                        onToggleAnnounce={setAnnouncement}
+                      />
+                    )
+                    return idx < 12 ? (
+                      <Reveal key={`${answer.question_id}-${answer.submitted_at}`} index={idx}>
+                        {card}
+                      </Reveal>
+                    ) : (
+                      card
+                    )
+                  })}
                 </div>
               )}
             </section>
