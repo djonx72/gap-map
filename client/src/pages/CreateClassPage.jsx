@@ -7,6 +7,8 @@ import FormField from '../components/auth/FormField.jsx'
 import Button from '../components/common/Button.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import GapMapLogo from '../components/common/GapMapLogo.jsx'
+import { useToast } from '../components/feedback/index.js'
+import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import { createClass } from '../services/classApi.js'
 
 const SUBJECT_SUGGESTIONS = [
@@ -19,7 +21,9 @@ const SUBJECT_SUGGESTIONS = [
 ]
 
 export default function CreateClassPage() {
+  useDocumentTitle('Create class')
   const navigate = useNavigate()
+  const { toast } = useToast()
 
   const [name, setName] = useState('')
   const [subject, setSubject] = useState('')
@@ -43,6 +47,7 @@ export default function CreateClassPage() {
         subject: subject.trim(),
       })
 
+      toast.success('Class created', { description: `${newClass.name} is ready for students.` })
       navigate(`/class/${newClass.id}`)
     } catch (err) {
       setError(err.message)
@@ -103,7 +108,7 @@ export default function CreateClassPage() {
         <div className="mt-6 text-center">
           <Link
             to="/teacher-dashboard"
-            className="text-sm font-medium text-slate hover:text-charcoal transition-colors duration-150"
+            className="link-slide text-sm font-medium text-slate hover:text-charcoal transition-colors duration-150"
           >
             Back to dashboard
           </Link>

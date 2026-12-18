@@ -17,7 +17,10 @@ import ConfirmDialog from '../components/common/ConfirmDialog.jsx'
 import SegmentedControl from '../components/common/SegmentedControl.jsx'
 import SkeletonBlock from '../components/common/SkeletonBlock.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
+import Reveal from '../components/motion/Reveal.jsx'
+import { useToast } from '../components/feedback/index.js'
 import { useAsync } from '../hooks/useAsync.js'
+import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import {
   getClassById,
   updateClass,
@@ -81,6 +84,7 @@ function formatDueDate(iso) {
 export default function ClassDashboardPage() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const { toast } = useToast()
 
   const [activeTab, setActiveTab] = useState('work')
 
@@ -171,6 +175,7 @@ export default function ClassDashboardPage() {
     try {
       const dueIso = newDueAt ? new Date(newDueAt).toISOString() : null
       const created = await createQuiz({ class_id: id, title: trimmed, due_at: dueIso })
+      toast.success('Draft quiz created')
       navigate(`/class/${id}/quizzes/${created.id}`)
     } catch (err) {
       setCreateQuizError(err.message || 'Could not create quiz.')
@@ -182,6 +187,7 @@ export default function ClassDashboardPage() {
     await updateClass({ classId: id, ...patch })
     await reloadClass()
     setAnnouncement('Class details updated.')
+    toast.success('Class details updated')
   }
 
   const handleConfirmDeleteClass = async () => {
@@ -190,6 +196,7 @@ export default function ClassDashboardPage() {
     try {
       await deleteClass({ classId: id })
       setAnnouncement('Class deleted.')
+      toast.info('Class deleted')
       navigate('/teacher-dashboard', { replace: true })
     } catch (err) {
       setDeleteClassError(err?.message || 'Could not delete the class right now.')
@@ -201,6 +208,7 @@ export default function ClassDashboardPage() {
     await updateQuestion({ questionId, patch })
     await reloadQuestions()
     setAnnouncement('Question updated.')
+    toast.success('Question saved')
   }
 
   const handleDuplicateQuestion = async (question) => {
@@ -210,6 +218,7 @@ export default function ClassDashboardPage() {
       await duplicateQuestion({ questionId: question.id })
       await reloadQuestions()
       setAnnouncement('Question duplicated.')
+      toast.success('Question duplicated')
     } catch (err) {
       setQuestionActionError(err?.message || 'Could not duplicate the question right now.')
       throw err
@@ -272,6 +281,8 @@ export default function ClassDashboardPage() {
     }
   }
 
+  useDocumentTitle(classData?.name || 'Class dashboard')
+
   return (
     <div className="min-h-screen flex flex-col bg-paper">
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
@@ -329,7 +340,7 @@ export default function ClassDashboardPage() {
         </div>
 
         {activeTab === 'students' ? (
-          <section aria-label="Students">
+          <section key="tab-students" aria-label="Students" className="rise">
             <h2 className="font-display text-xl font-semibold text-ink mb-6">
               Students
             </h2>
@@ -369,59 +380,68 @@ export default function ClassDashboardPage() {
                 body="Once students join using the class code above, they and their quiz progress will appear here."
               />
             ) : (
-              <div className="flex flex-col gap-3">
-                {roster.students.map((student) => (
-                  <div
-                    key={student.id}
-                    className="p-5 rounded-xl border border-border bg-surface flex flex-col gap-3"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Link
-                        to={`/class/${id}/insights/students/${student.id}`}
-                        className="text-sm font-semibold text-ink hover:underline underline-offset-4"
-                      >
-                        {student.full_name}
-                      </Link>
-                      <div className="flex items-center gap-4">
-                        <span className="text-xs text-slate">
-                          {formatJoinedDate(student.joined_at)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRemoveStudentError(null)
-                            setRemovingStudentTarget(student)
-                          }}
-                          className="text-xs font-medium text-slate hover:text-ink underline-offset-4 hover:underline transition-colors duration-150 cursor-pointer bg-transparent border-0 p-0"
+              <div className="stagger flex flex-col gap-3">
+                {roster.students.map((student, idx) => {
+                  const row = (
+                    <div
+                      key={student.id}
+                      className="p-5 rounded-xl border border-border bg-surface flex flex-col gap-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Link
+                          to={`/class/${id}/insights/students/${student.id}`}
+                          className="text-sm font-semibold text-ink hover:underline underline-offset-4"
                         >
-                          Remove
-                        </button>
+                          {student.full_name}
+                        </Link>
+                        <div className="flex items-center gap-4">
+                          <span className="text-xs text-slate">
+                            {formatJoinedDate(student.joined_at)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRemoveStudentError(null)
+                              setRemovingStudentTarget(student)
+                            }}
+                            className="text-xs font-medium text-slate hover:text-ink underline-offset-4 hover:underline transition-colors duration-150 cursor-pointer bg-transparent border-0 p-0"
+                          >
+                            Remove
+                          </button>
+                        </div>
                       </div>
-                    </div>
 
-                    {Array.isArray(student.quizzes) && student.quizzes.length > 0 && (
-                      <div className="flex flex-wrap gap-2">
-                        {student.quizzes.map((quiz) => {
-                          const chip = getRosterQuizChip(quiz)
-                          return (
-                            <span
-                              key={quiz.quiz_id}
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium ${chip.className}`}
-                            >
-                              <span>{quiz.title}:</span>
-                              <span>{chip.label}</span>
-                            </span>
-                          )
-                        })}
-                      </div>
-                    )}
-                  </div>
-                ))}
+                      {Array.isArray(student.quizzes) && student.quizzes.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {student.quizzes.map((quiz) => {
+                            const chip = getRosterQuizChip(quiz)
+                            return (
+                              <span
+                                key={quiz.quiz_id}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium ${chip.className}`}
+                              >
+                                <span>{quiz.title}:</span>
+                                <span>{chip.label}</span>
+                              </span>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )
+                  return idx < 12 ? (
+                    <Reveal key={student.id} index={idx}>
+                      {row}
+                    </Reveal>
+                  ) : (
+                    row
+                  )
+                })}
               </div>
             )}
           </section>
         ) : (
-          <>
+          <div key="tab-work" className="rise flex flex-col gap-10">
         {/* Quizzes Section */}
         <section>
           <div className="flex items-center justify-between mb-6">
@@ -489,47 +509,56 @@ export default function ClassDashboardPage() {
               <SkeletonBlock height="72px" radius="0.75rem" />
             </div>
           ) : quizzes.length > 0 ? (
-            <div className="flex flex-col gap-3">
-              {quizzes.map((quiz) => (
-                <div
-                  key={quiz.id}
-                  className="w-full p-5 rounded-xl border border-border bg-surface hover:border-ink transition-colors duration-150 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
-                >
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/class/${id}/quizzes/${quiz.id}`)}
-                    className="flex-1 text-left flex flex-col gap-1 min-w-0 bg-transparent border-0 p-0 cursor-pointer"
+            <div className="stagger flex flex-col gap-3">
+              {quizzes.map((quiz, idx) => {
+                const row = (
+                  <div
+                    key={quiz.id}
+                    className="lift w-full p-5 rounded-xl border border-border bg-surface hover:border-ink transition-[border-color,transform,box-shadow] duration-150 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
                   >
-                    <div className="flex items-center gap-2.5 flex-wrap">
-                      <span className="font-display text-base font-semibold text-ink truncate">
-                        {quiz.title}
-                      </span>
-                      <StatusChip status={quiz.status} />
-                    </div>
-                    <p className="text-xs text-slate">
-                      {quiz.question_count} {quiz.question_count === 1 ? 'question' : 'questions'} &middot; {formatDueDate(quiz.due_at)}
-                    </p>
-                  </button>
-                  <div className="flex items-center gap-4 shrink-0">
-                    <Link
-                      to={`/class/${id}/quizzes/${quiz.id}`}
-                      className="text-xs font-semibold text-ink hover:underline underline-offset-4"
-                    >
-                      {quiz.status === 'draft' ? 'Edit quiz' : 'View quiz'}
-                    </Link>
                     <button
                       type="button"
-                      onClick={() => {
-                        setDeleteQuizError(null)
-                        setDeletingQuizTarget(quiz)
-                      }}
-                      className="text-xs font-medium text-slate hover:text-ink underline-offset-4 hover:underline transition-colors duration-150 cursor-pointer bg-transparent border-0 p-0"
+                      onClick={() => navigate(`/class/${id}/quizzes/${quiz.id}`)}
+                      className="flex-1 text-left flex flex-col gap-1 min-w-0 bg-transparent border-0 p-0 cursor-pointer"
                     >
-                      Delete quiz
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        <span className="font-display text-base font-semibold text-ink truncate">
+                          {quiz.title}
+                        </span>
+                        <StatusChip status={quiz.status} />
+                      </div>
+                      <p className="text-xs text-slate tabular-nums">
+                        {quiz.question_count} {quiz.question_count === 1 ? 'question' : 'questions'} &middot; {formatDueDate(quiz.due_at)}
+                      </p>
                     </button>
+                    <div className="flex items-center gap-4 shrink-0">
+                      <Link
+                        to={`/class/${id}/quizzes/${quiz.id}`}
+                        className="text-xs font-semibold text-ink hover:underline underline-offset-4"
+                      >
+                        {quiz.status === 'draft' ? 'Edit quiz' : 'View quiz'}
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeleteQuizError(null)
+                          setDeletingQuizTarget(quiz)
+                        }}
+                        className="text-xs font-medium text-slate hover:text-ink underline-offset-4 hover:underline transition-colors duration-150 cursor-pointer bg-transparent border-0 p-0"
+                      >
+                        Delete quiz
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                )
+                return idx < 12 ? (
+                  <Reveal key={quiz.id} index={idx}>
+                    {row}
+                  </Reveal>
+                ) : (
+                  row
+                )
+              })}
             </div>
           ) : (
             <EmptyState
@@ -591,24 +620,33 @@ export default function ClassDashboardPage() {
               <SkeletonBlock height="80px" radius="0.75rem" />
             </div>
           ) : questions.length > 0 ? (
-            <div className="flex flex-col gap-3">
-              {questions.map((q) => (
-                <QuestionCard
-                  key={q.id}
-                  {...q}
-                  contentPreview={q.content}
-                  duplicating={duplicatingQuestionId === q.id}
-                  onEdit={() => {
-                    setQuestionActionError(null)
-                    setEditingQuestion(q)
-                  }}
-                  onDuplicate={() => handleDuplicateQuestion(q).catch(() => {})}
-                  onDelete={() => {
-                    setDeleteQuestionError(null)
-                    setDeletingQuestionTarget(q)
-                  }}
-                />
-              ))}
+            <div className="stagger flex flex-col gap-3">
+              {questions.map((q, idx) => {
+                const card = (
+                  <QuestionCard
+                    key={q.id}
+                    {...q}
+                    contentPreview={q.content}
+                    duplicating={duplicatingQuestionId === q.id}
+                    onEdit={() => {
+                      setQuestionActionError(null)
+                      setEditingQuestion(q)
+                    }}
+                    onDuplicate={() => handleDuplicateQuestion(q).catch(() => {})}
+                    onDelete={() => {
+                      setDeleteQuestionError(null)
+                      setDeletingQuestionTarget(q)
+                    }}
+                  />
+                )
+                return idx < 12 ? (
+                  <Reveal key={q.id} index={idx}>
+                    {card}
+                  </Reveal>
+                ) : (
+                  card
+                )
+              })}
             </div>
           ) : (
             <EmptyState
@@ -617,7 +655,7 @@ export default function ClassDashboardPage() {
             />
           )}
         </section>
-          </>
+          </div>
         )}
       </main>
 

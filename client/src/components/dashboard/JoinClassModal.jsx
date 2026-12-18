@@ -1,7 +1,9 @@
 /**
- * JoinClassModal — modal for students to join a class using a code.
+ * JoinClassModal — native <Dialog>-backed modal for students to join a class using a code.
+ * Shows a drawn SVG check on success and triggers onJoinSuccess so the class list refreshes.
  */
 import { useState, useEffect, useRef } from 'react'
+import Dialog from '../feedback/Dialog.jsx'
 import Button from '../common/Button.jsx'
 import ErrorBanner from '../common/ErrorBanner.jsx'
 import { joinClass } from '../../services/classApi.js'
@@ -13,27 +15,19 @@ export default function JoinClassModal({ isOpen, onClose, onJoinSuccess, presele
   const [successMsg, setSuccessMsg] = useState('')
 
   const inputRef = useRef(null)
+  const closeTimerRef = useRef(null)
 
   useEffect(() => {
     if (isOpen) {
       setCode('')
       setError('')
       setSuccessMsg('')
-      setTimeout(() => inputRef.current?.focus(), 50)
+      setTimeout(() => inputRef.current?.focus(), 40)
+    }
+    return () => {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current)
     }
   }, [isOpen])
-
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, onClose])
-
-  if (!isOpen) return null
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -55,9 +49,9 @@ export default function JoinClassModal({ isOpen, onClose, onJoinSuccess, presele
         onJoinSuccess(response.class.name)
       }
 
-      setTimeout(() => {
+      closeTimerRef.current = setTimeout(() => {
         onClose()
-      }, 1500)
+      }, 1100)
     } catch (err) {
       setError(err.message || 'An unexpected error occurred.')
     } finally {
@@ -66,66 +60,74 @@ export default function JoinClassModal({ isOpen, onClose, onJoinSuccess, presele
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm transition-opacity"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="join-class-title"
+    <Dialog
+      open={isOpen}
+      title="Join a class"
+      onClose={onClose}
+      disableClose={loading}
+      maxWidthClass="max-w-md"
     >
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6 overflow-hidden">
-        <h2 id="join-class-title" className="text-xl font-semibold mb-2 text-ink">
-          Join a class
-        </h2>
-        <p className="text-sm mb-6 text-slate">
-          {preselectedClass
-            ? `Enter the class code to join ${preselectedClass}.`
-            : 'Enter the class code your teacher gave you.'}
-        </p>
+      <p className="text-sm -mt-2 text-slate">
+        {preselectedClass
+          ? `Enter the class code to join ${preselectedClass}.`
+          : 'Enter the class code your teacher gave you.'}
+      </p>
 
-        {error && (
-          <div className="mb-5">
-            <ErrorBanner>{error}</ErrorBanner>
-          </div>
-        )}
+      {error && <ErrorBanner>{error}</ErrorBanner>}
 
-        {successMsg && (
-          <div
-            className="mb-5 px-4 py-3 rounded-lg text-sm font-medium bg-sage-light text-sage-dark border border-sage-border"
-            role="status"
-            aria-live="polite"
-          >
-            {successMsg}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} noValidate>
-          <div className="mb-6">
-            <label htmlFor="join-code-input" className="block text-sm font-medium mb-1.5 text-charcoal">
-              Class code
-            </label>
-            <input
-              ref={inputRef}
-              id="join-code-input"
-              type="text"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              placeholder="e.g. X7K2P9"
-              className="w-full px-4 py-2.5 rounded-lg border border-border bg-white text-ink outline-none transition-all duration-150 focus:border-ink focus:ring-1 focus:ring-ink"
-              disabled={loading || !!successMsg}
-              required
+      {successMsg && (
+        <div
+          className="px-4 py-3 rounded-lg text-sm font-medium bg-sage-light text-sage-dark border border-sage-border flex items-center gap-2.5"
+          role="status"
+          aria-live="polite"
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" className="shrink-0">
+            <path
+              d="M3.2 8.4l3.1 3.1 6.5-6.8"
+              pathLength={1}
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="gm-check-path"
             />
-          </div>
+          </svg>
+          <span>{successMsg}</span>
+        </div>
+      )}
 
-          <div className="flex justify-end gap-3">
-            <Button variant="secondary" onClick={onClose} disabled={loading || !!successMsg}>
-              Cancel
-            </Button>
-            <Button type="submit" loading={loading} disabled={!!successMsg}>
-              {loading ? 'Joining...' : 'Join class'}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
+      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
+        <div>
+          <label htmlFor="join-code-input" className="block text-sm font-medium mb-1.5 text-charcoal">
+            Class code
+          </label>
+          <input
+            ref={inputRef}
+            id="join-code-input"
+            type="text"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder="e.g. X7K2P9"
+            className="w-full px-4 py-2.5 rounded-lg border border-border-input bg-white text-ink outline-none transition-[border-color,box-shadow] duration-150 focus:border-amber"
+            disabled={loading || !!successMsg}
+            required
+          />
+        </div>
+
+        <div className="flex justify-end gap-3">
+          <Button variant="secondary" onClick={onClose} disabled={loading || !!successMsg}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            loading={loading}
+            status={successMsg ? 'success' : 'idle'}
+            disabled={!!successMsg}
+          >
+            {loading ? 'Joining...' : 'Join class'}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   )
 }

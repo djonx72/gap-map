@@ -10,16 +10,21 @@ import ClassCard from '../components/dashboard/ClassCard.jsx'
 import Button from '../components/common/Button.jsx'
 import SkeletonBlock from '../components/common/SkeletonBlock.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
+import Reveal from '../components/motion/Reveal.jsx'
+import { useDelayedLoading } from '../components/feedback/index.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { useAsync } from '../hooks/useAsync.js'
+import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import { getTeacherClasses } from '../services/classApi.js'
 
 export default function TeacherDashboardPage() {
+  useDocumentTitle('Teacher dashboard')
   const navigate = useNavigate()
   const { profile } = useAuth()
 
   const loadClasses = useCallback(() => getTeacherClasses(), [])
   const { data: classes, loading, error } = useAsync(loadClasses, { initialData: [] })
+  const showSkeleton = useDelayedLoading(loading)
 
   const name   = profile?.full_name  ?? 'Teacher'
   const school = profile?.school_name ?? 'School'
@@ -50,17 +55,23 @@ export default function TeacherDashboardPage() {
 
           {error ? (
             <ErrorBanner className="mb-6">{error}</ErrorBanner>
-          ) : loading ? (
+          ) : showSkeleton ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <SkeletonBlock height="120px" radius="0.75rem" />
-              <SkeletonBlock height="120px" radius="0.75rem" />
-              <SkeletonBlock height="120px" radius="0.75rem" />
+              <SkeletonBlock index={0} height="120px" radius="0.75rem" />
+              <SkeletonBlock index={1} height="120px" radius="0.75rem" />
+              <SkeletonBlock index={2} height="120px" radius="0.75rem" />
             </div>
-          ) : classes.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {classes.map(c => (
-                <ClassCard key={c.id} {...c} code={c.class_code} />
-              ))}
+          ) : loading ? null : classes.length > 0 ? (
+            <div className="stagger grid grid-cols-1 md:grid-cols-2 gap-4">
+              {classes.map((c, idx) =>
+                idx < 12 ? (
+                  <Reveal key={c.id} index={idx}>
+                    <ClassCard {...c} code={c.class_code} />
+                  </Reveal>
+                ) : (
+                  <ClassCard key={c.id} {...c} code={c.class_code} />
+                )
+              )}
             </div>
           ) : (
             <EmptyState
@@ -71,7 +82,7 @@ export default function TeacherDashboardPage() {
                   Once you create a class, your students can join with a code and you&apos;ll be able to see where they&apos;re getting stuck.
                   <Link
                     to="/create-class"
-                    className="font-medium text-amber hover:text-amber-hover transition-colors duration-150 mt-1"
+                    className="link-slide font-medium text-amber hover:text-amber-hover transition-colors duration-150 mt-1"
                   >
                     Create your first class
                   </Link>
