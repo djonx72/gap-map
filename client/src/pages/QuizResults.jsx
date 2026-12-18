@@ -3,16 +3,22 @@ import { useParams, useNavigate } from 'react-router-dom'
 import DashboardNav from '../components/dashboard/DashboardNav.jsx'
 import BackLink from '../components/common/BackLink.jsx'
 import Button from '../components/common/Button.jsx'
-import Spinner from '../components/common/Spinner.jsx'
 import SkeletonBlock from '../components/common/SkeletonBlock.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import TypeBadge from '../components/dashboard/TypeBadge.jsx'
+import GapLine from '../components/motion/GapLine.jsx'
+import CountUp from '../components/motion/CountUp.jsx'
+import ScoreRing from '../components/motion/ScoreRing.jsx'
+import ProgressBar from '../components/motion/ProgressBar.jsx'
+import Reveal from '../components/motion/Reveal.jsx'
+import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import { getSubmissionStatus, getQuizResults } from '../services/submissionApi.js'
 
 const FAST_POLL_MS = 2000
 const SLOW_POLL_MS = 4000
 const SLOW_AFTER_MS = 30_000
 const MAX_POLL_MS = 180_000
+const ANNOUNCE_INTERVAL_MS = 6000
 
 function buildSummary(items) {
   if (!items || items.length === 0) return null
@@ -36,7 +42,14 @@ function getSuggestedNextStep(result) {
   return `Review the key concepts in ${result.topic} and try another practice problem.`
 }
 
+function getRingColor(pct) {
+  if (pct >= 80) return 'sage'
+  if (pct >= 50) return 'amber'
+  return 'brick'
+}
+
 export default function QuizResults() {
+  useDocumentTitle('Quiz results')
   const { classId, quizId } = useParams()
   const navigate = useNavigate()
 
@@ -45,13 +58,18 @@ export default function QuizResults() {
   const [results, setResults] = useState([])
   const [error, setError] = useState(null)
   const [retryToken, setRetryToken] = useState(0)
+  const [pollAnnouncement, setPollAnnouncement] = useState('')
 
   const startedAtRef = useRef(Date.now())
+  const lastAnnouncedAtRef = useRef(0)
+  const lastAnnouncedCountRef = useRef(-1)
 
   const retry = useCallback(() => {
     setError(null)
     setPhase('checking')
     startedAtRef.current = Date.now()
+    lastAnnouncedAtRef.current = 0
+    lastAnnouncedCountRef.current = -1
     setRetryToken((n) => n + 1)
   }, [])
 
@@ -97,6 +115,18 @@ export default function QuizResults() {
           return
         }
 
+        const total = status.submitted || status.total || 0
+        const done = (status.done || 0) + (status.failed || 0)
+        const now = Date.now()
+        if (
+          done !== lastAnnouncedCountRef.current &&
+          (lastAnnouncedAtRef.current === 0 || now - lastAnnouncedAtRef.current >= ANNOUNCE_INTERVAL_MS)
+        ) {
+          lastAnnouncedAtRef.current = now
+          lastAnnouncedCountRef.current = done
+          setPollAnnouncement(`Analysing your answers: ${done} of ${total} complete.`)
+        }
+
         setPhase('polling')
         const nextInterval = elapsed >= SLOW_AFTER_MS ? SLOW_POLL_MS : FAST_POLL_MS
         timerId = setTimeout(poll, nextInterval)
@@ -121,11 +151,11 @@ export default function QuizResults() {
         <DashboardNav />
         <main className="flex-1 w-full max-w-3xl mx-auto px-6 py-12 flex flex-col gap-6">
           <div className="flex flex-col items-center gap-3 mb-6">
-            <SkeletonBlock width="140px" height="72px" radius="0.75rem" />
-            <SkeletonBlock width="180px" height="20px" />
+            <SkeletonBlock index={0} width="136px" height="136px" radius="9999px" />
+            <SkeletonBlock index={1} width="180px" height="20px" />
           </div>
-          <SkeletonBlock height="180px" radius="0.75rem" />
-          <SkeletonBlock height="180px" radius="0.75rem" />
+          <SkeletonBlock index={2} height="180px" radius="0.75rem" />
+          <SkeletonBlock index={3} height="180px" radius="0.75rem" />
         </main>
       </div>
     )
@@ -134,36 +164,42 @@ export default function QuizResults() {
   if (phase === 'polling') {
     const totalToAnalyse = statusData?.submitted || statusData?.total || 0
     const analysedSoFar = (statusData?.done || 0) + (statusData?.failed || 0)
-    const percent = totalToAnalyse > 0
-      ? Math.min(100, Math.round((analysedSoFar / totalToAnalyse) * 100))
-      : 0
+    const ratio = totalToAnalyse > 0 ? Math.min(1, analysedSoFar / totalToAnalyse) : 0
 
     return (
       <div className="min-h-screen flex flex-col bg-paper">
         <DashboardNav />
-        <main
-          className="flex-1 w-full max-w-xl mx-auto px-6 py-16 flex flex-col items-center justify-center text-center"
-          aria-live="polite"
-        >
-          <Spinner color="amber" size={32} />
-          <h2 className="font-display text-2xl font-semibold mt-6 mb-2 text-ink">
-            Analysing your answers… {analysedSoFar} of {totalToAnalyse}
+        <main className="flex-1 w-full max-w-xl mx-auto px-6 py-16 flex flex-col items-center justify-center text-center">
+          <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+            {pollAnnouncement}
+          </div>
+
+          <GapLine
+            progress={ratio}
+            d="M4 22 H62 C78 22 86 42 104 42 C122 42 130 10 148 10 H206"
+            viewBox="0 0 210 52"
+            strokeWidth={2.5}
+            className="w-52 h-12 text-amber"
+            ariaLabel={`Analysis progress ${Math.round(ratio * 100)}%`}
+          />
+
+          <h2 className="font-display text-2xl font-semibold mt-6 mb-2 text-ink tabular-nums">
+            <CountUp
+              value={analysedSoFar}
+              prefix="Analysing your answers… "
+              suffix={` of ${totalToAnalyse}`}
+            />
           </h2>
-          <p className="text-sm text-slate mb-8">
+          <p className="text-sm text-slate mb-8 max-w-md">
             Your answers are saved. Results will appear automatically as soon as analysis finishes.
           </p>
-          <div
-            className="w-full h-2 rounded-full overflow-hidden bg-slate/20"
-            role="progressbar"
-            aria-valuenow={percent}
-            aria-valuemin="0"
-            aria-valuemax="100"
-          >
-            <div
-              className="h-full bg-amber transition-all duration-300 ease-out"
-              style={{ width: `${percent}%` }}
-            />
-          </div>
+          <ProgressBar
+            value={analysedSoFar}
+            max={totalToAnalyse || 1}
+            tone="amber"
+            label="Analysis progress"
+            height={8}
+          />
         </main>
       </div>
     )
@@ -230,23 +266,29 @@ export default function QuizResults() {
     <div className="min-h-screen flex flex-col bg-paper">
       <DashboardNav />
 
-      <main className="flex-1 w-full max-w-3xl mx-auto px-6 py-12 flex flex-col">
+      <main className="rise flex-1 w-full max-w-3xl mx-auto px-6 py-12 flex flex-col">
         <BackLink to={`/student/class/${classId}`} className="mb-8">
           Back to class
         </BackLink>
 
-        {/* Score Summary */}
-        <div className="text-center mb-12">
+        {/* Score Summary with ScoreRing */}
+        <div className="text-center mb-12 flex flex-col items-center">
           {summary.percentage !== null ? (
             <>
-              <h1 className="font-display font-semibold mb-2 text-[5rem] leading-none text-charcoal">
-                {summary.percentage}%
-              </h1>
-              <p className="text-lg font-medium text-slate">
+              <ScoreRing
+                value={summary.percentage}
+                size={136}
+                strokeWidth={8}
+                color={getRingColor(summary.percentage)}
+                label="Score"
+                className="mb-4"
+              />
+              <h1 className="sr-only">Quiz score: {summary.percentage}%</h1>
+              <p className="text-lg font-medium text-slate tabular-nums">
                 {summary.correct} out of {summary.analysed} correct
               </p>
               {hasMissingAnalyses && (
-                <p className="text-sm text-slate mt-1">
+                <p className="text-sm text-slate mt-1 tabular-nums">
                   Score based on {summary.analysed} of {summary.total} analysed answers
                 </p>
               )}
@@ -263,18 +305,18 @@ export default function QuizResults() {
           )}
         </div>
 
-        {/* Question Cards */}
-        <div className="flex flex-col gap-6 mb-12">
+        {/* Question Cards (first 8 stagger in, rest instant) */}
+        <div className="stagger flex flex-col gap-6 mb-12">
           {results.map((result, idx) => {
             const isAvailable = result.analysis_available !== false && result.is_correct !== null
-            return (
+            const card = (
               <div
                 key={result.question_id || idx}
                 className="bg-white rounded-xl border border-border p-6 shadow-sm"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                   <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-slate">
+                    <span className="text-sm font-semibold text-slate tabular-nums">
                       Q{idx + 1}.
                     </span>
                     <TypeBadge type={result.question_type} />
@@ -283,16 +325,35 @@ export default function QuizResults() {
                     </span>
                   </div>
 
+                  {/* Distinct by tint, label, AND shape */}
                   {isAvailable ? (
-                    <span
-                      className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold ${
-                        result.is_correct
-                          ? 'bg-sage-light text-sage-dark'
-                          : 'bg-brick-light text-brick'
-                      }`}
-                    >
-                      {result.is_correct ? 'Correct' : 'Needs review'}
-                    </span>
+                    result.is_correct ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-sage-light text-sage-dark border border-sage-border">
+                        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <path
+                            d="M3.2 8.4l3.1 3.1 6.5-6.8"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                        Correct
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-brick-light text-brick border border-brick/30">
+                        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <path
+                            d="M8 3L13.5 12.5H2.5L8 3Z"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeLinejoin="round"
+                          />
+                          <path d="M8 6.5V9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                        </svg>
+                        Needs review
+                      </span>
+                    )
                   ) : (
                     <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-muted-surface text-slate border border-border">
                       Unavailable
@@ -358,7 +419,7 @@ export default function QuizResults() {
                     )}
 
                     <div className="pt-3 border-t border-border">
-                      <h4 className="text-xs font-semibold uppercase tracking-wider mb-1.5 text-amber">
+                      <h4 className="text-xs font-semibold uppercase tracking-wider mb-1.5 text-amber-dark">
                         Suggested next step
                       </h4>
                       <p className="text-sm font-medium leading-relaxed text-charcoal">
@@ -368,6 +429,14 @@ export default function QuizResults() {
                   </div>
                 )}
               </div>
+            )
+
+            return idx < 8 ? (
+              <Reveal key={result.question_id || idx} index={idx}>
+                {card}
+              </Reveal>
+            ) : (
+              card
             )
           })}
         </div>

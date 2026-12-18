@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Allow: /privacy
+Disallow: /teacher-dashboard
+Disallow: /student-dashboard
+Disallow: /class/
+Disallow: /student/
+Disallow: /create-class
+Disallow: /reset-password

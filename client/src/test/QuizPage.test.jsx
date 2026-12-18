@@ -151,4 +151,53 @@ describe('QuizPage', () => {
     expect(await screen.findByText('What is 1/2 + 1/2?')).toBeInTheDocument()
     expect(screen.getByPlaceholderText(/type your answer/i)).toHaveValue('1')
   })
+
+  it('supports 1-4 keyboard shortcuts for MCQ selection and ArrowRight to continue, focusing the next heading', async () => {
+    const user = userEvent.setup()
+
+    mockTakeQuiz.mockResolvedValueOnce({
+      quiz: { id: 'quiz-kb', title: 'Keyboard Quiz', status: 'published', due_at: null },
+      questions: [
+        {
+          id: 'q1',
+          topic: 'Fractions',
+          type: 'mcq',
+          difficulty: 'easy',
+          content: 'Which fraction equals 1/2?',
+          options: ['1/4', '2/4', '3/4', '4/4'],
+        },
+        {
+          id: 'q2',
+          topic: 'Fractions',
+          type: 'short',
+          difficulty: 'medium',
+          content: 'Simplify 4/8',
+          options: null,
+        },
+      ],
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/student/class/cls-1/quiz/quiz-kb']}>
+        <Routes>
+          <Route path="/student/class/:classId/quiz/:quizId" element={<QuizPage />} />
+        </Routes>
+      </MemoryRouter>
+    )
+
+    expect(await screen.findByText('Which fraction equals 1/2?')).toBeInTheDocument()
+
+    // ArrowRight before answering does not advance
+    await user.keyboard('{ArrowRight}')
+    expect(screen.getByText('Which fraction equals 1/2?')).toBeInTheDocument()
+
+    // Press "2" to select "2/4", then ArrowRight to advance
+    await user.keyboard('2')
+    expect(screen.getByRole('button', { name: '2/4' })).toHaveAttribute('aria-pressed', 'true')
+
+    await user.keyboard('{ArrowRight}')
+    const nextHeading = await screen.findByRole('heading', { level: 1, name: 'Simplify 4/8' })
+    expect(nextHeading).toBeInTheDocument()
+    expect(document.activeElement).toBe(nextHeading)
+  })
 })

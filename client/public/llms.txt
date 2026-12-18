@@ -1,0 +1,14 @@
+# GapMap
+
+> Learning-gap diagnosis for schools. GapMap helps teachers trace student quiz answers to underlying prerequisite concept gaps, view a class mastery heatmap, and decide what to teach next.
+
+## Key Pages
+- [Home](/): Overview of how GapMap assesses students, diagnoses root-cause concept gaps, and generates actionable next-lesson summaries for teachers.
+- [Privacy Policy](/privacy): Data minimisation, access control, retention schedule, deletion policy, and sub-processors.
+- [Log in](/login): Sign in to an existing teacher or student account.
+- [Sign up](/signup): Create a teacher or student account using a school code.
+
+## Product Notes
+- Diagnoses are AI-assisted (Google Gemini) and teacher-led; student names, emails, and user IDs are never sent to the AI.
+- Multiple-choice questions are graded deterministically by the system.
+- Prerequisite concept-level tracing currently covers JHS Mathematics and Integrated Science; other subjects receive topic-level insights.

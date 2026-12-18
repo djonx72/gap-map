@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import DashboardNav from '../components/dashboard/DashboardNav.jsx'
 import BackLink from '../components/common/BackLink.jsx'
@@ -8,7 +8,10 @@ import DifficultyBadge from '../components/dashboard/DifficultyBadge.jsx'
 import Spinner from '../components/common/Spinner.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import MathStepsInput from '../components/quiz/MathStepsInput.jsx'
+import ProgressBar from '../components/motion/ProgressBar.jsx'
 import { useAsync } from '../hooks/useAsync.js'
+import { useReducedMotion } from '../hooks/useReducedMotion.js'
+import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import { takeQuiz } from '../services/quizApi.js'
 import { submitQuiz } from '../services/submissionApi.js'
 
@@ -46,19 +49,27 @@ function clearDraft(quizId) {
 export default function QuizPage() {
   const { classId, quizId } = useParams()
   const navigate = useNavigate()
+  const reduced = useReducedMotion()
 
   const loadQuiz = useCallback(() => takeQuiz({ quizId }), [quizId])
   const { data: quizData, loading, error, reload: fetchQuiz } = useAsync(loadQuiz)
 
   const quiz = quizData?.quiz || null
-  const questions = quizData?.questions || []
+  const questions = useMemo(() => quizData?.questions || [], [quizData])
+  useDocumentTitle(quiz?.title ? `${quiz.title} · Quiz` : 'Take quiz')
 
   const [submitError, setSubmitError] = useState(null)
   const [currentIndex, setCurrentIndex] = useState(0)
+  const [direction, setDirection] = useState('initial') // 'initial' | 'forward' | 'back'
   const [answers, setAnswers] = useState(() => readDraft(quizId))
   const [currentAnswer, setCurrentAnswer] = useState('')
   const [validationError, setValidationError] = useState('')
+  const [shaking, setShaking] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [announcement, setAnnouncement] = useState('')
+
+  const headingRef = useRef(null)
+  const hasNavigatedRef = useRef(false)
 
   // Hydrate currentAnswer from draft when questions finish loading or index changes
   useEffect(() => {
@@ -68,25 +79,70 @@ export default function QuizPage() {
     }
   }, [questions, currentIndex]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const saveCurrentDraft = (nextValue) => {
+  // Move focus to question heading and announce politely on question change
+  useEffect(() => {
     const q = questions[currentIndex]
-    if (!q) return answers
-    const updated = { ...answers, [q.id]: nextValue }
-    setAnswers(updated)
-    writeDraft(quizId, updated)
-    return updated
-  }
+    if (!q) return
+    if (hasNavigatedRef.current) {
+      headingRef.current?.focus()
+      setAnnouncement(`Question ${currentIndex + 1} of ${questions.length}: ${q.content}`)
+    }
+  }, [currentIndex, questions])
 
-  const handlePrevious = () => {
-    if (currentIndex === 0) return
+  const saveCurrentDraft = useCallback(
+    (nextValue) => {
+      const q = questions[currentIndex]
+      if (!q) return answers
+      const updated = { ...answers, [q.id]: nextValue }
+      setAnswers(updated)
+      writeDraft(quizId, updated)
+      return updated
+    },
+    [questions, currentIndex, answers, quizId]
+  )
+
+  const triggerShake = useCallback(() => {
+    if (reduced) return
+    setShaking(false)
+    requestAnimationFrame(() => setShaking(true))
+  }, [reduced])
+
+  const submitQuizHandler = useCallback(
+    async (finalAnswersMap) => {
+      setIsSubmitting(true)
+      setSubmitError(null)
+      try {
+        const finalAnswersArray = Object.entries(finalAnswersMap).map(([qId, aContent]) => ({
+          question_id: qId,
+          answer_content: aContent,
+        }))
+
+        await submitQuiz({ quiz_id: quizId, answers: finalAnswersArray })
+        clearDraft(quizId)
+
+        navigate(`/student/class/${classId}/quiz/${quizId}/results`)
+      } catch (err) {
+        setSubmitError(err.message || 'Failed to submit quiz.')
+        setIsSubmitting(false)
+      }
+    },
+    [classId, quizId, navigate]
+  )
+
+  const handlePrevious = useCallback(() => {
+    if (currentIndex === 0 || isSubmitting) return
     saveCurrentDraft(currentAnswer)
     setValidationError('')
-    setCurrentIndex(currentIndex - 1)
-  }
+    hasNavigatedRef.current = true
+    setDirection('back')
+    setCurrentIndex((idx) => idx - 1)
+  }, [currentIndex, isSubmitting, saveCurrentDraft, currentAnswer])
 
-  const handleNext = () => {
+  const handleNext = useCallback(() => {
+    if (isSubmitting) return
     if (!currentAnswer.trim()) {
       setValidationError('Write an answer before continuing.')
+      triggerShake()
       return
     }
 
@@ -94,50 +150,57 @@ export default function QuizPage() {
     const updatedAnswers = saveCurrentDraft(currentAnswer)
 
     if (currentIndex < questions.length - 1) {
-      setCurrentIndex(currentIndex + 1)
+      hasNavigatedRef.current = true
+      setDirection('forward')
+      setCurrentIndex((idx) => idx + 1)
     } else {
       submitQuizHandler(updatedAnswers)
     }
-  }
+  }, [
+    isSubmitting,
+    currentAnswer,
+    triggerShake,
+    saveCurrentDraft,
+    currentIndex,
+    questions.length,
+    submitQuizHandler,
+  ])
 
-  const submitQuizHandler = async (finalAnswersMap) => {
-    setIsSubmitting(true)
-    setSubmitError(null)
-    try {
-      const finalAnswersArray = Object.entries(finalAnswersMap)
-        .map(([qId, aContent]) => ({ question_id: qId, answer_content: aContent }))
+  const currentQuestion = questions[currentIndex] || null
 
-      await submitQuiz({ quiz_id: quizId, answers: finalAnswersArray })
-      clearDraft(quizId)
+  // Keyboard shortcuts for MCQ: 1-4 select option, Enter or ArrowRight continues when answered
+  useEffect(() => {
+    if (!currentQuestion || currentQuestion.type !== 'mcq' || isSubmitting) return undefined
 
-      navigate(`/student/class/${classId}/quiz/${quizId}/results`)
-    } catch (err) {
-      setSubmitError(err.message || 'Failed to submit quiz.')
-      setIsSubmitting(false)
+    const onKeyDown = (e) => {
+      const tag = e.target?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+
+      const idx = ['1', '2', '3', '4'].indexOf(e.key)
+      if (idx !== -1 && Array.isArray(currentQuestion.options) && currentQuestion.options[idx] !== undefined) {
+        e.preventDefault()
+        setCurrentAnswer(currentQuestion.options[idx])
+        setValidationError('')
+        return
+      }
+
+      if ((e.key === 'ArrowRight' || e.key === 'Enter') && currentAnswer.trim()) {
+        // Avoid double-triggering if focus is already on a button and Enter is pressed
+        if (e.key === 'Enter' && tag === 'BUTTON') return
+        e.preventDefault()
+        handleNext()
+      }
     }
-  }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [currentQuestion, currentAnswer, isSubmitting, handleNext])
 
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-paper">
         <Spinner color="ink" />
-      </div>
-    )
-  }
-
-  if (isSubmitting) {
-    return (
-      <div
-        className="min-h-screen flex flex-col items-center justify-center text-center p-6 bg-paper"
-        aria-live="assertive"
-      >
-        <h2 className="font-display text-2xl font-semibold mb-6 text-ink">
-          Submitting your answers...
-        </h2>
-        <Spinner color="ink" />
-        <p className="mt-6 text-sm text-slate">
-          Saving your responses...
-        </p>
       </div>
     )
   }
@@ -169,10 +232,8 @@ export default function QuizPage() {
     )
   }
 
-  const currentQuestion = questions[currentIndex]
   const isFirst = currentIndex === 0
   const isLast = currentIndex === questions.length - 1
-  const progressPercent = ((currentIndex + 1) / questions.length) * 100
 
   const renderInput = () => {
     if (currentQuestion.type === 'mcq') {
@@ -184,20 +245,57 @@ export default function QuizPage() {
               <button
                 key={i}
                 type="button"
+                aria-label={opt}
+                aria-pressed={isSelected}
+                disabled={isSubmitting}
                 onClick={() => {
                   setCurrentAnswer(opt)
                   setValidationError('')
                 }}
-                className={`w-full text-left p-4 rounded-xl border-2 transition-all font-medium text-base outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-ink cursor-pointer ${
+                className={`press lift w-full text-left p-4 rounded-xl border-2 transition-[background-color,border-color,color,transform,box-shadow] duration-150 font-medium text-base cursor-pointer disabled:opacity-70 flex items-center gap-3.5 ${
                   isSelected
                     ? 'bg-ink border-ink text-white'
-                    : 'bg-white border-border text-charcoal shadow-[0_2px_4px_rgba(0,0,0,0.02)] hover:border-border-input'
+                    : 'bg-white border-border text-charcoal hover:border-border-input'
                 }`}
+                style={{ boxShadow: isSelected ? 'var(--shadow-sm)' : 'none' }}
               >
-                {opt}
+                {/* Animated radio dot */}
+                <span
+                  aria-hidden="true"
+                  className={`h-5 w-5 shrink-0 rounded-full border-2 flex items-center justify-center transition-colors duration-150 ${
+                    isSelected ? 'border-amber bg-amber/20' : 'border-border-input bg-transparent'
+                  }`}
+                >
+                  <span
+                    className="h-2.5 w-2.5 rounded-full bg-amber"
+                    style={{
+                      transform: isSelected ? 'scale(1)' : 'scale(0)',
+                      transition: reduced ? 'none' : 'transform 180ms var(--ease-spring)',
+                    }}
+                  />
+                </span>
+
+                <span className="flex-1 min-w-0">{opt}</span>
+
+                {i < 4 && (
+                  <kbd
+                    aria-hidden="true"
+                    className={`gm-hover-hint shrink-0 items-center justify-center h-6 w-6 rounded border text-xs font-mono tabular-nums ${
+                      isSelected
+                        ? 'border-paper/30 bg-paper/10 text-paper'
+                        : 'border-border bg-paper text-slate'
+                    }`}
+                  >
+                    {i + 1}
+                  </kbd>
+                )}
               </button>
             )
           })}
+
+          <p className="gm-hover-hint text-xs text-slate mt-1 items-center gap-1.5">
+            Press 1–4 to choose{currentAnswer.trim() ? ' · Enter or → to continue' : ''}
+          </p>
         </div>
       )
     }
@@ -224,6 +322,7 @@ export default function QuizPage() {
         {isMultiline ? (
           <textarea
             value={currentAnswer}
+            disabled={isSubmitting}
             onChange={(e) => {
               setCurrentAnswer(e.target.value.slice(0, maxChars))
               setValidationError('')
@@ -235,6 +334,7 @@ export default function QuizPage() {
           <input
             type="text"
             value={currentAnswer}
+            disabled={isSubmitting}
             onChange={(e) => {
               setCurrentAnswer(e.target.value.slice(0, maxChars))
               setValidationError('')
@@ -244,11 +344,13 @@ export default function QuizPage() {
           />
         )}
 
-        {showCounter && (
-          <div className="text-right text-xs text-slate">
-            {charCount} / {maxChars}
-          </div>
-        )}
+        <div
+          className="text-right text-xs text-slate tabular-nums transition-opacity duration-200"
+          style={{ opacity: showCounter ? 1 : 0 }}
+          aria-hidden={!showCounter}
+        >
+          {charCount} / {maxChars}
+        </div>
       </div>
     )
   }
@@ -257,59 +359,72 @@ export default function QuizPage() {
     <div className="min-h-screen flex flex-col bg-paper">
       <DashboardNav />
 
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </div>
+
       <main className="flex-1 w-full max-w-3xl mx-auto px-6 py-10 flex flex-col">
-        <div className="mb-8" aria-live="polite">
+        <div className="mb-8">
           <div className="flex items-center justify-between mb-2">
             {quiz?.title && (
               <span className="font-display text-base font-semibold text-ink">
                 {quiz.title}
               </span>
             )}
-            <span className="text-sm font-medium text-slate">
+            <span className="text-sm font-medium text-slate tabular-nums">
               Question {currentIndex + 1} of {questions.length}
             </span>
           </div>
-          <div
-            className="w-full h-1.5 rounded-full overflow-hidden bg-slate/20"
-            role="progressbar"
-            aria-valuenow={progressPercent}
-            aria-valuemin="0"
-            aria-valuemax="100"
-          >
-            <div
-              className="h-full bg-amber transition-all duration-300 ease-out"
-              style={{ width: `${progressPercent}%` }}
-            />
-          </div>
+          <ProgressBar
+            value={currentIndex + 1}
+            max={questions.length}
+            tone="amber"
+            label="Quiz progress"
+            height={6}
+          />
         </div>
 
-        <div className="bg-white p-6 md:p-10 rounded-2xl border border-border shadow-sm flex-1 flex flex-col">
-          <div className="flex items-center gap-3 mb-6">
-            <TypeBadge type={currentQuestion.type} />
-            <DifficultyBadge level={currentQuestion.difficulty} />
-          </div>
+        <div className="bg-white p-6 md:p-10 rounded-2xl border border-border shadow-sm flex-1 flex flex-col overflow-hidden">
+          <div
+            key={currentQuestion.id}
+            className={`flex-1 flex flex-col ${
+              direction === 'forward' ? 'gm-quiz-slide-in' : direction === 'back' ? 'rise' : ''
+            }`.trim()}
+          >
+            <div className="flex items-center gap-3 mb-6">
+              <TypeBadge type={currentQuestion.type} />
+              <DifficultyBadge level={currentQuestion.difficulty} />
+            </div>
 
-          <h1 className="font-display text-2xl md:text-3xl font-semibold mb-10 leading-snug text-ink">
-            {currentQuestion.content}
-          </h1>
+            <h1
+              ref={headingRef}
+              tabIndex={-1}
+              className="font-display text-2xl md:text-3xl font-semibold mb-10 leading-snug text-ink outline-none"
+            >
+              {currentQuestion.content}
+            </h1>
 
-          <div className="flex-1">
-            {renderInput()}
-            {validationError && (
-              <p className="mt-2 text-sm font-medium text-brick">
-                {validationError}
-              </p>
-            )}
-            {submitError && (
-              <div className="mt-4">
-                <ErrorBanner>{submitError}</ErrorBanner>
-              </div>
-            )}
+            <div
+              onAnimationEnd={() => setShaking(false)}
+              className={`flex-1 ${shaking ? 'gm-form-shake' : ''}`.trim()}
+            >
+              {renderInput()}
+              {validationError && (
+                <p role="alert" className="mt-2 text-sm font-medium text-brick">
+                  {validationError}
+                </p>
+              )}
+              {submitError && (
+                <div className="mt-4">
+                  <ErrorBanner>{submitError}</ErrorBanner>
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="mt-12 flex items-center justify-between pt-6 border-t border-border-subtle">
             {!isFirst ? (
-              <Button onClick={handlePrevious} variant="secondary">
+              <Button onClick={handlePrevious} variant="secondary" disabled={isSubmitting}>
                 Previous
               </Button>
             ) : (
@@ -318,9 +433,10 @@ export default function QuizPage() {
 
             <Button
               onClick={handleNext}
+              loading={isSubmitting}
               variant={isLast ? 'primary' : 'secondary'}
             >
-              {isLast ? 'Submit quiz' : 'Next question'}
+              {isLast ? (isSubmitting ? 'Submitting…' : 'Submit quiz') : 'Next question'}
             </Button>
           </div>
         </div>
