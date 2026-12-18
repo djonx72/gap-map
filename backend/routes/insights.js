@@ -5,13 +5,25 @@ import * as insightsController from '../controllers/insightsController.js';
 
 const router = express.Router();
 
+export const ROUTE_MANIFEST = [
+  { method: 'get', path: '/:classId/roster' },
+  { method: 'get', path: '/:classId/dashboard' },
+  { method: 'get', path: '/:classId/overview' },
+  { method: 'get', path: '/:classId/heatmap' },
+  { method: 'get', path: '/:classId/students/:studentId' },
+  { method: 'get', path: '/:classId/topic' },
+  { method: 'get', path: '/:classId/report' },
+  { method: 'post', path: '/:classId/report' },
+  { method: 'post', path: '/:classId/retry-analysis' },
+];
+
 router.use(verifyToken);
 
 /**
  * @swagger
  * tags:
  *   name: Insights
- *   description: Teacher-only class mastery analytics, drill-downs, and AI gap reports
+ *   description: Teacher-only class mastery analytics, roster, drill-downs, and persisted AI gap reports
  */
 
 /**
@@ -19,6 +31,9 @@ router.use(verifyToken);
  * /insights/{classId}/roster:
  *   get:
  *     summary: Student roster with per-quiz completion and overdue status (owning teacher only)
+ *     description: >
+ *       Returns currently enrolled students ordered by name ascending and active published/closed
+ *       quizzes with completion and overdue flags. Rate limiter: global `generalLimiter` only.
  *     tags: [Insights]
  *     security:
  *       - BearerAuth: []
@@ -32,8 +47,40 @@ router.use(verifyToken);
  *     responses:
  *       200:
  *         description: Roster students and published/closed quizzes.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Roster'
+ *       400:
+ *         description: Invalid classId UUID.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
  *         description: Only the owning teacher can view class insights.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Profile or active class not found.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 router.get('/:classId/roster', insightsController.getClassRoster);
 
@@ -41,7 +88,10 @@ router.get('/:classId/roster', insightsController.getClassRoster);
  * @swagger
  * /insights/{classId}/dashboard:
  *   get:
- *     summary: Fetch class overview and topic mastery heatmap in a single dataset load
+ *     summary: Fetch class overview and mastery heatmap in a single dataset load (owning teacher only)
+ *     description: >
+ *       Returns `{ overview, heatmap }` scoped by optional `quizId` and `groupBy`.
+ *       Rate limiter: global `generalLimiter` only.
  *     tags: [Insights]
  *     security:
  *       - BearerAuth: []
@@ -52,11 +102,58 @@ router.get('/:classId/roster', insightsController.getClassRoster);
  *         schema:
  *           type: string
  *           format: uuid
+ *       - in: query
+ *         name: quizId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *       - in: query
+ *         name: groupBy
+ *         schema:
+ *           type: string
+ *           enum: [topic, concept]
  *     responses:
  *       200:
- *         description: Combined { overview, heatmap } payload.
+ *         description: Combined overview and heatmap payload.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 overview:
+ *                   $ref: '#/components/schemas/Overview'
+ *                 heatmap:
+ *                   $ref: '#/components/schemas/Heatmap'
+ *       400:
+ *         description: Invalid classId, quizId, or groupBy parameter.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
  *         description: Only the owning teacher can view class insights.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Profile, active class, or active quiz not found.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 router.get('/:classId/dashboard', insightsController.getClassDashboard);
 
@@ -64,7 +161,10 @@ router.get('/:classId/dashboard', insightsController.getClassDashboard);
  * @swagger
  * /insights/{classId}/overview:
  *   get:
- *     summary: High-level class mastery metrics (owning teacher only)
+ *     summary: High-level class mastery metrics, top_gaps, and needs_attention (owning teacher only)
+ *     description: >
+ *       Supports optional `quizId` and `groupBy` (`topic` default or `concept`).
+ *       Rate limiter: global `generalLimiter` only.
  *     tags: [Insights]
  *     security:
  *       - BearerAuth: []
@@ -75,9 +175,53 @@ router.get('/:classId/dashboard', insightsController.getClassDashboard);
  *         schema:
  *           type: string
  *           format: uuid
+ *       - in: query
+ *         name: quizId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *       - in: query
+ *         name: groupBy
+ *         schema:
+ *           type: string
+ *           enum: [topic, concept]
  *     responses:
  *       200:
  *         description: Class overview metrics.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Overview'
+ *       400:
+ *         description: Invalid classId, quizId, or groupBy parameter.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: Only the owning teacher can view class insights.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Profile, active class, or active quiz not found.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 router.get('/:classId/overview', insightsController.getClassOverview);
 
@@ -85,7 +229,10 @@ router.get('/:classId/overview', insightsController.getClassOverview);
  * @swagger
  * /insights/{classId}/heatmap:
  *   get:
- *     summary: Aggregate students × topics mastery grid (owning teacher only)
+ *     summary: Aggregate students by topics/concepts mastery grid (owning teacher only)
+ *     description: >
+ *       Returns per-student cells with `attempts`, `correct`, `pending`, `accuracy`, and `level`.
+ *       Rate limiter: global `generalLimiter` only.
  *     tags: [Insights]
  *     security:
  *       - BearerAuth: []
@@ -96,9 +243,53 @@ router.get('/:classId/overview', insightsController.getClassOverview);
  *         schema:
  *           type: string
  *           format: uuid
+ *       - in: query
+ *         name: quizId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *       - in: query
+ *         name: groupBy
+ *         schema:
+ *           type: string
+ *           enum: [topic, concept]
  *     responses:
  *       200:
- *         description: Heatmap topics, students, thresholds, and pending count.
+ *         description: Heatmap columns, student rows, thresholds, and pending count.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Heatmap'
+ *       400:
+ *         description: Invalid classId, quizId, or groupBy parameter.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: Only the owning teacher can view class insights.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Profile, active class, or active quiz not found.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 router.get('/:classId/heatmap', insightsController.getClassHeatmap);
 
@@ -107,6 +298,10 @@ router.get('/:classId/heatmap', insightsController.getClassHeatmap);
  * /insights/{classId}/students/{studentId}:
  *   get:
  *     summary: Individual student mastery and answer review drill-down (owning teacher only)
+ *     description: >
+ *       Returns student summary, topic/concept breakdown, and answer reviews including `teacher_report`
+ *       and `concept`. Returns identical 404 for unknown or non-enrolled student IDs.
+ *       Rate limiter: global `generalLimiter` only.
  *     tags: [Insights]
  *     security:
  *       - BearerAuth: []
@@ -123,11 +318,53 @@ router.get('/:classId/heatmap', insightsController.getClassHeatmap);
  *         schema:
  *           type: string
  *           format: uuid
+ *       - in: query
+ *         name: quizId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *       - in: query
+ *         name: groupBy
+ *         schema:
+ *           type: string
+ *           enum: [topic, concept]
  *     responses:
  *       200:
- *         description: Student summary, topic breakdown, and answer reviews.
+ *         description: Student summary, topic/concept breakdown, and answer reviews.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/StudentDetail'
+ *       400:
+ *         description: Invalid UUID or query parameter.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: Only the owning teacher can view class insights.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       404:
- *         description: Student not found in this class.
+ *         description: Student, active class, or active quiz not found.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 router.get('/:classId/students/:studentId', insightsController.getStudentInsights);
 
@@ -135,7 +372,10 @@ router.get('/:classId/students/:studentId', insightsController.getStudentInsight
  * @swagger
  * /insights/{classId}/topic:
  *   get:
- *     summary: Class-wide drill-down for a single topic (owning teacher only)
+ *     summary: Class-wide drill-down for a single topic or concept (owning teacher only)
+ *     description: >
+ *       In `concept` mode, `key` must be a concept UUID and the response includes `builds_on`
+ *       (prerequisite concept names). Rate limiter: global `generalLimiter` only.
  *     tags: [Insights]
  *     security:
  *       - BearerAuth: []
@@ -151,11 +391,54 @@ router.get('/:classId/students/:studentId', insightsController.getStudentInsight
  *         required: true
  *         schema:
  *           type: string
+ *           maxLength: 150
+ *       - in: query
+ *         name: quizId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *       - in: query
+ *         name: groupBy
+ *         schema:
+ *           type: string
+ *           enum: [topic, concept]
  *     responses:
  *       200:
- *         description: Topic summary, common root gaps, student list, and question performance.
+ *         description: Topic/concept summary, common root gaps, student breakdown, and question stats.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/TopicDetail'
+ *       400:
+ *         description: Invalid classId, key, quizId, or groupBy parameter.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: Only the owning teacher can view class insights.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       404:
- *         description: Topic not found in this class.
+ *         description: Topic/concept, active class, or active quiz not found.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 router.get('/:classId/topic', insightsController.getTopicInsights);
 
@@ -163,7 +446,12 @@ router.get('/:classId/topic', insightsController.getTopicInsights);
  * @swagger
  * /insights/{classId}/report:
  *   get:
- *     summary: Fetch latest saved class report for this scope (no AI call, owning teacher only)
+ *     summary: Fetch the latest saved class report for this scope without calling AI (owning teacher only)
+ *     description: >
+ *       Returns the latest persisted `class_summaries` row for `(classId, quizId, groupBy)` with
+ *       `stale` and `new_analysed_since`, or `{ report: null }` when none exists. Resolves check-in
+ *       names against current enrollments (`full_name: null` for former students).
+ *       Rate limiter: global `generalLimiter` only (NOT covered by `reportLimiter`).
  *     tags: [Insights]
  *     security:
  *       - BearerAuth: []
@@ -187,10 +475,46 @@ router.get('/:classId/topic', insightsController.getTopicInsights);
  *     responses:
  *       200:
  *         description: "Latest saved class report with staleness metadata, or { report: null }."
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Report'
+ *       400:
+ *         description: Invalid classId, quizId, or groupBy parameter.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
  *         description: Only the owning teacher can view class insights.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Active class or active quiz not found.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *   post:
- *     summary: Generate and save ranked top-3 class gap report with AI narrative (deterministic fallback on AI error)
+ *     summary: Generate and persist ranked class gap report with AI narrative (owning teacher only)
+ *     description: >
+ *       Calls Gemini via `provider.generateJson` with anonymised inputs (no PII or raw answers),
+ *       persists a snapshot in `class_summaries`, and degrades deterministically on AI/parse failure.
+ *       Rate limiter: `reportLimiter` (5 req / 10 min / user ID) plus global `generalLimiter`.
  *     tags: [Insights]
  *     security:
  *       - BearerAuth: []
@@ -201,11 +525,59 @@ router.get('/:classId/topic', insightsController.getTopicInsights);
  *         schema:
  *           type: string
  *           format: uuid
+ *       - in: query
+ *         name: quizId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *       - in: query
+ *         name: groupBy
+ *         schema:
+ *           type: string
+ *           enum: [topic, concept]
  *     responses:
  *       200:
- *         description: Generated and saved class report.
+ *         description: Generated and persisted class report (or empty-reason response).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Report'
+ *       400:
+ *         description: Invalid classId, quizId, or groupBy parameter.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: Only the owning teacher can generate class reports.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Active class or active quiz not found.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       429:
- *         description: Report generation rate limit exceeded.
+ *         description: Report generation rate limit exceeded (reportLimiter).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 router.get('/:classId/report', insightsController.getLatestClassReport);
 router.post('/:classId/report', reportLimiter, insightsController.generateClassReport);
@@ -214,7 +586,10 @@ router.post('/:classId/report', reportLimiter, insightsController.generateClassR
  * @swagger
  * /insights/{classId}/retry-analysis:
  *   post:
- *     summary: Requeue any failed AI analysis jobs in this class (owning teacher only)
+ *     summary: Requeue failed AI analysis jobs for active questions/quizzes in this class (owning teacher only)
+ *     description: >
+ *       Resets failed `analysis_jobs` for active questions and active quizzes in the class back to `pending`.
+ *       Rate limiter: `writeLimiter` (30 req / 15 min / user ID) plus global `generalLimiter`.
  *     tags: [Insights]
  *     security:
  *       - BearerAuth: []
@@ -228,8 +603,43 @@ router.post('/:classId/report', reportLimiter, insightsController.generateClassR
  *     responses:
  *       200:
  *         description: Number of failed analysis jobs requeued.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 requeued:
+ *                   type: integer
+ *       400:
+ *         description: Invalid classId UUID.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
  *         description: Only the owning teacher can retry analyses for this class.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       429:
+ *         description: Write rate limit exceeded (writeLimiter).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 router.post('/:classId/retry-analysis', writeLimiter, insightsController.retryFailedAnalyses);
 

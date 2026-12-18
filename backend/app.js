@@ -120,6 +120,34 @@ export function createApp() {
   }
 
   // ── Health check ────────────────────────────────────────────────────────────
+  /**
+   * @swagger
+   * tags:
+   *   name: Health
+   *   description: Public service health check
+   */
+  /**
+   * @swagger
+   * /:
+   *   get:
+   *     summary: Health check (public)
+   *     description: Public liveness probe. Covered by generalLimiter only.
+   *     tags: [Health]
+   *     responses:
+   *       200:
+   *         description: Backend is running.
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               properties:
+   *                 message:
+   *                   type: string
+   *                   example: GapMap backend is running
+   *                 status:
+   *                   type: string
+   *                   example: ok
+   */
   app.get('/', (_req, res) => {
     res.json({ message: 'GapMap backend is running', status: 'ok' });
   });
