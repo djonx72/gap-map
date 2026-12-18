@@ -3,6 +3,8 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext.jsx'
 import ProtectedRoute from './components/auth/ProtectedRoute.jsx'
 import Spinner from './components/common/Spinner.jsx'
+import { ToastProvider, RouteProgressProvider, RouteProgressTrigger } from './components/feedback/index.js'
+import RouteTransitionBoundary from './components/motion/RouteTransitionBoundary.jsx'
 
 const LandingPage          = lazy(() => import('./pages/LandingPage.jsx'))
 const LoginPage            = lazy(() => import('./pages/LoginPage.jsx'))
@@ -21,6 +23,9 @@ const QuizEditorPage       = lazy(() => import('./pages/QuizEditorPage.jsx'))
 const StudentClassView     = lazy(() => import('./pages/StudentClassView.jsx'))
 const QuizPage             = lazy(() => import('./pages/QuizPage.jsx'))
 const QuizResults          = lazy(() => import('./pages/QuizResults.jsx'))
+const MotionGalleryPage    = import.meta.env.DEV
+  ? lazy(() => import('./pages/MotionGalleryPage.jsx'))
+  : null
 
 function RouteFallback() {
   return (
@@ -29,6 +34,7 @@ function RouteFallback() {
       role="status"
       aria-label="Loading page…"
     >
+      <RouteProgressTrigger />
       <Spinner color="amber" size={28} />
     </div>
   )
@@ -37,8 +43,11 @@ function RouteFallback() {
 export default function App() {
   return (
     <AuthProvider>
-      <Suspense fallback={<RouteFallback />}>
-        <Routes>
+      <ToastProvider>
+        <RouteProgressProvider>
+          <RouteTransitionBoundary>
+            <Suspense fallback={<RouteFallback />}>
+              <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<SignupPage />} />
@@ -140,9 +149,15 @@ export default function App() {
               </ProtectedRoute>
             }
           />
+          {import.meta.env.DEV && MotionGalleryPage && (
+            <Route path="/__motion" element={<MotionGalleryPage />} />
+          )}
           <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </Suspense>
+              </Routes>
+            </Suspense>
+          </RouteTransitionBoundary>
+        </RouteProgressProvider>
+      </ToastProvider>
     </AuthProvider>
   )
 }

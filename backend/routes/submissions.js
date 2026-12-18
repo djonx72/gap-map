@@ -5,20 +5,32 @@ import * as submissionController from '../controllers/submissionController.js';
 
 const router = express.Router();
 
+export const ROUTE_MANIFEST = [
+  { method: 'post', path: '/quiz' },
+  { method: 'get', path: '/status/:quizId' },
+  { method: 'get', path: '/results/:quizId' },
+];
+
 router.use(verifyToken);
 
 /**
  * @swagger
  * tags:
  *   name: Submissions
- *   description: Student quiz submission, AI analysis, status, and results
+ *   description: Student quiz submission, asynchronous AI analysis, status, and student-safe results
  */
 
 /**
  * @swagger
  * /submissions/quiz:
  *   post:
- *     summary: Submit answers for a published quiz for AI diagnostic analysis (student only)
+ *     summary: Submit answers for an active published quiz (enrolled student only)
+ *     description: >
+ *       Saves answers, grades blank/correct/invalid MCQs locally, and queues remaining answers for
+ *       background AI diagnosis. Never returns `correct_answer`, private question `explanation`, or
+ *       `teacher_report`. Returns 404 with zero partial writes if the class, quiz, or any submitted
+ *       question has been soft-deleted.
+ *       Rate limiter: `aiLimiter` (15 req / 1 min / user ID) plus global `generalLimiter`.
  *     tags: [Submissions]
  *     security:
  *       - BearerAuth: []
@@ -46,15 +58,47 @@ router.use(verifyToken);
  *                       type: string
  *     responses:
  *       202:
- *         description: Quiz accepted for asynchronous analysis ({ quiz_id, total, pending }).
+ *         description: Quiz accepted for asynchronous analysis.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/SubmissionAccepted'
  *       400:
- *         description: Invalid submission payload or question not in quiz.
+ *         description: Invalid payload or a submitted question does not belong to this quiz.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
- *         description: Only enrolled students can submit answers, or quiz is closed.
+ *         description: Caller is not an enrolled student, or quiz is closed.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       404:
- *         description: Quiz not found (or still in draft).
+ *         description: Quiz, class, or a submitted quiz question was not found (or soft-deleted/draft).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       429:
- *         description: AI submission rate limit exceeded.
+ *         description: AI submission rate limit exceeded (aiLimiter).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 // aiLimiter runs AFTER verifyToken so rate limiting is keyed by user ID (not shared school IP).
 router.post('/quiz', aiLimiter, submissionController.submitQuiz);
@@ -63,7 +107,11 @@ router.post('/quiz', aiLimiter, submissionController.submitQuiz);
  * @swagger
  * /submissions/status/{quizId}:
  *   get:
- *     summary: Check whether the authenticated student has completed a quiz
+ *     summary: Check completion and analysis progress for a quiz (enrolled student only)
+ *     description: >
+ *       Counts active questions in the quiz and the student's submission/job statuses.
+ *       Never returns `correct_answer`, private question `explanation`, or `teacher_report`.
+ *       Rate limiter: global `generalLimiter` only.
  *     tags: [Submissions]
  *     security:
  *       - BearerAuth: []
@@ -76,11 +124,41 @@ router.post('/quiz', aiLimiter, submissionController.submitQuiz);
  *           format: uuid
  *     responses:
  *       200:
- *         description: Completion status ({ total, submitted, done, failed, pending, completed }).
+ *         description: Student completion and analysis progress counts.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/SubmissionStatus'
+ *       400:
+ *         description: Invalid quizId UUID.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
- *         description: Only enrolled students can check quiz status.
+ *         description: Caller is not an enrolled student.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       404:
- *         description: Quiz not found (or still in draft).
+ *         description: Quiz not found, draft, or soft-deleted.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 router.get('/status/:quizId', submissionController.getStatus);
 
@@ -88,7 +166,11 @@ router.get('/status/:quizId', submissionController.getStatus);
  * @swagger
  * /submissions/results/{quizId}:
  *   get:
- *     summary: Fetch student-safe quiz results for a quiz (teacher_report excluded)
+ *     summary: Fetch student-safe quiz results in quiz order (enrolled student only)
+ *     description: >
+ *       Returns active questions the student submitted along with AI feedback and `concept_name`.
+ *       Never returns `correct_answer`, private question `explanation`, or `teacher_report`.
+ *       Rate limiter: global `generalLimiter` only.
  *     tags: [Submissions]
  *     security:
  *       - BearerAuth: []
@@ -101,11 +183,46 @@ router.get('/status/:quizId', submissionController.getStatus);
  *           format: uuid
  *     responses:
  *       200:
- *         description: Array of scored question results in quiz order.
+ *         description: Student-safe results array.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 results:
+ *                   type: array
+ *                   items:
+ *                     $ref: '#/components/schemas/SubmissionResultItem'
+ *       400:
+ *         description: Invalid quizId UUID.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
- *         description: Only enrolled students can view quiz results.
+ *         description: Caller is not an enrolled student.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       404:
- *         description: Quiz not found (or still in draft).
+ *         description: Quiz not found, draft, or soft-deleted.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 router.get('/results/:quizId', submissionController.getResults);
 

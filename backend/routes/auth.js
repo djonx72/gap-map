@@ -5,6 +5,10 @@ import * as authController from '../controllers/authController.js';
 
 const router = express.Router();
 
+export const ROUTE_MANIFEST = [
+  { method: 'post', path: '/create-profile' },
+];
+
 /**
  * @swagger
  * tags:
@@ -16,12 +20,12 @@ const router = express.Router();
  * @swagger
  * /auth/create-profile:
  *   post:
- *     summary: Create a user profile after Supabase sign-up
+ *     summary: Create a user profile after Supabase sign-up (authenticated user, teacher or student)
  *     description: >
  *       Called immediately after `supabase.auth.signUp()` succeeds on the client.
- *       Requires a valid Supabase access_token in the Authorization header.
- *       Creates the matching row in the `profiles` table and, for students,
- *       validates the class code and enrols them in the corresponding class.
+ *       Requires a valid Supabase Bearer token whose subject matches `id`.
+ *       Validates `school_code` against active schools and creates the row in `profiles`.
+ *       Rate limiter: `authLimiter` (15 req / 15 min / user ID) plus global `generalLimiter`.
  *     tags: [Auth]
  *     security:
  *       - BearerAuth: []
@@ -31,29 +35,22 @@ const router = express.Router();
  *         application/json:
  *           schema:
  *             type: object
- *             required:
- *               - id
- *               - full_name
- *               - role
+ *             required: [id, full_name, role, school_code]
  *             properties:
  *               id:
  *                 type: string
  *                 format: uuid
- *                 description: Supabase auth user ID (must match the token's subject).
- *                 example: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+ *                 description: Supabase auth user ID (must match the Bearer token subject).
  *               full_name:
  *                 type: string
- *                 description: User's full display name.
- *                 example: "Ms. Amara Osei"
+ *                 example: Ms. Amara Osei
  *               role:
  *                 type: string
  *                 enum: [teacher, student]
- *                 description: Account role — determines which fields are required.
- *                 example: "teacher"
  *               school_code:
  *                 type: string
- *                 description: Required for both roles. Links the profile to an existing school.
- *                 example: "WEST-1A"
+ *                 description: Active school code required for both roles.
+ *                 example: WEST-1A
  *     responses:
  *       201:
  *         description: Profile created successfully.
@@ -67,41 +64,36 @@ const router = express.Router();
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/ErrorResponse'
- *             examples:
- *               missingFields:
- *                 summary: Missing required fields
- *                 value: { "error": "Missing required fields" }
- *               invalidRole:
- *                 summary: Invalid role value
- *                 value: { "error": "Invalid role" }
  *       401:
  *         description: Missing, invalid, or expired Bearer token.
  *         content:
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/ErrorResponse'
- *             example: { "error": "Invalid or expired token" }
  *       403:
  *         description: Token subject does not match the supplied id.
  *         content:
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/ErrorResponse'
- *             example: { "error": "You can only create a profile for your own account." }
  *       404:
  *         description: School code not found or inactive.
  *         content:
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/ErrorResponse'
- *             example: { "error": "School code not found. Check with your school administrator." }
- *       429:
- *         description: Rate limit exceeded.
+ *       409:
+ *         description: Profile already exists for this user.
  *         content:
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/ErrorResponse'
- *             example: { "error": "Too many login or sign-up attempts from this IP. Please wait 15 minutes before trying again." }
+ *       429:
+ *         description: Auth rate limit exceeded (authLimiter).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       500:
  *         description: Unexpected server or database error.
  *         content:

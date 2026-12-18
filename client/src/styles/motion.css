@@ -1,0 +1,449 @@
+/* ==========================================================================
+   GapMap Motion & Feedback Foundation (styles/motion.css)
+   Imported once at the application entry point.
+   ========================================================================== */
+
+:root {
+  /* Easing curves */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: linear(
+    0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%,
+    1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%,
+    1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%,
+    0.974 53.8%, 0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1.004 83.8%, 1
+  );
+
+  /* Durations */
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 320ms;
+  --dur-slower: 520ms;
+
+  /* Stagger */
+  --stagger-step: 60ms;
+  --stagger-cap: 600ms;
+
+  /* Ink-tinted elevation shadows */
+  --shadow-sm: 0 1px 2px rgba(22, 41, 59, 0.06), 0 1px 1px rgba(22, 41, 59, 0.04);
+  --shadow-md: 0 4px 12px rgba(22, 41, 59, 0.08), 0 2px 4px rgba(22, 41, 59, 0.04);
+  --shadow-lg: 0 12px 28px rgba(22, 41, 59, 0.12), 0 4px 10px rgba(22, 41, 59, 0.06);
+}
+
+/* ── Global focus-visible ring ─────────────────────────────────────────────── */
+:focus-visible {
+  outline: 2px solid var(--color-amber);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.bg-amber:focus-visible,
+[data-surface="amber"]:focus-visible {
+  outline-color: var(--color-ink);
+}
+
+/* ── Keyframes (transform & opacity only) ──────────────────────────────────── */
+@keyframes gm-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes gm-shimmer-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes gm-scroll-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes gm-check-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* ── Entrance & Reveal utilities (visible by default) ──────────────────────── */
+.reveal,
+.rise {
+  opacity: 1;
+  transform: none;
+}
+
+.stagger > * {
+  animation-delay: min(calc(var(--i, 0) * var(--stagger-step)), var(--stagger-cap));
+  transition-delay: min(calc(var(--i, 0) * var(--stagger-step)), var(--stagger-cap));
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .reveal {
+      animation: gm-rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 60%;
+    }
+  }
+}
+
+@supports not (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    html.motion-ok .reveal:not([data-revealed="true"]) {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+
+    html.motion-ok .reveal[data-revealed="true"] {
+      opacity: 1;
+      transform: translateY(0);
+      transition:
+        opacity var(--dur-slow) var(--ease-out) min(calc(var(--i, 0) * var(--stagger-step)), var(--stagger-cap)),
+        transform var(--dur-slow) var(--ease-out) min(calc(var(--i, 0) * var(--stagger-step)), var(--stagger-cap));
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html.motion-ok .rise {
+    animation: gm-rise var(--dur-slow) var(--ease-out) both;
+    animation-delay: min(calc(var(--i, 0) * var(--stagger-step)), var(--stagger-cap));
+  }
+}
+
+/* ── Press feedback ────────────────────────────────────────────────────────── */
+.press {
+  transition: transform var(--dur-fast) var(--ease-spring);
+}
+
+.press:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* ── Hover lift (pointer-fine & hover-capable only) ────────────────────────── */
+.lift {
+  transition:
+    transform var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .lift:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+  }
+}
+
+/* ── Transform-based shimmer sweep (no background-position) ────────────────── */
+.shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(253, 252, 249, 0.55) 50%,
+    transparent 100%
+  );
+  animation: gm-shimmer-sweep 1.4s var(--ease-in-out) infinite;
+  animation-delay: min(calc(var(--i, 0) * var(--stagger-step)), var(--stagger-cap));
+  pointer-events: none;
+}
+
+/* ── Underline slide-in link ───────────────────────────────────────────────── */
+.link-slide {
+  position: relative;
+  display: inline-block;
+  text-decoration: none;
+}
+
+.link-slide::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 1.5px;
+  background-color: currentColor;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .link-slide:hover::after {
+    transform: scaleX(1);
+  }
+}
+
+.link-slide:focus-visible::after {
+  transform: scaleX(1);
+}
+
+/* ── Scroll-progress hairline ──────────────────────────────────────────────── */
+.scroll-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background-color: var(--color-amber);
+  transform-origin: left center;
+  transform: scaleX(0);
+  z-index: 60;
+  pointer-events: none;
+}
+
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .scroll-progress {
+      animation: gm-scroll-progress linear both;
+      animation-timeline: scroll(root block);
+    }
+  }
+}
+
+/* ── Spotlight card highlight (hover-capable pointer-fine only) ────────────── */
+.gm-spotlight {
+  position: relative;
+  overflow: hidden;
+}
+
+.gm-spotlight::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    240px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    rgba(226, 150, 60, 0.12),
+    transparent 70%
+  );
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .gm-spotlight:hover::before {
+    opacity: 1;
+  }
+}
+
+/* ── Dialog, Popover & Toast @starting-style transitions ───────────────────── */
+dialog.gm-dialog {
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  max-width: min(100vw - 2rem, 32rem);
+  max-height: calc(100dvh - 2rem);
+  overflow: visible;
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+  transition:
+    opacity var(--dur-base) var(--ease-out),
+    transform var(--dur-base) var(--ease-spring),
+    overlay var(--dur-base) var(--ease-out) allow-discrete,
+    display var(--dur-base) var(--ease-out) allow-discrete;
+}
+
+dialog.gm-dialog[data-variant="sheet"] {
+  margin: 0 0 0 auto;
+  height: 100dvh;
+  max-height: 100dvh;
+  width: min(100vw, 26rem);
+  max-width: 100vw;
+  transform: translateX(100%);
+}
+
+dialog.gm-dialog[open] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+dialog.gm-dialog[data-variant="sheet"][open] {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+dialog.gm-dialog::backdrop {
+  background-color: rgba(22, 41, 59, 0.42);
+  opacity: 0;
+  transition:
+    opacity var(--dur-base) var(--ease-out),
+    overlay var(--dur-base) var(--ease-out) allow-discrete,
+    display var(--dur-base) var(--ease-out) allow-discrete;
+}
+
+dialog.gm-dialog[open]::backdrop {
+  opacity: 1;
+}
+
+@starting-style {
+  dialog.gm-dialog[open] {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+
+  dialog.gm-dialog[data-variant="sheet"][open] {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+
+  dialog.gm-dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+/* Popover @starting-style */
+[popover].gm-popover {
+  opacity: 0;
+  transform: translateY(4px) scale(0.98);
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-spring),
+    overlay var(--dur-fast) var(--ease-out) allow-discrete,
+    display var(--dur-fast) var(--ease-out) allow-discrete;
+}
+
+[popover].gm-popover:popover-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+@starting-style {
+  [popover].gm-popover:popover-open {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+
+/* Toast @starting-style */
+.gm-toast {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity var(--dur-base) var(--ease-out),
+    transform var(--dur-base) var(--ease-spring);
+}
+
+.gm-toast[data-state="exiting"] {
+  opacity: 0;
+  transform: translateY(6px) scale(0.98);
+}
+
+@starting-style {
+  .gm-toast {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+/* Button success check draw */
+.gm-check-path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: gm-check-draw var(--dur-slow) var(--ease-out) both;
+}
+
+/* ── Route View Transitions (200–240ms cross-fade + 8px rise) ──────────────── */
+@keyframes gm-vt-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes gm-vt-fade-in-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root) {
+    animation: gm-vt-fade-out 220ms var(--ease-out) both;
+  }
+
+  ::view-transition-new(root) {
+    animation: gm-vt-fade-in-rise 220ms var(--ease-out) both;
+  }
+}
+
+/* ── Reduced motion ────────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .reveal,
+  .rise {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+  }
+
+  .shimmer::after {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+
+  .press:active:not(:disabled),
+  .lift:hover {
+    transform: none !important;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* Dev-only preview scope for testing reduced motion in /__motion */
+[data-reduced-motion="true"] *,
+[data-reduced-motion="true"] *::before,
+[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+[data-reduced-motion="true"] .shimmer::after {
+  animation: none !important;
+  opacity: 0 !important;
+}

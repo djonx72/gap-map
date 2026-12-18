@@ -5,20 +5,35 @@ import * as classController from '../controllers/classController.js';
 
 const router = express.Router();
 
+export const ROUTE_MANIFEST = [
+  { method: 'post', path: '/join' },
+  { method: 'post', path: '/' },
+  { method: 'get', path: '/school' },
+  { method: 'get', path: '/' },
+  { method: 'get', path: '/:id' },
+  { method: 'patch', path: '/:id' },
+  { method: 'delete', path: '/:id' },
+  { method: 'delete', path: '/:id/students/:studentId' },
+];
+
 router.use(verifyToken);
 
 /**
  * @swagger
  * tags:
  *   name: Classes
- *   description: Class creation, enrolment, and school class browsing
+ *   description: Class creation, editing, soft-deletion, enrolment, roster removal, and school browsing
  */
 
 /**
  * @swagger
  * /classes/join:
  *   post:
- *     summary: Enrol a student in a class using a 6-character class code
+ *     summary: Enrol a student in an active class using a 6-character class code (student only)
+ *     description: >
+ *       Enrols the authenticated student in a matching active class within their own school.
+ *       Deleted classes return the same 404 as unknown codes.
+ *       Rate limiter: `writeLimiter` (30 req / 15 min / user ID) plus global `generalLimiter`.
  *     tags: [Classes]
  *     security:
  *       - BearerAuth: []
@@ -32,18 +47,61 @@ router.use(verifyToken);
  *             properties:
  *               class_code:
  *                 type: string
- *                 example: "ABC234"
+ *                 example: ABC234
  *     responses:
  *       201:
  *         description: Student enrolled in the class.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 message:
+ *                   type: string
+ *                 class:
+ *                   $ref: '#/components/schemas/Class'
  *       400:
  *         description: Invalid class code format.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
  *         description: Only students can join classes.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       404:
- *         description: Class code not found in the student's school.
+ *         description: Profile not found, or class code not found in the student's school (including deleted classes).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       409:
  *         description: Student is already enrolled in this class.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       429:
+ *         description: Write rate limit exceeded (writeLimiter).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 router.post('/join', writeLimiter, classController.joinClass);
 
@@ -52,6 +110,9 @@ router.post('/join', writeLimiter, classController.joinClass);
  * /classes:
  *   post:
  *     summary: Create a new class (teacher only)
+ *     description: >
+ *       Creates a class in the teacher's school with a unique 6-character join code.
+ *       Rate limiter: `writeLimiter` (30 req / 15 min / user ID) plus global `generalLimiter`.
  *     tags: [Classes]
  *     security:
  *       - BearerAuth: []
@@ -65,17 +126,92 @@ router.post('/join', writeLimiter, classController.joinClass);
  *             properties:
  *               name:
  *                 type: string
- *                 example: "JHS 2A Mathematics"
+ *                 maxLength: 200
+ *                 example: JHS 2A Mathematics
  *               subject:
  *                 type: string
- *                 example: "Mathematics"
+ *                 maxLength: 200
+ *                 example: Mathematics
  *     responses:
  *       201:
  *         description: Class created successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 message:
+ *                   type: string
+ *                 class:
+ *                   $ref: '#/components/schemas/Class'
  *       400:
  *         description: Missing or invalid fields.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
  *         description: Only teachers can create classes.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       429:
+ *         description: Write rate limit exceeded (writeLimiter).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *   get:
+ *     summary: List active classes owned by the authenticated teacher (teacher only)
+ *     description: >
+ *       Returns active classes (`deleted_at IS NULL`) ordered by creation date descending.
+ *       Rate limiter: global `generalLimiter` only.
+ *     tags: [Classes]
+ *     security:
+ *       - BearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Array of classes owned by the teacher.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 classes:
+ *                   type: array
+ *                   items:
+ *                     $ref: '#/components/schemas/Class'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: Only teachers can list classes.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 router.post('/', writeLimiter, classController.createClass);
 
@@ -83,39 +219,63 @@ router.post('/', writeLimiter, classController.createClass);
  * @swagger
  * /classes/school:
  *   get:
- *     summary: Browse all classes in the student's school (without class codes)
+ *     summary: Browse all active classes in the student's school without class codes (student only)
+ *     description: >
+ *       Returns active classes in the student's school with `teacher_name` and `is_enrolled`
+ *       (never returns `class_code`).
+ *       Rate limiter: global `generalLimiter` only.
  *     tags: [Classes]
  *     security:
  *       - BearerAuth: []
  *     responses:
  *       200:
- *         description: List of classes in the student's school with enrolment status.
+ *         description: List of active classes in the student's school.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 classes:
+ *                   type: array
+ *                   items:
+ *                     $ref: '#/components/schemas/Class'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
  *         description: Only students can browse school classes.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Profile not found or student not linked to a school.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 router.get('/school', classController.browseSchoolClasses);
-
-/**
- * @swagger
- * /classes:
- *   get:
- *     summary: List classes owned by the authenticated teacher
- *     tags: [Classes]
- *     security:
- *       - BearerAuth: []
- *     responses:
- *       200:
- *         description: Array of classes owned by the teacher.
- *       403:
- *         description: Only teachers can list classes.
- */
 router.get('/', classController.listClasses);
 
 /**
  * @swagger
  * /classes/{id}:
  *   get:
- *     summary: Get class details (owning teacher or enrolled student)
+ *     summary: Get active class details (owning teacher or enrolled student)
+ *     description: >
+ *       Returns the class object. For enrolled students, `class_code` is omitted and `teacher_name`
+ *       is attached. Soft-deleted or inaccessible classes return a generic 404.
+ *       Rate limiter: global `generalLimiter` only.
  *     tags: [Classes]
  *     security:
  *       - BearerAuth: []
@@ -128,15 +288,247 @@ router.get('/', classController.listClasses);
  *           format: uuid
  *     responses:
  *       200:
- *         description: Class object (class_code omitted for students).
+ *         description: Class object.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 class:
+ *                   $ref: '#/components/schemas/Class'
+ *       400:
+ *         description: Invalid class ID UUID.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Class not found, soft-deleted, or student not enrolled.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *   patch:
+ *     summary: Update an active class's name and/or subject (owning teacher only)
+ *     description: >
+ *       Updates `name` and/or `subject` using the creation validators. Subject changes are rejected
+ *       with 409 once any submission exists for the class.
+ *       Rate limiter: `writeLimiter` (30 req / 15 min / user ID) plus global `generalLimiter`.
+ *     tags: [Classes]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               name:
+ *                 type: string
+ *                 maxLength: 200
+ *               subject:
+ *                 type: string
+ *                 maxLength: 200
+ *     responses:
+ *       200:
+ *         description: Class updated successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 message:
+ *                   type: string
+ *                 class:
+ *                   $ref: '#/components/schemas/Class'
+ *       400:
+ *         description: Invalid class ID or validation failed.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: Caller is not the owning teacher (or class is deleted).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Profile not found.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       409:
+ *         description: Subject cannot change once students have submitted answers.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       429:
+ *         description: Write rate limit exceeded (writeLimiter).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *   delete:
+ *     summary: Soft-delete an active class (owning teacher only)
+ *     description: >
+ *       Sets `deleted_at = now()` on the class. History is kept in the database but hidden from
+ *       all views, and the `class_code` remains reserved and cannot be joined.
+ *       Rate limiter: `writeLimiter` (30 req / 15 min / user ID) plus global `generalLimiter`.
+ *     tags: [Classes]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       204:
+ *         description: Class soft-deleted.
  *       400:
  *         description: Invalid class ID.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: Caller is not the owning teacher (or class already deleted).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       404:
- *         description: Class not found or student not enrolled.
+ *         description: Profile not found.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       429:
+ *         description: Write rate limit exceeded (writeLimiter).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 router.get('/:id', classController.getClass);
 router.patch('/:id', writeLimiter, classController.updateClass);
 router.delete('/:id', writeLimiter, classController.deleteClass);
+
+/**
+ * @swagger
+ * /classes/{id}/students/{studentId}:
+ *   delete:
+ *     summary: Remove a student from a class (owning teacher only)
+ *     description: >
+ *       Hard-deletes ONLY the `class_enrollments` row. Submissions and analyses are preserved;
+ *       the student loses access immediately and disappears from class analytics, and their
+ *       history automatically reappears if they rejoin with the class code.
+ *       Rate limiter: `writeLimiter` (30 req / 15 min / user ID) plus global `generalLimiter`.
+ *     tags: [Classes]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *       - in: path
+ *         name: studentId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       204:
+ *         description: Student enrollment removed.
+ *       400:
+ *         description: Invalid class ID or student ID.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: Caller is not the owning teacher.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Profile not found, or student is not enrolled in this class.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       429:
+ *         description: Write rate limit exceeded (writeLimiter).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
 router.delete('/:id/students/:studentId', writeLimiter, classController.removeStudent);
 
 export default router;
