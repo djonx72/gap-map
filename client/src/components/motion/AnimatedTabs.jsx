@@ -3,19 +3,11 @@ import { useReducedMotion } from '../../hooks/useReducedMotion.js'
 
 /**
  * AnimatedTabs — segmented tablist or radiogroup with a GPU-composited sliding
- * indicator (`translateX` + `scaleX` from a 1px base), ResizeObserver tracking,
+ * indicator (`translateX` + `scaleX`), ResizeObserver + font-load tracking,
  * roving tabindex, and full arrow-key navigation.
  *
- * Props:
- * - options: Array<{ id: string, label: string, icon?: React.ReactNode, buttonId?: string, panelId?: string }>
- * - value: string
- * - onChange: (id: string) => void
- * - ariaLabel: string
- * - mode?: 'tabs' | 'radio' (default: 'tabs')
- * - disabled?: boolean
- * - size?: 'sm' | 'md'
- * - fullWidth?: boolean
- * - className?: string
+ * Uses a full-container-width indicator base scaled by `btnWidth / containerWidth`
+ * so fractional devicePixelRatio (e.g. 125% Windows scaling) never truncates wide tabs.
  */
 export default function AnimatedTabs({
   options = [],
@@ -32,7 +24,7 @@ export default function AnimatedTabs({
   const containerRef = useRef(null)
   const buttonRefs = useRef(new Map())
   const hasMeasuredRef = useRef(false)
-  const [indicator, setIndicator] = useState({ x: 0, width: 0, ready: false })
+  const [indicator, setIndicator] = useState({ x: 0, scaleX: 0, ready: false })
 
   const isTabs = mode === 'tabs'
   const activeIndex = Math.max(
@@ -41,14 +33,23 @@ export default function AnimatedTabs({
   )
 
   const measure = useCallback(() => {
+    const container = containerRef.current
     const activeOpt = options[activeIndex]
     const btn = activeOpt ? buttonRefs.current.get(activeOpt.id) : null
-    if (!btn) return
+    if (!container || !btn) return
 
-    const width = btn.offsetWidth
-    const x = btn.offsetLeft
-    if (width > 0) {
-      setIndicator({ x, width, ready: true })
+    const containerRect = container.getBoundingClientRect()
+    const btnRect = btn.getBoundingClientRect()
+    const containerWidth = containerRect.width || container.offsetWidth
+    const btnWidth = btnRect.width || btn.offsetWidth
+
+    if (containerWidth > 0 && btnWidth > 0) {
+      const x = btnRect.left - containerRect.left + container.scrollLeft
+      setIndicator({
+        x,
+        scaleX: btnWidth / containerWidth,
+        ready: true,
+      })
       hasMeasuredRef.current = true
     }
   }, [options, activeIndex])
@@ -59,18 +60,34 @@ export default function AnimatedTabs({
 
   useEffect(() => {
     const container = containerRef.current
-    if (!container || typeof ResizeObserver === 'undefined') return undefined
+    if (!container) return undefined
 
-    const observer = new ResizeObserver(() => {
-      measure()
-    })
-    observer.observe(container)
-    const activeOpt = options[activeIndex]
-    const activeBtn = activeOpt ? buttonRefs.current.get(activeOpt.id) : null
-    if (activeBtn) observer.observe(activeBtn)
+    let ro = null
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => {
+        measure()
+      })
+      ro.observe(container)
+      for (const btn of buttonRefs.current.values()) {
+        if (btn) ro.observe(btn)
+      }
+    }
 
-    return () => observer.disconnect()
-  }, [measure, options, activeIndex])
+    let cancelled = false
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      document.fonts.ready.then(() => {
+        if (!cancelled) measure()
+      })
+    }
+
+    window.addEventListener('resize', measure, { passive: true })
+
+    return () => {
+      cancelled = true
+      ro?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [measure, options])
 
   const handleKeyDown = (e, idx) => {
     if (disabled || options.length === 0) return
@@ -111,12 +128,11 @@ export default function AnimatedTabs({
         <span
           aria-hidden="true"
           data-testid="animated-tabs-indicator"
-          className="pointer-events-none absolute top-1 bottom-1 left-0 z-0 rounded-md bg-ink"
+          className="pointer-events-none absolute top-1 bottom-1 left-0 right-0 z-0 rounded-md bg-ink"
           style={{
-            width: '1px',
             boxShadow: 'var(--shadow-sm)',
             transformOrigin: 'left center',
-            transform: `translateX(${indicator.x}px) scaleX(${indicator.width})`,
+            transform: `translateX(${indicator.x}px) scaleX(${indicator.scaleX})`,
             transition:
               reduced || !hasMeasuredRef.current
                 ? 'none'

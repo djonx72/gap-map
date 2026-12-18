@@ -195,4 +195,50 @@ describe('QuizResults', () => {
     ).toBeInTheDocument()
     expect(screen.getAllByText(/^Concept:/i)).toHaveLength(1)
   })
+
+  it('renders 0% ScoreRing and CountUp final value immediately under reduced motion', async () => {
+    const originalMatchMedia = window.matchMedia
+    window.matchMedia = vi.fn().mockImplementation((query) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
+
+    mockGetStatus.mockResolvedValueOnce({
+      total: 1,
+      submitted: 1,
+      done: 1,
+      failed: 0,
+      pending: 0,
+      completed: true,
+    })
+
+    mockGetResults.mockResolvedValueOnce([
+      {
+        question_id: 'q1',
+        question_text: 'What is 1/2 + 1/3?',
+        question_type: 'short',
+        topic: 'Fractions',
+        student_answer: '2/5',
+        status: 'done',
+        analysis_available: true,
+        is_correct: false,
+        root_gap: 'Equivalent fractions',
+        concept_name: null,
+        explanation: 'Find a common denominator first.',
+        next_step: 'Practise equivalent fractions.',
+        confidence_score: 0.9,
+      },
+    ])
+
+    renderResults()
+
+    expect(await screen.findByRole('img', { name: 'Score: 0%' })).toBeInTheDocument()
+    expect(screen.getByText('0%')).toBeInTheDocument()
+    expect(screen.getByText(/0 out of 1 correct/i)).toBeInTheDocument()
+    expect(screen.getByText('Needs review')).toBeInTheDocument()
+
+    window.matchMedia = originalMatchMedia
+  })
 })

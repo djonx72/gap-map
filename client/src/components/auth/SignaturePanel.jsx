@@ -1,20 +1,20 @@
 /**
  * SignaturePanel — visual accent for auth pages on ink navy (#16293B).
  *
- * - Brand gap line draws on load (pathLength=1) and an amber dot travels along it once.
- * - Three system stage labels fade in sequence.
- * - Slow ambient breathing glow pauses off-screen, when document.hidden, and under reduced motion.
- * - Subtle pointer parallax on hover-capable fine-pointer devices.
+ * Restores the original `/signature-panel.png` system diagram alongside:
+ * - Subtle pointer parallax on hover-capable fine-pointer devices
+ * - Slow ambient breathing glow (pauses off-screen, when document.hidden, and under reduced motion)
+ * - Drawn brand gap line (pathLength=1) with a single travelling dot and sequential stage labels
  */
 import { useEffect, useRef, useState } from 'react'
 import { useReducedMotion } from '../../hooks/useReducedMotion.js'
 
-const GAP_PATH = 'M24 88 H112 C146 88 158 140 190 140 C222 140 234 56 268 56 H356'
+const GAP_PATH = 'M12 20 H102 C132 20 142 42 170 42 C198 42 208 8 238 8 H328'
 
 const STAGES = [
-  { x: '18%', label: 'Assess', sub: 'Short class quiz' },
-  { x: '50%', label: 'Detect gap', sub: 'Trace root cause' },
-  { x: '82%', label: 'Close it', sub: 'Focused reteach' },
+  { label: 'Assess' },
+  { label: 'Detect gap' },
+  { label: 'Close it' },
 ]
 
 export default function SignaturePanel() {
@@ -112,74 +112,62 @@ export default function SignaturePanel() {
         }}
       />
 
-      {/* Interactive parallax stage */}
+      {/* Original system diagram image + subtle parallax */}
       <div
         ref={stageRef}
-        className="gm-sig-parallax relative z-10 w-full max-w-md px-8 py-10 flex-1 flex flex-col items-center justify-center gap-8"
+        className="gm-sig-parallax relative z-10 w-full flex-1 flex flex-col items-center justify-center px-6 py-8 gap-6"
       >
-        <svg
-          viewBox="0 0 380 180"
-          fill="none"
-          className="w-full h-auto overflow-visible"
-        >
-          {/* Subtle reference baseline */}
-          <line
-            x1="24"
-            y1="88"
-            x2="356"
-            y2="88"
-            stroke="rgba(246, 245, 241, 0.12)"
-            strokeWidth="1"
-            strokeDasharray="4 4"
-          />
+        <img
+          src="/signature-panel.png"
+          alt="Diagram showing how GapMap works: a teacher sets questions, students answer, and the platform detects and helps close specific knowledge gaps."
+          className="w-full h-auto object-contain"
+          style={{ maxWidth: '400px', maxHeight: '400px' }}
+          draggable="false"
+        />
 
-          {/* Brand gap line drawing on load */}
-          <path
-            id="gm-sig-gap-path"
-            d={GAP_PATH}
-            pathLength={1}
-            stroke="#E2963C"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="gm-sig-line"
-          />
+        {/* Compact animated brand gap line + sequential stage labels */}
+        <div className="w-full max-w-xs flex flex-col items-center gap-2.5">
+          <svg
+            viewBox="0 0 340 50"
+            fill="none"
+            className="w-full h-10 overflow-visible"
+          >
+            <path
+              d={GAP_PATH}
+              pathLength={1}
+              stroke="#E2963C"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="gm-sig-line"
+            />
+            <circle cx="170" cy="42" r="3" fill="#E2963C" opacity="0.9" />
+            {!reduced && (
+              <circle r="3.5" fill="#FDFCF9" stroke="#E2963C" strokeWidth="1.75">
+                <animateMotion
+                  dur="1.1s"
+                  begin="0.15s"
+                  fill="freeze"
+                  calcMode="spline"
+                  keySplines="0.22 1 0.36 1"
+                  keyTimes="0;1"
+                  path={GAP_PATH}
+                />
+              </circle>
+            )}
+          </svg>
 
-          {/* Resting gap-point highlight */}
-          <circle cx="190" cy="140" r="4" fill="#E2963C" opacity="0.9" />
-
-          {/* Dot travelling along the gap line once (skipped under reduced motion) */}
-          {!reduced && (
-            <circle r="4.5" fill="#FDFCF9" stroke="#E2963C" strokeWidth="2">
-              <animateMotion
-                dur="1.1s"
-                begin="0.15s"
-                fill="freeze"
-                calcMode="spline"
-                keySplines="0.22 1 0.36 1"
-                keyTimes="0;1"
-                path={GAP_PATH}
-              />
-            </circle>
-          )}
-        </svg>
-
-        {/* Sequentially fading stage labels */}
-        <div className="grid grid-cols-3 gap-3 w-full text-center">
-          {STAGES.map((stage, idx) => (
-            <div
-              key={stage.label}
-              className="gm-sig-label flex flex-col gap-1"
-              style={{ '--i': idx }}
-            >
-              <span className="font-display text-sm font-medium text-paper">
+          <div className="grid grid-cols-3 gap-2 w-full text-center">
+            {STAGES.map((stage, idx) => (
+              <span
+                key={stage.label}
+                className="gm-sig-label text-[11px] font-medium text-paper/80"
+                style={{ '--i': idx }}
+              >
                 {stage.label}
               </span>
-              <span className="text-[11px] text-slate leading-snug">
-                {stage.sub}
-              </span>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       </div>
 
