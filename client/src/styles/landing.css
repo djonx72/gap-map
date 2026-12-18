@@ -1,0 +1,232 @@
+/* ==========================================================================
+   Landing-only styles (imported only by LandingPage.jsx so app routes
+   never download landing CSS).
+   ========================================================================== */
+
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.gm-landing) {
+    scroll-behavior: smooth;
+  }
+}
+
+html:has(.gm-landing) {
+  scroll-padding-top: 84px;
+}
+
+/* ── Sticky Nav (72px) ─────────────────────────────────────────────────────── */
+.gm-nav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  height: 72px;
+  background-color: transparent;
+  border-bottom: 1px solid transparent;
+  box-shadow: none;
+  transition:
+    background-color var(--dur-base) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
+}
+
+.gm-nav--scrolled {
+  background-color: rgba(246, 245, 241, 0.85);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom-color: rgba(138, 148, 166, 0.25);
+  box-shadow: var(--shadow-sm);
+}
+
+@keyframes gm-nav-elevate {
+  from {
+    background-color: transparent;
+    border-bottom-color: transparent;
+    box-shadow: none;
+  }
+  to {
+    background-color: rgba(246, 245, 241, 0.85);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom-color: rgba(138, 148, 166, 0.25);
+    box-shadow: var(--shadow-sm);
+  }
+}
+
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .gm-nav {
+      animation: gm-nav-elevate linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0px 48px;
+    }
+  }
+}
+
+.gm-nav-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background-color: var(--color-amber);
+  transform-origin: left center;
+  transform: scaleX(0);
+  pointer-events: none;
+}
+
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .gm-nav-progress {
+      animation: gm-scroll-progress linear both;
+      animation-timeline: scroll(root block);
+    }
+  }
+}
+
+/* Responsive breakpoint at 960px */
+.gm-nav-desktop {
+  display: none;
+}
+
+.gm-nav-mobile {
+  display: inline-flex;
+}
+
+@media (min-width: 960px) {
+  .gm-nav-desktop {
+    display: flex;
+  }
+
+  .gm-nav-mobile {
+    display: none;
+  }
+}
+
+/* Magnetic pull CTA (hover-capable fine pointer only) */
+.gm-magnetic {
+  transform: translate3d(var(--mag-x, 0px), var(--mag-y, 0px), 0);
+  transition:
+    transform var(--dur-fast) var(--ease-spring),
+    background-color 150ms var(--ease-out);
+}
+
+.gm-magnetic:active {
+  transform: translate3d(var(--mag-x, 0px), var(--mag-y, 0px), 0) scale(0.98);
+}
+
+/* ── Hero Marketing Surface Textures ───────────────────────────────────────── */
+.gm-hero-grid {
+  background-image:
+    linear-gradient(to right, rgba(22, 41, 59, 0.05) 1px, transparent 1px),
+    radial-gradient(rgba(22, 41, 59, 0.06) 1px, transparent 1px);
+  background-size: 96px 100%, 24px 24px;
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 42%, #000 40%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 42%, #000 40%, transparent 100%);
+}
+
+.gm-hero-glow {
+  background: radial-gradient(
+    circle at 50% 48%,
+    rgba(226, 150, 60, 0.14) 0%,
+    rgba(226, 150, 60, 0.05) 42%,
+    transparent 72%
+  );
+}
+
+/* Hero H1 word-stagger (pure CSS, never hidden waiting for JS) */
+@keyframes gm-word-rise {
+  from {
+    opacity: 0.01;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.gm-hero-word {
+  display: inline-block;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gm-hero-word {
+    animation: gm-word-rise 320ms var(--ease-out) both;
+    animation-delay: min(calc(var(--wi, 0) * 32ms), 320ms);
+  }
+}
+
+/* Hero amber marker highlight */
+@keyframes gm-marker-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.gm-marker-path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gm-marker-path {
+    animation: gm-marker-draw 420ms var(--ease-out) 220ms both;
+  }
+}
+
+/* ── Hero Heatmap Tilt & Callout ───────────────────────────────────────────── */
+.gm-tilt-stage {
+  perspective: 1200px;
+}
+
+.gm-tilt-card {
+  transform: rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
+  transition: transform 220ms var(--ease-out);
+  transform-style: preserve-3d;
+}
+
+/* ── Footer Giant Wordmark Parallax ────────────────────────────────────────── */
+@keyframes gm-footer-parallax {
+  from {
+    transform: translateY(18px);
+  }
+  to {
+    transform: translateY(-10px);
+  }
+}
+
+.gm-footer-wordmark {
+  font-family: var(--font-display);
+  font-size: clamp(5.5rem, 19vw, 15rem);
+  line-height: 0.82;
+  letter-spacing: -0.03em;
+  color: rgba(22, 41, 59, 0.05);
+  user-select: none;
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .gm-footer-wordmark {
+      animation: gm-footer-parallax linear both;
+      animation-timeline: view();
+      animation-range: entry 0% exit 100%;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gm-hero-word,
+  .gm-marker-path,
+  .gm-footer-wordmark,
+  .gm-nav,
+  .gm-nav-progress {
+    animation: none !important;
+  }
+
+  .gm-tilt-card,
+  .gm-magnetic {
+    transform: none !important;
+  }
+}
