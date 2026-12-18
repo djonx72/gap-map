@@ -162,3 +162,19 @@ export const takeQuiz = async (req, res, next) => {
     next(err);
   }
 };
+
+export const deleteQuiz = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!isValidUUID(id)) {
+      return res.status(400).json({ error: 'Invalid quiz ID.' });
+    }
+
+    await requireProfileRole(req.user.id, 'teacher', 'Only teachers can delete quizzes.');
+
+    await quizService.softDeleteQuiz(id, req.user.id);
+    res.status(204).send();
+  } catch (err) {
+    next(err);
+  }
+};

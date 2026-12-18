@@ -2,6 +2,13 @@ import supabaseAdmin from '../lib/supabaseAdmin.js';
 import { verifyClassOwnership } from './questionService.js';
 import { verifyStudentEnrollment } from './classService.js';
 import { isUsableAnalysis } from './insightsCalculations.js';
+import {
+  activeQuestionsQuery,
+  activeQuizzesQuery,
+  filterActiveQuestionIds,
+  getActiveQuestionById,
+  getActiveQuizById,
+} from './activeRecords.js';
 
 const ALLOWED_TRANSITIONS = {
   draft: new Set(['published']),
@@ -17,11 +24,10 @@ const makeError = (statusCode, publicMessage, internalMessage) => {
 };
 
 const fetchQuizByIdOr404 = async (quizId, context) => {
-  const { data: quiz, error } = await supabaseAdmin
-    .from('quizzes')
-    .select('id, class_id, title, status, due_at, created_at')
-    .eq('id', quizId)
-    .maybeSingle();
+  const { data: quiz, error } = await getActiveQuizById(
+    quizId,
+    'id, class_id, title, status, due_at, created_at'
+  );
 
   if (error) {
     console.error(`[quizService.${context}] DB error:`, error);
@@ -60,9 +66,9 @@ export const createQuiz = async (teacherId, classId, title, dueAt = null) => {
 export const listQuizzesForTeacher = async (classId, teacherId) => {
   await verifyClassOwnership(classId, teacherId);
 
-  const { data: quizzes, error: quizzesError } = await supabaseAdmin
-    .from('quizzes')
-    .select('id, class_id, title, status, due_at, created_at')
+  const { data: quizzes, error: quizzesError } = await activeQuizzesQuery(
+    'id, class_id, title, status, due_at, created_at'
+  )
     .eq('class_id', classId)
     .order('created_at', { ascending: true });
 
@@ -86,8 +92,17 @@ export const listQuizzesForTeacher = async (classId, teacherId) => {
     throw makeError(500, 'Failed to load quizzes. Please try again.', 'Failed to load quiz questions.');
   }
 
+  const { activeIds: activeQuestionIds, error: activeQErr } = await filterActiveQuestionIds(
+    (links || []).map((row) => row.question_id)
+  );
+  if (activeQErr) {
+    console.error('[quizService.listQuizzesForTeacher] questions DB error:', activeQErr);
+    throw makeError(500, 'Failed to load quizzes. Please try again.', 'Failed to load active questions.');
+  }
+
   const countByQuizId = new Map();
   for (const row of links || []) {
+    if (!activeQuestionIds.has(row.question_id)) continue;
     countByQuizId.set(row.quiz_id, (countByQuizId.get(row.quiz_id) || 0) + 1);
   }
 
@@ -100,9 +115,9 @@ export const listQuizzesForTeacher = async (classId, teacherId) => {
 export const listQuizzesForStudent = async (classId, studentId) => {
   await verifyStudentEnrollment(classId, studentId);
 
-  const { data: quizzes, error: quizzesError } = await supabaseAdmin
-    .from('quizzes')
-    .select('id, title, status, due_at, created_at')
+  const { data: quizzes, error: quizzesError } = await activeQuizzesQuery(
+    'id, title, status, due_at, created_at'
+  )
     .eq('class_id', classId)
     .in('status', ['published', 'closed'])
     .order('created_at', { ascending: true });
@@ -125,7 +140,7 @@ export const listQuizzesForStudent = async (classId, studentId) => {
       .in('quiz_id', quizIds),
     supabaseAdmin
       .from('submissions')
-      .select('id, quiz_id')
+      .select('id, quiz_id, question_id')
       .eq('student_id', studentId)
       .in('quiz_id', quizIds),
   ]);
@@ -139,12 +154,26 @@ export const listQuizzesForStudent = async (classId, studentId) => {
     throw makeError(500, 'Failed to load quizzes. Please try again.', 'Failed to load submissions.');
   }
 
-  const questionCountByQuizId = new Map();
-  for (const row of linksRes.data || []) {
-    questionCountByQuizId.set(row.quiz_id, (questionCountByQuizId.get(row.quiz_id) || 0) + 1);
+  const { activeIds: activeQuestionIds, error: activeQErr } = await filterActiveQuestionIds(
+    (linksRes.data || []).map((row) => row.question_id)
+  );
+  if (activeQErr) {
+    console.error('[quizService.listQuizzesForStudent] questions DB error:', activeQErr);
+    throw makeError(500, 'Failed to load quizzes. Please try again.', 'Failed to load active questions.');
   }
 
-  const submissions = subsRes.data || [];
+  const questionCountByQuizId = new Map();
+  const activeQuestionKeysByQuiz = new Set();
+  for (const row of linksRes.data || []) {
+    if (!activeQuestionIds.has(row.question_id)) continue;
+    questionCountByQuizId.set(row.quiz_id, (questionCountByQuizId.get(row.quiz_id) || 0) + 1);
+    activeQuestionKeysByQuiz.add(`${row.quiz_id}::${row.question_id}`);
+  }
+
+  // Only count submissions belonging to active questions currently in the quiz
+  const submissions = (subsRes.data || []).filter((s) =>
+    activeQuestionKeysByQuiz.has(`${s.quiz_id}::${s.question_id}`)
+  );
   const analyzedSubIds = new Set();
   const jobBySubId = new Map();
 
@@ -237,10 +266,9 @@ export const getQuizForTeacher = async (quizId, teacherId) => {
   }
 
   const questionIds = links.map((l) => l.question_id);
-  const { data: questions, error: questionsError } = await supabaseAdmin
-    .from('questions')
-    .select('id, class_id, teacher_id, topic, type, difficulty, content, correct_answer, options, explanation, concept_id, created_at')
-    .in('id', questionIds);
+  const { data: questions, error: questionsError } = await activeQuestionsQuery(
+    'id, class_id, teacher_id, topic, type, difficulty, content, correct_answer, options, explanation, concept_id, created_at'
+  ).in('id', questionIds);
 
   if (questionsError) {
     console.error('[quizService.getQuizForTeacher] questions DB error:', questionsError);
@@ -307,15 +335,22 @@ export const updateQuiz = async (quizId, teacherId, patch) => {
       const { data: links, error: linksError } = await supabaseAdmin
         .from('quiz_questions')
         .select('question_id')
-        .eq('quiz_id', quizId)
-        .limit(1);
+        .eq('quiz_id', quizId);
 
       if (linksError) {
         console.error('[quizService.updateQuiz] quiz_questions check DB error:', linksError);
         throw makeError(500, 'Failed to update quiz. Please try again.', 'Failed to verify quiz questions.');
       }
 
-      if (!links || links.length === 0) {
+      const { activeIds, error: activeErr } = await filterActiveQuestionIds(
+        (links || []).map((l) => l.question_id)
+      );
+      if (activeErr) {
+        console.error('[quizService.updateQuiz] active questions check DB error:', activeErr);
+        throw makeError(500, 'Failed to update quiz. Please try again.', 'Failed to verify quiz questions.');
+      }
+
+      if (activeIds.size === 0) {
         throw makeError(400, 'Add at least one question before publishing this quiz.');
       }
     }
@@ -350,11 +385,10 @@ export const addQuestionToQuiz = async (quizId, teacherId, questionId) => {
     throw makeError(409, "Published quizzes can't be edited.");
   }
 
-  const { data: question, error: questionError } = await supabaseAdmin
-    .from('questions')
-    .select('id, class_id')
-    .eq('id', questionId)
-    .maybeSingle();
+  const { data: question, error: questionError } = await getActiveQuestionById(
+    questionId,
+    'id, class_id'
+  );
 
   if (questionError) {
     console.error('[quizService.addQuestionToQuiz] question DB error:', questionError);
@@ -434,18 +468,17 @@ export const removeQuestionFromQuiz = async (quizId, teacherId, questionId) => {
 };
 
 export const getQuizForTaking = async (quizId, studentId) => {
-  const { data: quiz, error: quizError } = await supabaseAdmin
-    .from('quizzes')
-    .select('id, class_id, title, status, due_at')
-    .eq('id', quizId)
-    .maybeSingle();
+  const { data: quiz, error: quizError } = await getActiveQuizById(
+    quizId,
+    'id, class_id, title, status, due_at'
+  );
 
   if (quizError) {
     console.error('[quizService.getQuizForTaking] quiz DB error:', quizError);
     throw makeError(500, 'Failed to load quiz. Please try again.');
   }
 
-  // Unknown or draft quiz: return identical 404
+  // Unknown, soft-deleted (quiz or class), or draft quiz: return identical 404
   if (!quiz || quiz.status === 'draft') {
     throw makeError(404, 'Quiz not found.');
   }
@@ -494,11 +527,10 @@ export const getQuizForTaking = async (quizId, studentId) => {
   }
 
   const questionIds = links.map((l) => l.question_id);
-  // Strictly NEVER select correct_answer on student-facing endpoint
-  const { data: questions, error: questionsError } = await supabaseAdmin
-    .from('questions')
-    .select('id, topic, type, difficulty, content, options')
-    .in('id', questionIds);
+  // Strictly NEVER select correct_answer on student-facing endpoint; exclude soft-deleted questions
+  const { data: questions, error: questionsError } = await activeQuestionsQuery(
+    'id, topic, type, difficulty, content, options'
+  ).in('id', questionIds);
 
   if (questionsError) {
     console.error('[quizService.getQuizForTaking] questions DB error:', questionsError);
@@ -514,4 +546,24 @@ export const getQuizForTaking = async (quizId, studentId) => {
     quiz: quizMeta,
     questions: orderedQuestions,
   };
+};
+
+/**
+ * Soft-deletes an active quiz in any status (draft, published, or closed).
+ * Submissions stay in the database but disappear from all views.
+ */
+export const softDeleteQuiz = async (quizId, teacherId) => {
+  const quiz = await fetchQuizByIdOr404(quizId, 'softDeleteQuiz');
+  await verifyClassOwnership(quiz.class_id, teacherId);
+
+  const { error: deleteErr } = await supabaseAdmin
+    .from('quizzes')
+    .update({ deleted_at: new Date().toISOString() })
+    .eq('id', quizId)
+    .is('deleted_at', null);
+
+  if (deleteErr) {
+    console.error('[quizService.softDeleteQuiz] DB update error:', deleteErr);
+    throw makeError(500, 'Failed to delete quiz. Please try again.', 'Failed to delete quiz.');
+  }
 };

@@ -1,5 +1,10 @@
 import supabaseAdmin from '../lib/supabaseAdmin.js';
 import {
+  activeQuestionsQuery,
+  activeQuizzesQuery,
+  getActiveClassById,
+} from './activeRecords.js';
+import {
   buildAnonymousCheckInCandidates,
   buildHeatmap,
   buildOverview,
@@ -137,17 +142,11 @@ export function keepLatestSubmissions(submissions) {
  * @returns {Promise<Object>}
  */
 export async function loadClassDataset(classId, { quizId = null } = {}) {
-  // (a) Class metadata (and optional quiz verification)
+  // (a) Active class metadata (and optional active quiz verification)
   const [classRes, quizRes] = await Promise.all([
-    supabaseAdmin
-      .from('classes')
-      .select('id, name, subject')
-      .eq('id', classId)
-      .maybeSingle(),
+    getActiveClassById(classId, 'id, name, subject'),
     quizId
-      ? supabaseAdmin
-          .from('quizzes')
-          .select('id, class_id, title, status, due_at, created_at')
+      ? activeQuizzesQuery('id, class_id, title, status, due_at, created_at')
           .eq('id', quizId)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
@@ -242,9 +241,9 @@ export async function loadClassDataset(classId, { quizId = null } = {}) {
       const qIdBatches = chunkArray(quizQuestionIds, IN_BATCH_SIZE);
       rawQuestions = await fetchAllPaginated(
         (idBatch, from, to) =>
-          supabaseAdmin
-            .from('questions')
-            .select('id, topic, type, difficulty, content, correct_answer, options, concept_id, created_at')
+          activeQuestionsQuery(
+            'id, topic, type, difficulty, content, correct_answer, options, concept_id, created_at'
+          )
             .eq('class_id', classId)
             .in('id', idBatch)
             .order('id', { ascending: true })
@@ -252,15 +251,20 @@ export async function loadClassDataset(classId, { quizId = null } = {}) {
         { batches: qIdBatches, context: 'insightsService.loadQuestions' }
       );
     }
+
+    // Keep only active question IDs in quizzes[0] so roster counts exclude soft-deleted questions
+    const activeQSet = new Set(rawQuestions.map((q) => q.id));
+    quizzes[0].question_ids = quizzes[0].question_ids.filter((id) => activeQSet.has(id));
+    quizzes[0].question_count = quizzes[0].question_ids.length;
   } else {
     let rawQuizzes;
     [enrollments, rawQuestions, rawQuizzes] = await Promise.all([
       enrollmentsPromise,
       fetchAllPaginated(
         (_batch, from, to) =>
-          supabaseAdmin
-            .from('questions')
-            .select('id, topic, type, difficulty, content, correct_answer, options, concept_id, created_at')
+          activeQuestionsQuery(
+            'id, topic, type, difficulty, content, correct_answer, options, concept_id, created_at'
+          )
             .eq('class_id', classId)
             .order('id', { ascending: true })
             .range(from, to),
@@ -268,9 +272,7 @@ export async function loadClassDataset(classId, { quizId = null } = {}) {
       ),
       fetchAllPaginated(
         (_batch, from, to) =>
-          supabaseAdmin
-            .from('quizzes')
-            .select('id, title, status, due_at, created_at')
+          activeQuizzesQuery('id, title, status, due_at, created_at')
             .eq('class_id', classId)
             .in('status', ['published', 'closed'])
             .order('created_at', { ascending: true })
@@ -279,6 +281,7 @@ export async function loadClassDataset(classId, { quizId = null } = {}) {
       ),
     ]);
 
+    const activeQSet = new Set(rawQuestions.map((q) => q.id));
     const visibleQuizIds = rawQuizzes.map((q) => q.id).filter(Boolean);
     const quizQuestionLinks =
       visibleQuizIds.length > 0
@@ -296,6 +299,7 @@ export async function loadClassDataset(classId, { quizId = null } = {}) {
 
     const qIdsByQuizId = new Map();
     for (const link of quizQuestionLinks) {
+      if (!activeQSet.has(link.question_id)) continue;
       if (!qIdsByQuizId.has(link.quiz_id)) {
         qIdsByQuizId.set(link.quiz_id, new Set());
       }
@@ -388,6 +392,14 @@ export async function loadClassDataset(classId, { quizId = null } = {}) {
         return query.order('id', { ascending: true }).range(from, to);
       },
       { batches: pairBatches, context: 'insightsService.loadSubmissions' }
+    );
+  }
+
+  // Exclude submissions belonging to soft-deleted (or draft/non-visible) quizzes
+  const activeQuizIdSet = new Set(quizzes.map((q) => q.id));
+  if (rawSubmissions.length > 0) {
+    rawSubmissions = rawSubmissions.filter(
+      (sub) => !sub.quiz_id || activeQuizIdSet.has(sub.quiz_id)
     );
   }
 
@@ -898,19 +910,28 @@ export async function getLatestClassReport(classId, { quizId = null, groupBy = '
  * @returns {Promise<{ requeued: number }>}
  */
 export async function retryFailedAnalyses(classId) {
-  const questions = await fetchAllPaginated(
-    (_batch, from, to) =>
-      supabaseAdmin
-        .from('questions')
-        .select('id')
-        .eq('class_id', classId)
-        .order('id', { ascending: true })
-        .range(from, to),
-    { context: 'insightsService.retryFailedAnalyses.questions' }
-  );
+  const [questions, activeQuizzes] = await Promise.all([
+    fetchAllPaginated(
+      (_batch, from, to) =>
+        activeQuestionsQuery('id')
+          .eq('class_id', classId)
+          .order('id', { ascending: true })
+          .range(from, to),
+      { context: 'insightsService.retryFailedAnalyses.questions' }
+    ),
+    fetchAllPaginated(
+      (_batch, from, to) =>
+        activeQuizzesQuery('id')
+          .eq('class_id', classId)
+          .order('id', { ascending: true })
+          .range(from, to),
+      { context: 'insightsService.retryFailedAnalyses.quizzes' }
+    ),
+  ]);
 
   const questionIds = questions.map((q) => q.id).filter(Boolean);
-  if (questionIds.length === 0) {
+  const activeQuizIds = new Set(activeQuizzes.map((q) => q.id).filter(Boolean));
+  if (questionIds.length === 0 || activeQuizIds.size === 0) {
     return { requeued: 0 };
   }
 
@@ -919,14 +940,21 @@ export async function retryFailedAnalyses(classId) {
     (qBatch, from, to) =>
       supabaseAdmin
         .from('submissions')
-        .select('id')
+        .select('id, quiz_id')
         .in('question_id', qBatch)
         .order('id', { ascending: true })
         .range(from, to),
     { batches: questionBatches, context: 'insightsService.retryFailedAnalyses.submissions' }
   );
 
-  const submissionIds = [...new Set(submissions.map((s) => s.id).filter(Boolean))];
+  const submissionIds = [
+    ...new Set(
+      submissions
+        .filter((s) => !s.quiz_id || activeQuizIds.has(s.quiz_id))
+        .map((s) => s.id)
+        .filter(Boolean)
+    ),
+  ];
   if (submissionIds.length === 0) {
     return { requeued: 0 };
   }

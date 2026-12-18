@@ -17,9 +17,9 @@ const TABLE_SCHEMAS = {
     defaults: (now) => ({ school_name: null, school_id: null, created_at: now() }),
   },
   classes: {
-    columns: ['id', 'name', 'subject', 'teacher_id', 'class_code', 'school_id', 'created_at'],
+    columns: ['id', 'name', 'subject', 'teacher_id', 'class_code', 'school_id', 'created_at', 'deleted_at'],
     unique: [['id'], ['class_code']],
-    defaults: (now) => ({ school_id: null, created_at: now() }),
+    defaults: (now) => ({ school_id: null, created_at: now(), deleted_at: null }),
   },
   class_enrollments: {
     columns: ['id', 'class_id', 'student_id', 'joined_at'],
@@ -40,14 +40,15 @@ const TABLE_SCHEMAS = {
       'explanation',
       'concept_id',
       'created_at',
+      'deleted_at',
     ],
     unique: [['id']],
-    defaults: (now) => ({ options: null, explanation: null, concept_id: null, created_at: now() }),
+    defaults: (now) => ({ options: null, explanation: null, concept_id: null, created_at: now(), deleted_at: null }),
   },
   quizzes: {
-    columns: ['id', 'class_id', 'title', 'status', 'due_at', 'created_at'],
+    columns: ['id', 'class_id', 'title', 'status', 'due_at', 'created_at', 'deleted_at'],
     unique: [['id']],
-    defaults: (now) => ({ status: 'draft', due_at: null, created_at: now() }),
+    defaults: (now) => ({ status: 'draft', due_at: null, created_at: now(), deleted_at: null }),
   },
   quiz_questions: {
     columns: ['quiz_id', 'question_id', 'position', 'created_at'],
@@ -333,9 +334,11 @@ export function createFakeDb() {
 
   reset();
 
-  function checkUniqueViolation(table, candidateRows, ignoreIds = new Set()) {
+  function checkUniqueViolation(table, candidateRows, ignoreRowsOrIds = new Set()) {
     const schema = TABLE_SCHEMAS[table];
-    const existing = tables[table].filter((r) => !ignoreIds.has(r.id));
+    const existing = tables[table].filter(
+      (r) => !ignoreRowsOrIds.has(r) && !(r.id !== undefined && ignoreRowsOrIds.has(r.id))
+    );
     const combined = [...existing];
 
     for (const candidate of candidateRows) {
@@ -491,14 +494,14 @@ export function createFakeDb() {
           ...row,
           ...cloneValue(state.updatePayload),
         }));
-        const ignoreIds = new Set(matching.map((r) => r.id));
-        const uniqueErr = checkUniqueViolation(table, updatedCandidates, ignoreIds);
+        const ignoreRows = new Set(matching);
+        const uniqueErr = checkUniqueViolation(table, updatedCandidates, ignoreRows);
         if (uniqueErr) {
           return { data: null, error: uniqueErr };
         }
 
-        const byId = new Map(updatedCandidates.map((r) => [r.id, r]));
-        tables[table] = tables[table].map((row) => byId.get(row.id) ?? row);
+        const updatedByRef = new Map(matching.map((orig, i) => [orig, updatedCandidates[i]]));
+        tables[table] = tables[table].map((row) => updatedByRef.get(row) ?? row);
 
         if (!state.returnInsertedOrUpdated) {
           return { data: null, error: null };

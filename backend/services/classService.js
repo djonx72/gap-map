@@ -1,5 +1,10 @@
 import { randomInt } from 'node:crypto';
 import supabaseAdmin from '../lib/supabaseAdmin.js';
+import {
+  activeClassesQuery,
+  getActiveClassByCode,
+  getActiveClassById,
+} from './activeRecords.js';
 
 const CLASS_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -86,9 +91,9 @@ export const createClass = async (teacherId, name, subject, schoolId) => {
 };
 
 export const getTeacherClasses = async (teacherId) => {
-  const { data, error } = await supabaseAdmin
-    .from('classes')
-    .select('id, name, subject, teacher_id, class_code, school_id, created_at')
+  const { data, error } = await activeClassesQuery(
+    'id, name, subject, teacher_id, class_code, school_id, created_at'
+  )
     .eq('teacher_id', teacherId)
     .order('created_at', { ascending: false });
 
@@ -104,12 +109,11 @@ export const getTeacherClasses = async (teacherId) => {
 };
 
 export const getClassById = async (classId, userId) => {
-  // 1. Fetch the class first
-  const { data: classData, error: classError } = await supabaseAdmin
-    .from('classes')
-    .select('id, name, subject, teacher_id, class_code, school_id, created_at')
-    .eq('id', classId)
-    .single();
+  // 1. Fetch the active class first (soft-deleted classes return the same 404 as unknown)
+  const { data: classData, error: classError } = await getActiveClassById(
+    classId,
+    'id, name, subject, teacher_id, class_code, school_id, created_at'
+  );
 
   if (classError || !classData) {
     if (classError && classError.code !== 'PGRST116') {
@@ -164,11 +168,10 @@ export const getClassById = async (classId, userId) => {
 export const findClassByCode = async (code) => {
   const normalizedCode = code.toUpperCase().trim();
 
-  const { data, error } = await supabaseAdmin
-    .from('classes')
-    .select('id, name, subject, teacher_id, class_code, school_id, created_at')
-    .eq('class_code', normalizedCode)
-    .maybeSingle();
+  const { data, error } = await getActiveClassByCode(
+    normalizedCode,
+    'id, name, subject, teacher_id, class_code, school_id, created_at'
+  );
 
   if (error) {
     const err = new Error(`DB query failed in findClassByCode: ${error.message}`);
@@ -209,10 +212,10 @@ export const enrollStudent = async ({ classId, studentId }) => {
 };
 
 export const getSchoolClasses = async (schoolId, studentId) => {
-  // Step A: Query classes for the given school, selecting specific fields (NO class_code)
-  const { data: classesData, error: classesError } = await supabaseAdmin
-    .from('classes')
-    .select('id, name, subject, teacher_id, created_at')
+  // Step A: Query active classes for the given school, selecting specific fields (NO class_code)
+  const { data: classesData, error: classesError } = await activeClassesQuery(
+    'id, name, subject, teacher_id, created_at'
+  )
     .eq('school_id', schoolId)
     .order('created_at', { ascending: false });
 
@@ -278,21 +281,38 @@ export const getSchoolClasses = async (schoolId, studentId) => {
 };
 
 export const verifyStudentEnrollment = async (classId, studentId) => {
-  const { data, error } = await supabaseAdmin
-    .from('class_enrollments')
-    .select('id')
-    .eq('class_id', classId)
-    .eq('student_id', studentId)
-    .maybeSingle();
+  const [classRes, enrollRes] = await Promise.all([
+    getActiveClassById(classId, 'id'),
+    supabaseAdmin
+      .from('class_enrollments')
+      .select('id')
+      .eq('class_id', classId)
+      .eq('student_id', studentId)
+      .maybeSingle(),
+  ]);
 
-  if (error) {
-    const err = new Error(`DB query failed in verifyStudentEnrollment: ${error.message}`);
+  if (classRes.error) {
+    const err = new Error(`DB query failed in verifyStudentEnrollment: ${classRes.error.message}`);
     err.statusCode = 500;
     err.publicMessage = 'Unable to verify enrollment right now. Please try again.';
     throw err;
   }
 
-  if (!data) {
+  if (!classRes.data) {
+    const err = new Error('Class not found.');
+    err.statusCode = 404;
+    err.publicMessage = 'Class not found.';
+    throw err;
+  }
+
+  if (enrollRes.error) {
+    const err = new Error(`DB query failed in verifyStudentEnrollment: ${enrollRes.error.message}`);
+    err.statusCode = 500;
+    err.publicMessage = 'Unable to verify enrollment right now. Please try again.';
+    throw err;
+  }
+
+  if (!enrollRes.data) {
     const err = new Error('Not enrolled');
     err.statusCode = 403;
     err.publicMessage = 'You are not enrolled in this class.';
@@ -300,4 +320,180 @@ export const verifyStudentEnrollment = async (classId, studentId) => {
   }
 
   return true;
+};
+
+/**
+ * Updates an active class's name and/or subject (owning teacher only).
+ * Rejects subject changes with 409 once any submission exists for the class.
+ */
+export const updateClass = async (classId, teacherId, patch) => {
+  const { data: existing, error: fetchErr } = await getActiveClassById(
+    classId,
+    'id, name, subject, teacher_id, class_code, school_id, created_at'
+  );
+
+  if (fetchErr) {
+    console.error('[classService.updateClass] DB fetch error:', fetchErr);
+    const err = new Error('Failed to load class.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to update class. Please try again.';
+    throw err;
+  }
+
+  if (!existing || existing.teacher_id !== teacherId) {
+    const err = new Error('You do not have access to this class.');
+    err.statusCode = 403;
+    err.publicMessage = 'You do not have access to this class.';
+    throw err;
+  }
+
+  if (patch.subject !== undefined && patch.subject !== existing.subject) {
+    const { data: classQuestions, error: qErr } = await supabaseAdmin
+      .from('questions')
+      .select('id')
+      .eq('class_id', classId);
+
+    if (qErr) {
+      console.error('[classService.updateClass] questions lookup error:', qErr);
+      const err = new Error('Failed to verify class submissions.');
+      err.statusCode = 500;
+      err.publicMessage = 'Failed to update class. Please try again.';
+      throw err;
+    }
+
+    const qIds = (classQuestions || []).map((q) => q.id);
+    if (qIds.length > 0) {
+      const { data: existingSubs, error: subErr } = await supabaseAdmin
+        .from('submissions')
+        .select('id')
+        .in('question_id', qIds)
+        .limit(1);
+
+      if (subErr) {
+        console.error('[classService.updateClass] submissions lookup error:', subErr);
+        const err = new Error('Failed to verify class submissions.');
+        err.statusCode = 500;
+        err.publicMessage = 'Failed to update class. Please try again.';
+        throw err;
+      }
+
+      if (existingSubs && existingSubs.length > 0) {
+        const err = new Error('Subject cannot change after submissions exist.');
+        err.statusCode = 409;
+        err.publicMessage = "The subject can't change once students have submitted answers.";
+        throw err;
+      }
+    }
+  }
+
+  const updates = {};
+  if (patch.name !== undefined) updates.name = patch.name;
+  if (patch.subject !== undefined) updates.subject = patch.subject;
+
+  const { data: updated, error: updateErr } = await supabaseAdmin
+    .from('classes')
+    .update(updates)
+    .eq('id', classId)
+    .is('deleted_at', null)
+    .select('id, name, subject, teacher_id, class_code, school_id, created_at')
+    .single();
+
+  if (updateErr) {
+    console.error('[classService.updateClass] DB update error:', updateErr);
+    const err = new Error('Failed to update class.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to update class. Please try again.';
+    throw err;
+  }
+
+  return updated;
+};
+
+/**
+ * Soft-deletes an active class (sets `deleted_at = now()`).
+ * History remains in the DB; the class_code stays reserved and cannot be joined.
+ */
+export const softDeleteClass = async (classId, teacherId) => {
+  const { data: existing, error: fetchErr } = await getActiveClassById(classId, 'id, teacher_id');
+
+  if (fetchErr) {
+    console.error('[classService.softDeleteClass] DB fetch error:', fetchErr);
+    const err = new Error('Failed to delete class.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to delete class. Please try again.';
+    throw err;
+  }
+
+  if (!existing || existing.teacher_id !== teacherId) {
+    const err = new Error('You do not have access to this class.');
+    err.statusCode = 403;
+    err.publicMessage = 'You do not have access to this class.';
+    throw err;
+  }
+
+  const { error: deleteErr } = await supabaseAdmin
+    .from('classes')
+    .update({ deleted_at: new Date().toISOString() })
+    .eq('id', classId)
+    .is('deleted_at', null);
+
+  if (deleteErr) {
+    console.error('[classService.softDeleteClass] DB update error:', deleteErr);
+    const err = new Error('Failed to delete class.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to delete class. Please try again.';
+    throw err;
+  }
+};
+
+/**
+ * Removes a student from a class by hard-deleting ONLY their `class_enrollments` row.
+ *
+ * HISTORY BEHAVIOUR:
+ * - Submissions and `ai_analyses` rows are preserved untouched.
+ * - Because class analytics (`insightsService.loadClassDataset`) load only currently
+ *   enrolled students, the removed student automatically disappears from all class views
+ *   and loses access immediately (take, submit, status, results return 403/404).
+ * - If the student rejoins using the class code, their preserved submission/analysis
+ *   history automatically reappears in class views.
+ */
+export const removeStudentFromClass = async (classId, studentId, teacherId) => {
+  const { data: existing, error: fetchErr } = await getActiveClassById(classId, 'id, teacher_id');
+
+  if (fetchErr) {
+    console.error('[classService.removeStudentFromClass] DB fetch error:', fetchErr);
+    const err = new Error('Failed to remove student.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to remove student. Please try again.';
+    throw err;
+  }
+
+  if (!existing || existing.teacher_id !== teacherId) {
+    const err = new Error('You do not have access to this class.');
+    err.statusCode = 403;
+    err.publicMessage = 'You do not have access to this class.';
+    throw err;
+  }
+
+  const { data: deleted, error: deleteErr } = await supabaseAdmin
+    .from('class_enrollments')
+    .delete()
+    .eq('class_id', classId)
+    .eq('student_id', studentId)
+    .select('id');
+
+  if (deleteErr) {
+    console.error('[classService.removeStudentFromClass] DB delete error:', deleteErr);
+    const err = new Error('Failed to remove student.');
+    err.statusCode = 500;
+    err.publicMessage = 'Failed to remove student. Please try again.';
+    throw err;
+  }
+
+  if (!deleted || deleted.length === 0) {
+    const err = new Error('Student not enrolled in this class.');
+    err.statusCode = 404;
+    err.publicMessage = 'Student not found in this class.';
+    throw err;
+  }
 };

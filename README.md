@@ -170,6 +170,18 @@ Teacher insights endpoints (`/insights/:classId/{dashboard,overview,heatmap,stud
 
 - **Concept attribution rule (`groupBy=concept`):** wrong answers count against the AI-diagnosed root-gap concept (`ai_analyses.concept_id`), while correct answers count for the question's tagged concept (`questions.concept_id`), resolved via `effective_concept_id = analysis.concept_id ?? question.concept_id ?? null`. Pending answers (awaiting a usable analysis) are attributed to the question's tagged concept. Usable answers with no effective concept are counted in `unclassified_count` and excluded from the concept grid.
 
+## Soft-Delete Semantics
+
+`classes`, `questions`, and `quizzes` support soft deletion via a nullable `deleted_at timestamptz` column (`0011_soft_delete.sql`) so records can be hidden without destroying historical submissions or analyses. Canonical rules (also documented in `backend/services/activeRecords.js`):
+
+- **Active class:** `classes.deleted_at IS NULL`.
+- **Active question or quiz:** its own `deleted_at IS NULL` **and** its parent class is active (`classes.deleted_at IS NULL`).
+- **Invisibility:** hidden rows are ignored across browse, join, class/question/quiz listing, take, submit, status, results, analytics, roster, summaries, and scripts. Direct lookups by ID return the same generic `404` as "not found".
+- **Quiz totals & completion:** a student's quiz total and completion counts include only active questions in that quiz.
+- **Reserved class codes:** a soft-deleted class's `class_code` cannot be joined (generic `404`) and remains reserved so it is never re-issued.
+- **Background worker:** any `analysis_jobs` row whose submission's question, quiz, or class is soft-deleted is marked `status = 'failed'`, `last_error = 'source_deleted'` without calling the AI.
+- **Removing a student (`DELETE /classes/:id/students/:studentId`):** hard-deletes only the `class_enrollments` row. Submissions and analyses are preserved; the student immediately loses access (403/404) and disappears from class analytics. If the student rejoins using the class code, their historical submissions and analyses automatically reappear in class views.
+
 ## Database
 
 Version-controlled PostgreSQL migrations and Row Level Security (RLS) policies live under `supabase/migrations/`. Apply them in strict numeric order:
@@ -184,6 +196,7 @@ Version-controlled PostgreSQL migrations and Row Level Security (RLS) policies l
 8. `supabase/migrations/0008_revoke_excess_grants.sql` — revokes excess `anon`/`authenticated` table grants (and default privileges), retains only `SELECT` on `public.profiles` for `authenticated`, and drops the unused profile self-update policy
 9. `supabase/migrations/0009_concepts.sql` — controlled concept graph (`concepts`, `concept_prerequisites`, `subject_aliases`) and optional concept linkage on `questions` and `ai_analyses` (followed by the DRAFT seed `supabase/seeds/concepts_seed.sql`; see `supabase/seeds/README.md`)
 10. `supabase/migrations/0010_class_summaries.sql` — persisted teacher class gap reports (`class_summaries`) per `(class_id, quiz_id, group_by)` scope
+11. `supabase/migrations/0011_soft_delete.sql` — soft-delete columns (`deleted_at`) on `classes`, `questions`, and `quizzes`, partial active-row indexes, and updated defense-in-depth RLS policies
 
 See `supabase/README.md` for step-by-step setup instructions, seeding an initial school, and notes on the RLS posture. Run `npm run check:migrations` in `backend/` to verify migration numbering and table coverage.
 

@@ -274,5 +274,45 @@ describe('fakeDb', () => {
     expect(() =>
       db.client.from('class_summaries').select('id').is('quiz_id', 'not-null-or-bool')
     ).toThrow(/only supports null, true, or false/i);
+
+    // deleted_at defaults to null on classes, questions, quizzes and filters cleanly with .is('deleted_at', null)
+    const deletedCls = db.makeClass({
+      teacher_id: t.id,
+      school_id: s.id,
+      deleted_at: '2026-06-01T00:00:00Z',
+    });
+    const activeClasses = await db.client
+      .from('classes')
+      .select('id')
+      .eq('teacher_id', t.id)
+      .is('deleted_at', null);
+    expect(activeClasses.data.map((r) => r.id)).toEqual([cls.id]);
+    expect(activeClasses.data.map((r) => r.id)).not.toContain(deletedCls.id);
+  });
+
+  it('updates composite-key tables without an id column (e.g. quiz_questions) accurately', async () => {
+    const s = db.makeSchool();
+    const t = db.makeTeacher({ school_id: s.id });
+    const cls = db.makeClass({ teacher_id: t.id, school_id: s.id });
+    const q1 = db.makeQuestion({ class_id: cls.id, teacher_id: t.id });
+    const q2 = db.makeQuestion({ class_id: cls.id, teacher_id: t.id });
+    const quiz = db.makeQuiz({ class_id: cls.id, status: 'draft', question_ids: [q1.id, q2.id] });
+
+    const { error } = await db.client
+      .from('quiz_questions')
+      .update({ position: 5 })
+      .eq('quiz_id', quiz.id)
+      .eq('question_id', q2.id);
+    expect(error).toBeNull();
+
+    const { data: rows } = await db.client
+      .from('quiz_questions')
+      .select('question_id, position')
+      .eq('quiz_id', quiz.id)
+      .order('position', { ascending: true });
+    expect(rows).toEqual([
+      { question_id: q1.id, position: 1 },
+      { question_id: q2.id, position: 5 },
+    ]);
   });
 });

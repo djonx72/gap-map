@@ -65,8 +65,9 @@ if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
   process.exit(1);
 }
 
-// Import supabaseAdmin only after safety guards pass
+// Import supabaseAdmin and activeRecords only after safety guards pass
 const { default: supabaseAdmin } = await import('../lib/supabaseAdmin.js');
+const { activeQuestionsQuery, getActiveClassByCode } = await import('../services/activeRecords.js');
 
 // ── 4. Helpers ────────────────────────────────────────────────────────────────
 function normaliseTopicKey(topic) {
@@ -288,12 +289,12 @@ async function runSeed() {
 
   console.log(`Seeding test data on ${targetHost} for class code ${cli.classCode}...`);
 
-  // Look up existing class
-  const { data: classRow, error: classErr } = await supabaseAdmin
-    .from('classes')
-    .select('id, name, subject, class_code, school_id')
-    .eq('class_code', cli.classCode)
-    .maybeSingle();
+  // Look up existing active class
+  const { data: classRow, error: classErr } = await getActiveClassByCode(
+    cli.classCode,
+    'id, name, subject, class_code, school_id',
+    supabaseAdmin
+  );
 
   if (classErr) {
     throw new Error(`Failed to look up class: ${classErr.message}`);
@@ -318,10 +319,11 @@ async function runSeed() {
     schoolName = schoolRow?.school_name ?? null;
   }
 
-  // Load existing questions in the class
-  const { data: questions, error: qErr } = await supabaseAdmin
-    .from('questions')
-    .select('id, topic, type, difficulty, content, correct_answer, options, created_at')
+  // Load existing active questions in the class
+  const { data: questions, error: qErr } = await activeQuestionsQuery(
+    'id, topic, type, difficulty, content, correct_answer, options, created_at',
+    supabaseAdmin
+  )
     .eq('class_id', classRow.id)
     .order('created_at', { ascending: true });
 

@@ -94,3 +94,47 @@ export const validateCreateQuestionInput = (body) => {
 };
 
 export const validateClassIdParam = (id) => isValidUUID(id);
+
+export const QUESTION_EDITABLE_FIELDS = [
+  'topic',
+  'content',
+  'difficulty',
+  'explanation',
+  'correct_answer',
+  'options',
+  'type',
+  'concept_id',
+];
+
+export const QUESTION_LOCKED_WHEN_USED_FIELDS = [
+  'correct_answer',
+  'options',
+  'type',
+  'concept_id',
+];
+
+/**
+ * Extracts allowed patch keys for PATCH /questions/:id and ensures at least one
+ * recognised field is present. Full field/cross-field validation runs after merging
+ * with the existing question via `validateCreateQuestionInput`.
+ */
+export const validateUpdateQuestionPatch = (body) => {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { isValid: false, error: 'Request body is required.' };
+  }
+
+  const patch = {};
+  let fieldCount = 0;
+  for (const key of QUESTION_EDITABLE_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(body, key)) {
+      patch[key] = body[key];
+      fieldCount += 1;
+    }
+  }
+
+  if (fieldCount === 0) {
+    return { isValid: false, error: 'Provide at least one field to update.' };
+  }
+
+  return { isValid: true, data: patch };
+};

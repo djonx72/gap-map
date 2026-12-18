@@ -18,6 +18,7 @@ They exist so the database can be rebuilt cleanly from scratch if the Supabase p
 | `migrations/0008_revoke_excess_grants.sql` | Revokes all excess `public` table privileges (and default privileges) from `anon` and `authenticated`, retains only `SELECT` on `public.profiles` for `authenticated`, and drops the unused profile self-update RLS policy. |
 | `migrations/0009_concepts.sql` | Adds the controlled concept graph tables (`concepts`, `concept_prerequisites`, `subject_aliases`), seeds baseline subject aliases, adds optional `concept_id` linkage columns on `questions` and `ai_analyses` (plus `concept_flagged` and `suggested_concept`), and enables service-role-only RLS (zero policies) with explicit `service_role` grants. |
 | `migrations/0010_class_summaries.sql` | Adds `class_summaries` to persist teacher class reports per `(class_id, quiz_id, group_by)` scope with `(class_id, quiz_id, group_by, generated_at DESC)` index, service-role-only RLS (zero policies), and explicit `service_role` grant. |
+| `migrations/0011_soft_delete.sql` | Adds `deleted_at timestamptz NULL` on `classes`, `questions`, and `quizzes`, creates partial active-row indexes, and recreates the defense-in-depth RLS policies from `0002` and `0005` with `deleted_at IS NULL` predicates. |
 
 ---
 
@@ -35,6 +36,7 @@ Run the migrations in this order:
 8. `0008_revoke_excess_grants.sql` — revokes all excess `public` table privileges (and default privileges) from `anon` and `authenticated`, keeping only `SELECT` on `public.profiles` for `authenticated`, and drops the unused profile self-update RLS policy.
 9. `0009_concepts.sql` — creates `concepts`, `concept_prerequisites`, and `subject_aliases` (seeded with baseline subject aliases), adds optional concept linkage columns on `questions` and `ai_analyses`, and enables service-role-only RLS with explicit `service_role` grants.
 10. `0010_class_summaries.sql` — creates `class_summaries` to persist teacher class reports per `(class_id, quiz_id, group_by)` scope with service-role-only RLS and explicit `service_role` grant.
+11. `0011_soft_delete.sql` — adds `deleted_at` soft-delete columns on `classes`, `questions`, and `quizzes`, partial indexes for active rows, and updates defense-in-depth RLS policies to filter `deleted_at IS NULL`.
 
 After applying `0009_concepts.sql`, optionally apply the **DRAFT** concept graph seed `supabase/seeds/concepts_seed.sql` (see `supabase/seeds/README.md` — needs review by a practising teacher before pilot).
 
