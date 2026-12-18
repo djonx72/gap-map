@@ -206,4 +206,94 @@ describe('LandingPage', () => {
     expect(screen.getByText('Student Dashboard')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
   })
+
+  it('ProblemSection renders both score and diagnosis in DOM, supports aria-pressed toggle, and shows diagnosis directly under reduced motion', () => {
+    const originalMatchMedia = window.matchMedia
+    window.matchMedia = vi.fn().mockImplementation((query) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
+
+    useAuth.mockReturnValue({ user: null, profile: null, loading: false, isRecoverySession: false })
+    renderLanding()
+
+    const cardA = screen.getByRole('button', { name: /Student A/i })
+    const cardB = screen.getByRole('button', { name: /Student B/i })
+
+    // Under reduced motion, diagnosis side is shown directly
+    expect(cardA).toHaveAttribute('aria-pressed', 'true')
+    expect(cardB).toHaveAttribute('aria-pressed', 'true')
+    expect(within(cardA).getByText('Added the denominators as well as the numerators')).toBeInTheDocument()
+    expect(within(cardB).getByText("Hasn't met equivalent fractions yet")).toBeInTheDocument()
+    // Both 4/10 score and diagnosis stay in the DOM
+    expect(within(cardA).getAllByText('4/10').length).toBeGreaterThanOrEqual(1)
+
+    // Manual toggle flips aria-pressed
+    fireEvent.click(cardA)
+    expect(cardA).toHaveAttribute('aria-pressed', 'false')
+    expect(within(cardA).getByText('Added the denominators as well as the numerators')).toBeInTheDocument()
+
+    window.matchMedia = originalMatchMedia
+  })
+
+  it('HowItWorksSection switches scenes by active step and provides text equivalents for all scenes', () => {
+    const observers = []
+    globalThis.IntersectionObserver = class {
+      constructor(cb) {
+        this.cb = cb
+        this.targets = []
+        observers.push(this)
+      }
+      observe(el) {
+        this.targets.push(el)
+      }
+      disconnect() {}
+    }
+
+    useAuth.mockReturnValue({ user: null, profile: null, loading: false, isRecoverySession: false })
+    renderLanding()
+
+    // Text equivalents present for all 3 scenes
+    expect(screen.getByText(/Sample question card showing a fractions quiz stem/i)).toBeInTheDocument()
+    expect(screen.getByText(/Sample worked answer 1\/2 \+ 1\/3 = 2\/5/i)).toBeInTheDocument()
+    expect(screen.getByText(/Sample mini class heatmap beside a next-lesson summary card/i)).toBeInTheDocument()
+
+    expect(screen.getByTestId('story-scene-0')).toHaveAttribute('data-active', 'true')
+    expect(screen.getByTestId('story-scene-1')).toHaveAttribute('data-active', 'false')
+
+    // Trigger IntersectionObserver for step 2 (index 1)
+    const step1El = document.querySelector('[data-step-index="1"]')
+    const stepObserver = observers.find((obs) => obs.targets.includes(step1El))
+    expect(stepObserver).toBeDefined()
+
+    act(() => {
+      stepObserver.cb([{ target: step1El, isIntersecting: true }])
+    })
+    expect(screen.getByTestId('story-scene-1')).toHaveAttribute('data-active', 'true')
+    expect(screen.getByTestId('story-scene-0')).toHaveAttribute('data-active', 'false')
+
+    // Click step 3 ("Act") button directly
+    fireEvent.click(screen.getByRole('button', { name: /03\s*Act/i }))
+    expect(screen.getByTestId('story-scene-2')).toHaveAttribute('data-active', 'true')
+  })
+
+  it('RootCauseSection renders ordered prerequisite chain with accessible label and expandable nodes', () => {
+    useAuth.mockReturnValue({ user: null, profile: null, loading: false, isRecoverySession: false })
+    renderLanding()
+
+    const list = screen.getByRole('list', {
+      name: /Prerequisite concept chain from symptom to root cause/i,
+    })
+    expect(list).toBeInTheDocument()
+
+    const chemBtn = within(list).getByRole('button', { name: /Balancing chemical equations/i })
+    expect(chemBtn).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(chemBtn)
+    expect(chemBtn).toHaveAttribute('aria-expanded', 'true')
+    expect(
+      within(chemBtn).getByText(/pick whole-number coefficients/i)
+    ).toBeInTheDocument()
+  })
 })
