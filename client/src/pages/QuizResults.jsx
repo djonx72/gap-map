@@ -1,3 +1,4 @@
+import MathText from '../components/math/MathText.jsx'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import DashboardNav from '../components/dashboard/DashboardNav.jsx'
@@ -402,7 +403,7 @@ export default function QuizResults() {
                 </div>
 
                 <h3 className="font-display text-xl font-medium mb-5 text-ink">
-                  {result.question_text}
+                  <MathText>{result.question_text}</MathText>
                 </h3>
 
                 {/* Your Answer Block */}
@@ -411,7 +412,7 @@ export default function QuizResults() {
                     Your answer
                   </div>
                   <p className="text-base leading-relaxed text-charcoal whitespace-pre-wrap break-words">
-                    {result.student_answer}
+                    <MathText>{result.student_answer}</MathText>
                   </p>
                 </div>
 
@@ -424,7 +425,7 @@ export default function QuizResults() {
                   <div className="rounded-lg p-4 text-sm leading-relaxed bg-sage-light text-sage-dark">
                     <p className="font-semibold mb-1">Nice work on this one.</p>
                     {result.explanation && (
-                      <p className="text-charcoal">{result.explanation}</p>
+                      <p className="text-charcoal"><MathText>{result.explanation}</MathText></p>
                     )}
                   </div>
                 ) : (
@@ -436,7 +437,7 @@ export default function QuizResults() {
                         </h4>
                         {result.root_gap && (
                           <p className="text-sm font-semibold text-ink">
-                            {result.root_gap}
+                            <MathText>{result.root_gap}</MathText>
                           </p>
                         )}
                         {result.concept_name && (
@@ -453,7 +454,7 @@ export default function QuizResults() {
                           Feedback
                         </h4>
                         <p className="text-sm leading-relaxed text-charcoal">
-                          {result.explanation}
+                          <MathText>{result.explanation}</MathText>
                         </p>
                       </div>
                     )}
@@ -463,7 +464,7 @@ export default function QuizResults() {
                         Suggested next step
                       </h4>
                       <p className="text-sm font-medium leading-relaxed text-charcoal">
-                        {getSuggestedNextStep(result)}
+                        <MathText>{getSuggestedNextStep(result)}</MathText>
                       </p>
                     </div>
                   </div>

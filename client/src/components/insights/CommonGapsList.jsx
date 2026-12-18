@@ -3,6 +3,7 @@
  * growing via `transform: scaleX` when scrolled into view.
  */
 import GrowBar from './GrowBar.jsx'
+import MathText from '../math/MathText.jsx'
 
 export default function CommonGapsList({ gaps = [] }) {
   const visible = (gaps ?? []).slice(0, 5)
@@ -28,7 +29,7 @@ export default function CommonGapsList({ gaps = [] }) {
           >
             <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1 sm:gap-4">
               <p className="text-sm font-medium leading-snug text-ink">
-                {gap.root_gap}
+                <MathText>{gap.root_gap}</MathText>
               </p>
               <span className="text-xs font-medium tabular-nums whitespace-nowrap shrink-0 text-slate">
                 {gap.count} {gap.count === 1 ? 'answer' : 'answers'}

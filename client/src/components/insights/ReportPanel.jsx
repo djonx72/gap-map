@@ -1,3 +1,4 @@
+import MathText from '../math/MathText.jsx'
 /**
  * ReportPanel — saved, stale-aware AI class report section.
  *
@@ -378,7 +379,7 @@ export default function ReportPanel({
                     </button>
                   </div>
                   <p className="text-sm leading-relaxed text-charcoal">
-                    {warmupQuestion}
+                    <MathText>{warmupQuestion}</MathText>
                   </p>
                 </div>
               )}

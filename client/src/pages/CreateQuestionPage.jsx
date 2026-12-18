@@ -1,3 +1,4 @@
+import MathPreview, { MathHelp } from '../components/math/MathPreview.jsx'
 /**
  * CreateQuestionPage — dynamic form for creating diagnostic questions.
  */
@@ -263,6 +264,8 @@ export default function CreateQuestionPage() {
               className={`${TEXTAREA_CLASSES} min-h-[100px]`}
               required
             />
+            <MathPreview value={content} />
+            <MathHelp />
           </div>
 
           <div className="mb-8 pt-4 border-t border-border">
@@ -279,6 +282,7 @@ export default function CreateQuestionPage() {
                         onChange={e => setMcqOptions({ ...mcqOptions, [letter]: e.target.value })}
                         required
                       />
+                      <MathPreview value={mcqOptions[letter]} />
                     </div>
                   ))}
                 <div className="mt-2 flex flex-col gap-1.5">
@@ -297,6 +301,7 @@ export default function CreateQuestionPage() {
                       </option>
                     ))}
                   </select>
+                  <MathPreview value={mcqOptions[correctAnswerId]} />
                 </div>
               </div>
             )}
@@ -344,6 +349,7 @@ export default function CreateQuestionPage() {
                 </p>
               </div>
             )}
+              {type !== 'mcq' && <MathPreview value={expectedAnswer} />}
             </div>
           </div>
 

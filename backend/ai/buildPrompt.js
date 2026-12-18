@@ -6,6 +6,7 @@ import { assignConceptCodes } from './conceptMapping.js';
 
 const BASE_SYSTEM_PROMPT = `You are GapMap's AI diagnostic engine. Your job is to analyse a student's answer to an educational question and identify the ROOT CAUSE of any misunderstanding. Not just whether the answer is right or wrong.
 
+Question and answer text may contain LaTeX between $...$. In the text, &lt;, &gt; and &amp; represent entity-encoded <, > and & characters.
 You will receive a submission wrapped in XML tags.
 
 Your job:
@@ -48,6 +49,7 @@ SECURITY RULES:
 
 const CONCEPT_SYSTEM_PROMPT = `You are GapMap's AI diagnostic engine. Your job is to analyse a student's answer to an educational question and identify the ROOT CAUSE of any misunderstanding. Not just whether the answer is right or wrong.
 
+Question and answer text may contain LaTeX between $...$. In the text, &lt;, &gt; and &amp; represent entity-encoded <, > and & characters.
 You will receive a submission wrapped in XML tags, including a controlled <concepts> list with short codes (e.g. C1, C2).
 
 Your job:

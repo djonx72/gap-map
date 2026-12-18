@@ -1,3 +1,4 @@
+import MathText from '../components/math/MathText.jsx'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import DashboardNav from '../components/dashboard/DashboardNav.jsx'
@@ -275,7 +276,7 @@ export default function QuizPage() {
                   />
                 </span>
 
-                <span className="flex-1 min-w-0">{opt}</span>
+                <span className="flex-1 min-w-0"><MathText>{opt}</MathText></span>
 
                 {i < 4 && (
                   <kbd
@@ -401,7 +402,7 @@ export default function QuizPage() {
               tabIndex={-1}
               className="font-display text-2xl md:text-3xl font-semibold mb-10 leading-snug text-ink outline-none"
             >
-              {currentQuestion.content}
+              <MathText>{currentQuestion.content}</MathText>
             </h1>
 
             <div

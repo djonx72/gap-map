@@ -1,3 +1,4 @@
+import MathPreview, { MathHelp } from '../math/MathPreview.jsx'
 /**
  * EditQuestionModal — modal form for editing a question, reusing the creation fields.
  * For used/live questions (flagged on the question or detected via 409), locks type,
@@ -313,6 +314,8 @@ export default function EditQuestionModal({
             disabled={busy}
             className={TEXTAREA_CLASSES}
           />
+          <MathPreview value={content} />
+          <MathHelp />
         </div>
 
         {type === 'mcq' ? (
@@ -320,7 +323,8 @@ export default function EditQuestionModal({
             <span className="text-xs font-medium text-charcoal">Options &amp; correct answer</span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {OPTION_KEYS.map((key) => (
-                <div key={key} className="flex items-center gap-2">
+                <div key={key}>
+                  <div className="flex items-center gap-2">
                   <input
                     type="radio"
                     name="edit-mcq-correct"
@@ -342,9 +346,12 @@ export default function EditQuestionModal({
                     readOnly={locked}
                     className="w-full px-3 py-2 text-sm rounded-lg border border-border-input bg-white text-charcoal outline-none focus:border-amber disabled:bg-paper disabled:text-slate disabled:cursor-not-allowed"
                   />
+                  </div>
+                  <MathPreview value={mcqOptions[key]} />
                 </div>
               ))}
             </div>
+            <MathPreview value={mcqOptions[correctAnswerKey]} />
           </div>
         ) : (
           <div className="flex flex-col gap-1.5">
@@ -361,6 +368,7 @@ export default function EditQuestionModal({
               readOnly={locked}
               className={TEXTAREA_CLASSES}
             />
+            <MathPreview value={expectedAnswer} />
           </div>
         )}
 

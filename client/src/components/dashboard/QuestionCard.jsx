@@ -1,3 +1,4 @@
+import MathText from '../math/MathText.jsx'
 /**
  * QuestionCard — a single question bank row.
  */
@@ -67,7 +68,7 @@ export default function QuestionCard({
           )}
         </div>
         <p className="text-sm leading-relaxed truncate text-charcoal">
-          {contentPreview}
+          <MathText>{contentPreview}</MathText>
         </p>
         {concept_name && (
           <p className="mt-1 text-xs text-slate">
@@ -113,14 +114,14 @@ export default function QuestionCard({
                         >
                           {label}.
                         </span>
-                        <span>{option}</span>
+                        <span><MathText>{option}</MathText></span>
                       </li>
                     )
                   })}
                 </ul>
               ) : (
                 <p className="text-sm leading-relaxed text-charcoal whitespace-pre-wrap break-words">
-                  {correct_answer}
+                  <MathText>{correct_answer}</MathText>
                 </p>
               )}
 
@@ -130,7 +131,7 @@ export default function QuestionCard({
                     Explanation
                   </p>
                   <p className="text-sm leading-relaxed text-charcoal whitespace-pre-wrap break-words">
-                    {explanation}
+                    <MathText>{explanation}</MathText>
                   </p>
                 </div>
               )}
