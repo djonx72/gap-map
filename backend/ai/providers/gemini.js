@@ -5,12 +5,12 @@
 import { buildPrompt } from '../buildPrompt.js';
 import { parseResponse } from '../parseResponse.js';
 
-const DEFAULT_MODEL = 'gemini-3.6-flash';
+const DEFAULT_MODEL = 'gemini-3.8-flash';
 const DEFAULT_TIMEOUT_MS = 30000;
 const DEFAULT_MAX_ATTEMPTS = 3;
 const MIN_ATTEMPTS = 1;
 const MAX_ATTEMPTS = 5;
-const DEFAULT_THINKING_LEVEL = 'minimal';
+const DEFAULT_THINKING_LEVEL = 'low';
 const DEFAULT_BASE_DELAY_MS = 500;
 const MAX_BACKOFF_DELAY_MS = 8000;
 const MAX_RETRY_AFTER_MS = 10000;

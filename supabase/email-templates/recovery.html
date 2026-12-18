@@ -1,0 +1,27 @@
+<!--
+  GapMap password-recovery email template.
+  Paste into: Supabase Dashboard -> Authentication -> Emails -> Reset Password.
+  Subject: Reset your GapMap password
+  Uses only Supabase template variables ({{ .ConfirmationURL }}); inline styles only (email clients).
+-->
+<div style="background:#F6F5F1;padding:32px 16px;font-family:Inter,Arial,sans-serif;color:#26313D;">
+  <div style="max-width:480px;margin:0 auto;background:#FFFFFF;border:1px solid #E3E0D8;border-radius:8px;padding:32px;">
+    <p style="margin:0 0 24px;font-family:Fraunces,Georgia,serif;font-size:22px;color:#16293B;">GapMap</p>
+    <h1 style="margin:0 0 12px;font-family:Fraunces,Georgia,serif;font-size:20px;font-weight:600;color:#16293B;">Reset your password</h1>
+    <p style="margin:0 0 24px;font-size:15px;line-height:1.5;">
+      We received a request to reset the password for your GapMap account. Choose a new password with the button below.
+    </p>
+    <p style="margin:0 0 24px;">
+      <a href="{{ .ConfirmationURL }}"
+         style="display:inline-block;background:#E2963C;color:#16293B;text-decoration:none;font-weight:600;font-size:15px;padding:12px 20px;border-radius:6px;">
+        Choose a new password
+      </a>
+    </p>
+    <p style="margin:0 0 8px;font-size:13px;line-height:1.5;color:#8A94A6;">
+      This link expires soon and can only be used once. If you didn't ask for this, you can ignore this email; your password won't change.
+    </p>
+    <p style="margin:0;font-size:13px;line-height:1.5;color:#8A94A6;word-break:break-all;">
+      Button not working? Copy this link into your browser: {{ .ConfirmationURL }}
+    </p>
+  </div>
+</div>

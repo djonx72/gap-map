@@ -774,7 +774,7 @@ export async function generateClassReport(
   };
 
   const modelUsed = narrative.ai_generated
-    ? (process.env.GEMINI_MODEL || '').trim() || 'gemini-3.6-flash'
+    ? (process.env.GEMINI_MODEL || '').trim() || 'gemini-3.8-flash'
     : null;
 
   const { data: savedRow, error: insertError } = await supabaseAdmin

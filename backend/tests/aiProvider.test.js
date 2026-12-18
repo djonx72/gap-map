@@ -156,7 +156,7 @@ describe('Gemini AI provider (providers/gemini.js)', () => {
 
     const [url, init] = fetchImpl.mock.calls[0];
     expect(url).toBe(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent'
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent'
     );
     expect(url).not.toContain('secret-test-key-123');
     expect(init.headers['x-goog-api-key']).toBe('secret-test-key-123');
@@ -166,7 +166,7 @@ describe('Gemini AI provider (providers/gemini.js)', () => {
       temperature: 0.2,
       maxOutputTokens: 2000,
       responseMimeType: 'application/json',
-      thinkingConfig: { thinkingLevel: 'minimal' },
+      thinkingConfig: { thinkingLevel: 'low' },
     });
 
     const analysed = await provider.analyse(sampleSubmission);
