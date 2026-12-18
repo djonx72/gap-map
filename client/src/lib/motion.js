@@ -13,17 +13,21 @@ function afterFirstPaint() {
     return Promise.resolve()
   }
   return new Promise((resolve) => {
-    window.requestAnimationFrame(() => resolve())
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        setTimeout(resolve, 0)
+      })
+    })
   })
 }
 
 /**
- * Memoised dynamic import of anime.js v4 after first paint.
- * @returns {Promise<typeof import('animejs')>}
+ * Memoised dynamic import of our tree-shaken anime.js v4 subset after first paint.
+ * @returns {Promise<typeof import('./animeBundle.js')>}
  */
 export function loadAnime() {
   if (!animePromise) {
-    animePromise = afterFirstPaint().then(() => import('animejs'))
+    animePromise = afterFirstPaint().then(() => import('./animeBundle.js'))
   }
   return animePromise
 }

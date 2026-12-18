@@ -8,6 +8,7 @@ vi.mock('../hooks/useAuth.js', () => ({
 
 import { useAuth } from '../hooks/useAuth.js'
 import LandingPage from '../pages/LandingPage.jsx'
+import PrivacyPage from '../pages/PrivacyPage.jsx'
 import { getRequestAccessHref, REQUEST_ACCESS_FALLBACK } from '../lib/requestAccess.js'
 
 function renderLanding(initialPath = '/') {
@@ -15,6 +16,7 @@ function renderLanding(initialPath = '/') {
     <MemoryRouter initialEntries={[initialPath]}>
       <Routes>
         <Route path="/" element={<LandingPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
         <Route path="/login" element={<div>Login Page</div>} />
         <Route path="/signup" element={<div>Signup Page</div>} />
         <Route path="/forgot-password" element={<div>Forgot Password Page</div>} />
@@ -86,11 +88,13 @@ describe('LandingPage', () => {
     )
 
     expect(screen.getByRole('heading', { level: 2, name: 'How it works' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 3, name: 'For teachers' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 3, name: 'For students' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: 'Built for the people in the classroom.' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: 'AI-assisted. Teacher-led.' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: 'Common questions.' })).toBeInTheDocument()
     expect(
       screen.getByText('Diagnoses are AI-assisted; teachers stay in charge.')
     ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy')
 
     // Fallback text when pilot request env vars are unset
     expect(screen.getAllByText(REQUEST_ACCESS_FALLBACK).length).toBeGreaterThanOrEqual(1)
@@ -295,5 +299,54 @@ describe('LandingPage', () => {
     expect(
       within(chemBtn).getByText(/pick whole-number coefficients/i)
     ).toBeInTheDocument()
+  })
+
+  it('AudiencesSection switches between Teachers and Students tabs', () => {
+    useAuth.mockReturnValue({ user: null, profile: null, loading: false, isRecoverySession: false })
+    renderLanding()
+
+    const teachersTab = screen.getByRole('tab', { name: 'Teachers' })
+    const studentsTab = screen.getByRole('tab', { name: 'Students' })
+    expect(teachersTab).toHaveAttribute('aria-selected', 'true')
+    expect(
+      screen.getByText('Build a reusable question bank and publish quizzes in minutes.')
+    ).toBeVisible()
+
+    fireEvent.click(studentsTab)
+    expect(studentsTab).toHaveAttribute('aria-selected', 'true')
+    expect(
+      screen.getByText('Join a class with a six-character code and take quizzes on any device.')
+    ).toBeVisible()
+  })
+
+  it('FaqSection operates as a single-open accordion with aria-expanded and aria-controls', () => {
+    useAuth.mockReturnValue({ user: null, profile: null, loading: false, isRecoverySession: false })
+    renderLanding()
+
+    const q1 = screen.getByRole('button', { name: 'How do teachers and students get in?' })
+    const q2 = screen.getByRole('button', { name: "Do students see the AI's notes about them?" })
+
+    expect(q1).toHaveAttribute('aria-expanded', 'true')
+    expect(q1).toHaveAttribute('aria-controls', 'faq-panel-access')
+    expect(q2).toHaveAttribute('aria-expanded', 'false')
+
+    fireEvent.click(q2)
+    expect(q1).toHaveAttribute('aria-expanded', 'false')
+    expect(q2).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('PrivacyPage renders verbatim PRIVACY.md content with sticky table of contents', () => {
+    useAuth.mockReturnValue({ user: null, profile: null, loading: false, isRecoverySession: false })
+    renderLanding('/privacy')
+
+    expect(
+      screen.getByRole('heading', {
+        level: 1,
+        name: /GapMap — Data Retention & Privacy Policy \(Phase 1 Prototype\)/i,
+      })
+    ).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Privacy policy sections' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: '1. Data Minimisation' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: '5. Sub-Processors' })).toBeInTheDocument()
   })
 })

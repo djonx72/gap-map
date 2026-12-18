@@ -76,6 +76,7 @@ export default function HeroHeatmap() {
         const cells = cellRefs.current.filter(Boolean)
         const pctNodes = pctRefs.current.filter(Boolean)
         const targets = HERO_ROWS.flatMap((row) => row.scores)
+        const lastWritten = new Array(targets.length).fill(-1)
         const progressProxy = { t: 0 }
 
         tl = createTimeline({
@@ -90,9 +91,9 @@ export default function HeroHeatmap() {
         tl.add(
           cells,
           {
-            scale: [0.88, 1],
-            duration: 360,
-            delay: stagger(24, { grid: [HERO_CONCEPTS.length, HERO_ROWS.length], from: 'first' }),
+            scale: [0.9, 1],
+            duration: 320,
+            delay: stagger(20, { grid: [HERO_CONCEPTS.length, HERO_ROWS.length], from: 'first' }),
           },
           0
         )
@@ -100,22 +101,22 @@ export default function HeroHeatmap() {
           progressProxy,
           {
             t: [0, 1],
-            duration: 520,
+            duration: 460,
             ease: 'outQuad',
             onUpdate: () => {
               if (cancelled) return
               for (let i = 0; i < pctNodes.length; i++) {
-                const node = pctNodes[i]
-                if (node) {
-                  node.textContent = `${Math.round(targets[i] * progressProxy.t)}%`
+                const val = Math.round(targets[i] * progressProxy.t)
+                if (val !== lastWritten[i]) {
+                  lastWritten[i] = val
+                  pctNodes[i].textContent = `${val}%`
                 }
               }
             },
             onComplete: () => {
               if (cancelled) return
               for (let i = 0; i < pctNodes.length; i++) {
-                const node = pctNodes[i]
-                if (node) node.textContent = `${targets[i]}%`
+                pctNodes[i].textContent = `${targets[i]}%`
               }
             },
           },

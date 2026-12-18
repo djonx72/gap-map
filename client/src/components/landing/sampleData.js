@@ -6,7 +6,7 @@
 export const NAV_LINKS = [
   { id: 'how-it-works', label: 'How it works' },
   { id: 'root-cause', label: 'Root cause' },
-  { id: 'for-schools', label: 'For schools' },
+  { id: 'audiences', label: 'For schools' },
   { id: 'trust', label: 'Trust' },
   { id: 'faq', label: 'FAQ' },
 ]

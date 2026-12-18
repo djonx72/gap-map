@@ -7,6 +7,7 @@ import { ToastProvider, RouteProgressProvider, RouteProgressTrigger } from './co
 import RouteTransitionBoundary from './components/motion/RouteTransitionBoundary.jsx'
 
 const LandingPage          = lazy(() => import('./pages/LandingPage.jsx'))
+const PrivacyPage          = lazy(() => import('./pages/PrivacyPage.jsx'))
 const LoginPage            = lazy(() => import('./pages/LoginPage.jsx'))
 const SignupPage           = lazy(() => import('./pages/SignupPage.jsx'))
 const ForgotPasswordPage   = lazy(() => import('./pages/ForgotPasswordPage.jsx'))
@@ -48,8 +49,9 @@ export default function App() {
           <RouteTransitionBoundary>
             <Suspense fallback={<RouteFallback />}>
               <Routes>
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/login" element={<LoginPage />} />
+                <Route path="/" element={<LandingPage />} />
+                <Route path="/privacy" element={<PrivacyPage />} />
+                <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<SignupPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
