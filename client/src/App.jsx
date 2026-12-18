@@ -4,6 +4,7 @@ import { AuthProvider } from './context/AuthContext.jsx'
 import ProtectedRoute from './components/auth/ProtectedRoute.jsx'
 import Spinner from './components/common/Spinner.jsx'
 
+const LandingPage          = lazy(() => import('./pages/LandingPage.jsx'))
 const LoginPage            = lazy(() => import('./pages/LoginPage.jsx'))
 const SignupPage           = lazy(() => import('./pages/SignupPage.jsx'))
 const ForgotPasswordPage   = lazy(() => import('./pages/ForgotPasswordPage.jsx'))
@@ -38,7 +39,7 @@ export default function App() {
     <AuthProvider>
       <Suspense fallback={<RouteFallback />}>
         <Routes>
-          <Route path="/" element={<Navigate to="/login" replace />} />
+          <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<SignupPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -139,6 +140,7 @@ export default function App() {
               </ProtectedRoute>
             }
           />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>
     </AuthProvider>
