@@ -2,6 +2,7 @@ import supabaseAdmin from '../lib/supabaseAdmin.js';
 import { verifyStudentEnrollment } from './classService.js';
 import { updateStudentProfile } from './studentProfileService.js';
 import { tryGradeLocally } from '../ai/analyseAnswer.js';
+import { getAiHealth } from '../ai/providers/index.js';
 import { isUsableAnalysis } from './insightsCalculations.js';
 import {
   activeQuestionsQuery,
@@ -314,6 +315,8 @@ export const processQuizSubmission = async (studentId, quizId, answers) => {
   };
 };
 
+const DELAYED_JOB_AGE_MS = 60_000;
+
 export const getSubmissionStatus = async (quizId, studentId) => {
   const { data: quiz, error: quizError } = await getActiveQuizById(
     quizId,
@@ -375,6 +378,7 @@ export const getSubmissionStatus = async (quizId, studentId) => {
       failed: 0,
       pending: 0,
       completed: false,
+      delayed: false,
     };
   }
 
@@ -383,7 +387,7 @@ export const getSubmissionStatus = async (quizId, studentId) => {
   const [jobsRes, analysesRes] = await Promise.all([
     supabaseAdmin
       .from('analysis_jobs')
-      .select('submission_id, status')
+      .select('submission_id, status, created_at, updated_at')
       .in('submission_id', submissionIds),
     supabaseAdmin
       .from('ai_analyses')
@@ -407,6 +411,8 @@ export const getSubmissionStatus = async (quizId, studentId) => {
   let done = 0;
   let failed = 0;
   let pending = 0;
+  let hasStalePendingJob = false;
+  const nowMs = Date.now();
 
   for (const sub of submissions) {
     const job = jobBySubId.get(sub.id);
@@ -418,6 +424,10 @@ export const getSubmissionStatus = async (quizId, studentId) => {
       } else {
         // 'pending' or 'processing'
         pending += 1;
+        const jobTimeMs = Date.parse(job.created_at || job.updated_at || '');
+        if (Number.isFinite(jobTimeMs) && nowMs - jobTimeMs >= DELAYED_JOB_AGE_MS) {
+          hasStalePendingJob = true;
+        }
       }
       continue;
     }
@@ -433,6 +443,9 @@ export const getSubmissionStatus = async (quizId, studentId) => {
     }
   }
 
+  const aiHealth = getAiHealth();
+  const delayed = pending > 0 && (hasStalePendingJob || aiHealth.state !== 'ok');
+
   return {
     total,
     submitted,
@@ -440,6 +453,7 @@ export const getSubmissionStatus = async (quizId, studentId) => {
     failed,
     pending,
     completed: submitted > 0 && pending === 0,
+    delayed,
   };
 };
 

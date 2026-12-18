@@ -195,3 +195,47 @@ export const removeStudent = async (req, res, next) => {
     next(err);
   }
 };
+
+export const getAnalysisHealth = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!isValidUUID(id)) {
+      return res.status(400).json({ error: 'Invalid class ID.' });
+    }
+
+    const profile = await profileService.getProfileById(req.user.id);
+    if (!profile) {
+      return res.status(404).json({ error: 'Profile not found.' });
+    }
+    if (profile.role !== 'teacher') {
+      return res.status(403).json({ error: 'Only teachers can view class analysis health.' });
+    }
+
+    const health = await classService.getClassAnalysisHealth(id, req.user.id);
+    res.status(200).json(health);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const retryAnalyses = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!isValidUUID(id)) {
+      return res.status(400).json({ error: 'Invalid class ID.' });
+    }
+
+    const profile = await profileService.getProfileById(req.user.id);
+    if (!profile) {
+      return res.status(404).json({ error: 'Profile not found.' });
+    }
+    if (profile.role !== 'teacher') {
+      return res.status(403).json({ error: 'Only teachers can retry class analyses.' });
+    }
+
+    const result = await classService.retryClassAnalyses(id, req.user.id);
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+};

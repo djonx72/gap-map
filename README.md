@@ -86,8 +86,11 @@ Open `backend/.env` and fill in every `REPLACE_ME` value:
 - `GEMINI_API_KEY` — from [Google AI Studio](https://aistudio.google.com/apikey)
 - `FRONTEND_URL` — `http://localhost:5173` for local development
 - Optional defaults: `NODE_ENV=development`, `PORT=5000`, `BACKEND_URL` (production only)
-- Optional AI provider & Gemini tuning: `AI_PROVIDER` (default `gemini`), `GEMINI_MODEL` (default `gemini-3.8-flash`), `GEMINI_TIMEOUT_MS` (default `30000`), `GEMINI_MAX_ATTEMPTS` (default `3`, clamped `1–5`), `GEMINI_THINKING_LEVEL` (default `low`; set to `""` to omit `thinkingConfig`), `GEMINI_MAX_RPM` (default `0` = unlimited; token-bucket rate limit applied in the analysis worker before each Gemini call — e.g. set to `4` for free-tier testing)
+- Optional AI provider & Gemini tuning: `AI_PROVIDER` (default `gemini`), `GEMINI_MODEL` (default `gemini-3.8-flash`), `GEMINI_TIMEOUT_MS` (default `30000`), `GEMINI_MAX_ATTEMPTS` (default `3`, clamped `1–5`), `GEMINI_THINKING_LEVEL` (default `low`; set to `""` to omit `thinkingConfig`)
+- Optional AI guard & usage-log tuning (defaults in `backend/config/engineConstants.js`): `AI_REQUESTS_PER_MINUTE` (default `60`; `GEMINI_MAX_RPM` still works as a fallback alias), `AI_INTERACTIVE_RESERVE` (default `0.2`), `AI_INTERACTIVE_MAX_WAIT_MS` (default `8000`), `AI_BREAKER_THRESHOLD` (default `5`), `AI_BREAKER_OPEN_MS` (default `60000`), `AI_BREAKER_MAX_OPEN_MS` (default `300000`), `AI_CONFIG_ERROR_PAUSE_MS` (default `300000`), `AI_USAGE_LOG_ENABLED` (default `true`)
 - Optional background analysis worker tuning: `ANALYSIS_WORKER_ENABLED` (default `true`), `ANALYSIS_CONCURRENCY` (default `5`, clamped `1–10`), `ANALYSIS_POLL_INTERVAL_MS` (default `2000`), `ANALYSIS_MAX_ATTEMPTS` (default `3`)
+
+> **AI guard state scope:** The token bucket, 429 cooldown, circuit breaker, config-error pause, and usage-log buffer in `backend/ai/guard/` are **in-process** per Node instance. On multi-instance deployments, each instance maintains its own rate-limit budget and breaker state (effective provider RPM ceiling = `AI_REQUESTS_PER_MINUTE × instance_count`), though `ai_usage_log` rows aggregate into the shared database table.
 
 > **Gemini billing warning:** The Gemini free tier (5 requests/min, 20/day) cannot support a pilot. Enable billing on the Google project and set a budget alert before running a pilot.
 

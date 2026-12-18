@@ -77,3 +77,18 @@ export async function removeStudent({ accessToken, classId, studentId }) {
     }
   )
 }
+
+export async function getClassAnalysisHealth({ accessToken, classId }) {
+  return apiRequest(`/classes/${encodeURIComponent(classId)}/analyses/health`, {
+    accessToken,
+    fallbackError: 'Could not load system health right now.',
+  })
+}
+
+export async function retryClassAnalyses({ accessToken, classId }) {
+  return apiRequest(`/classes/${encodeURIComponent(classId)}/analyses/retry`, {
+    method: 'POST',
+    accessToken,
+    fallbackError: 'Could not retry failed analyses right now.',
+  })
+}

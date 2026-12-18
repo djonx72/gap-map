@@ -4,8 +4,9 @@
  * and the question bank with "View insights" and "Add question" actions.
  */
 import { useState, useEffect, useCallback } from 'react'
-import { useParams, useNavigate, Link } from 'react-router-dom'
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import ClassCodeDisplay from '../components/dashboard/ClassCodeDisplay.jsx'
+import SystemHealthPanel from '../components/dashboard/SystemHealthPanel.jsx'
 import QuestionCard from '../components/dashboard/QuestionCard.jsx'
 import StatusChip from '../components/dashboard/StatusChip.jsx'
 import EmptyState from '../components/dashboard/EmptyState.jsx'
@@ -84,6 +85,7 @@ function formatDueDate(iso) {
 export default function ClassDashboardPage() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const { toast } = useToast()
 
   const [activeTab, setActiveTab] = useState('work')
@@ -328,6 +330,13 @@ export default function ClassDashboardPage() {
             />
           ) : null}
         </section>
+
+        {classData && (
+          <SystemHealthPanel
+            classId={id}
+            initialHashOpen={location.hash === '#system-health'}
+          />
+        )}
 
         <div className="flex items-center">
           <SegmentedControl

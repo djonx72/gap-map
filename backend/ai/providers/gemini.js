@@ -4,6 +4,7 @@
 
 import { buildPrompt } from '../buildPrompt.js';
 import { parseResponse } from '../parseResponse.js';
+import { reportActiveCallUsage } from '../guard/aiGuard.js';
 
 const DEFAULT_MODEL = 'gemini-3.8-flash';
 const DEFAULT_TIMEOUT_MS = 30000;
@@ -131,6 +132,7 @@ export function createGeminiProvider(options = {}) {
 
   const sleepImpl = options.sleep ?? defaultSleep;
   const randomImpl = options.random ?? Math.random;
+  const onUsageImpl = typeof options.onUsage === 'function' ? options.onUsage : null;
 
   const endpointUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     configuredModel
@@ -265,6 +267,25 @@ export function createGeminiProvider(options = {}) {
             attempts: attempt,
           });
         }
+
+        const usageMeta = data?.usageMetadata ?? null;
+        const usageReport = {
+          model: configuredModel,
+          http_status: response.status,
+          attempts: attempt,
+          prompt_tokens:
+            typeof usageMeta?.promptTokenCount === 'number' ? usageMeta.promptTokenCount : null,
+          completion_tokens:
+            typeof usageMeta?.candidatesTokenCount === 'number'
+              ? usageMeta.candidatesTokenCount
+              : null,
+          thinking_tokens:
+            typeof usageMeta?.thoughtsTokenCount === 'number' ? usageMeta.thoughtsTokenCount : null,
+        };
+        if (onUsageImpl) {
+          onUsageImpl(usageReport);
+        }
+        reportActiveCallUsage(usageReport);
 
         return rawText;
       } catch (err) {

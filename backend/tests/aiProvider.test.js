@@ -9,6 +9,7 @@ import {
   ALLOWED_PROVIDERS,
 } from '../ai/providers/index.js';
 import { createGeminiProvider } from '../ai/providers/gemini.js';
+import { createGuardedProvider } from '../ai/guard/aiGuard.js';
 import { analyseAnswer } from '../ai/analyseAnswer.js';
 import { FALLBACK_ROOT_GAP_PREFIX } from '../services/insightsCalculations.js';
 
@@ -442,6 +443,62 @@ describe('Gemini AI provider (providers/gemini.js)', () => {
     expect(loggedText).not.toContain(secretKey);
     expect(loggedText).toContain('[REDACTED]');
     expect(String(loggedArgs[1]).length).toBeLessThanOrEqual(500);
+  });
+
+  it('exposes usageMetadata (prompt/completion/thinking tokens) to the AI guard without changing return shape', async () => {
+    const loggedRows = [];
+    const fetchImpl = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }],
+        usageMetadata: {
+          promptTokenCount: 210,
+          candidatesTokenCount: 45,
+          thoughtsTokenCount: 18,
+        },
+      }),
+    });
+
+    const guarded = createGuardedProvider(
+      createGeminiProvider({
+        apiKey: 'test-key',
+        model: 'gemini-3.8-flash',
+        fetchImpl,
+        sleep: async () => {},
+      }),
+      {
+        usageLogEnabled: true,
+        insertUsageRows: async (rows) => {
+          loggedRows.push(...rows);
+        },
+        logger: { warn: vi.fn(), error: vi.fn() },
+      }
+    );
+
+    const out = await guarded.generateJson('sys', 'user', {
+      priority: 'interactive',
+      feature: 'report',
+      classId: '11111111-1111-4111-8111-111111111111',
+    });
+
+    expect(out).toBe('{"ok":true}');
+    await guarded.flushUsageLog();
+    expect(loggedRows).toHaveLength(1);
+    expect(loggedRows[0]).toMatchObject({
+      feature: 'report',
+      provider: 'gemini',
+      model: 'gemini-3.8-flash',
+      priority: 'interactive',
+      outcome: 'ok',
+      http_status: 200,
+      attempts: 1,
+      prompt_tokens: 210,
+      completion_tokens: 45,
+      thinking_tokens: 18,
+      class_id: '11111111-1111-4111-8111-111111111111',
+    });
   });
 });
 

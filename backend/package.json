@@ -24,6 +24,10 @@
     "test": "vitest run",
     "test:live": "vitest run --config vitest.live.config.js",
     "check:migrations": "node scripts/checkMigrations.mjs",
+    "quality": "node scripts/runQualityHarness.js",
+    "quality:baseline": "node scripts/runQualityHarness.js --save-baseline",
+    "quality:export": "node scripts/runQualityHarness.js --export-csv",
+    "quality:import": "node scripts/runQualityHarness.js --import-csv",
     "start": "node index.js",
     "dev": "nodemon index.js"
   },

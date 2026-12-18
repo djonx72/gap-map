@@ -277,7 +277,11 @@ export default function ClassInsightsPage() {
         />
 
         {pendingCount > 0 && (
-          <PendingAnalysisNotice count={pendingCount} onRetryAnalysis={handleRetryAnalysis} />
+          <PendingAnalysisNotice
+            count={pendingCount}
+            onRetryAnalysis={handleRetryAnalysis}
+            healthHref={`/class/${classId}#system-health`}
+          />
         )}
 
         {overviewEmptyState ? (

@@ -279,6 +279,7 @@ describe('Quizzes routes (/quizzes) and quiz-scoped submissions + insights regre
       failed: 0,
       pending: 0,
       completed: true,
+      delayed: false,
     });
 
     const listRes = await request(app)

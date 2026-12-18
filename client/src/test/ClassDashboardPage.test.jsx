@@ -38,6 +38,13 @@ vi.mock('../services/classApi.js', () => ({
   updateClass: mockUpdateClass,
   deleteClass: mockDeleteClass,
   removeStudent: mockRemoveStudent,
+  getClassAnalysisHealth: vi.fn().mockResolvedValue({
+    counts: { pending: 0, processing: 0, failed: 0 },
+    ai: { state: 'ok', since: null, retryAt: null, consecutiveFailures: 0 },
+    last_error: null,
+    healthy: true,
+  }),
+  retryClassAnalyses: vi.fn().mockResolvedValue({ requeued: 0 }),
 }))
 
 vi.mock('../services/quizApi.js', () => ({

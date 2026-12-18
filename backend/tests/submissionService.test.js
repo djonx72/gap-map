@@ -249,7 +249,7 @@ describe('submissionService (async queue & status)', () => {
       student_id: student.id,
       mode: 'pending',
     });
-    db.makeAnalysisJob({ submission_id: s2.id, status: 'pending' });
+    db.makeAnalysisJob({ submission_id: s2.id, status: 'pending', created_at: new Date().toISOString() });
 
     const status = await getSubmissionStatus(quiz.id, student.id);
     expect(status).toEqual({
@@ -259,6 +259,7 @@ describe('submissionService (async queue & status)', () => {
       failed: 0,
       pending: 1,
       completed: false,
+      delayed: false,
     });
 
     const results = await getStudentQuizResults(quiz.id, student.id);

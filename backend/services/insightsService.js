@@ -758,6 +758,8 @@ export async function generateClassReport(
     subject: dataset.class.subject,
     candidates: plan.candidates,
     anonymousStudents,
+    classId: dataset.class?.id ?? classId,
+    schoolId: dataset.class?.school_id ?? null,
   });
 
   // Store label -> student_id (IDs only, never student names) in content JSONB

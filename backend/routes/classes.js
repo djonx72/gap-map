@@ -14,6 +14,8 @@ export const ROUTE_MANIFEST = [
   { method: 'patch', path: '/:id' },
   { method: 'delete', path: '/:id' },
   { method: 'delete', path: '/:id/students/:studentId' },
+  { method: 'get', path: '/:id/analyses/health' },
+  { method: 'post', path: '/:id/analyses/retry' },
 ];
 
 router.use(verifyToken);
@@ -530,5 +532,162 @@ router.delete('/:id', writeLimiter, classController.deleteClass);
  *               $ref: '#/components/schemas/ErrorResponse'
  */
 router.delete('/:id/students/:studentId', writeLimiter, classController.removeStudent);
+
+/**
+ * @swagger
+ * /classes/{id}/analyses/health:
+ *   get:
+ *     summary: Get analysis queue and AI service health for a class (owning teacher only)
+ *     description: >
+ *       Returns counts of pending, processing, and failed analysis jobs for the class's
+ *       active questions, the current in-process AI guard state (`ok`, `cooldown`, `open`,
+ *       or `config_error`), the latest sanitized error code/reason (never student content),
+ *       and a `healthy` boolean. Rate limiter: global `generalLimiter` only.
+ *     tags: [Classes]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: Class analysis health snapshot.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 counts:
+ *                   type: object
+ *                   properties:
+ *                     pending:
+ *                       type: integer
+ *                     processing:
+ *                       type: integer
+ *                     failed:
+ *                       type: integer
+ *                 ai:
+ *                   type: object
+ *                   properties:
+ *                     state:
+ *                       type: string
+ *                       enum: [ok, cooldown, open, config_error]
+ *                     since:
+ *                       type: string
+ *                       nullable: true
+ *                     retryAt:
+ *                       type: string
+ *                       nullable: true
+ *                     consecutiveFailures:
+ *                       type: integer
+ *                 last_error:
+ *                   type: string
+ *                   nullable: true
+ *                 healthy:
+ *                   type: boolean
+ *       400:
+ *         description: Invalid class ID.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: Caller is not the owning teacher.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Profile not found.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+router.get('/:id/analyses/health', classController.getAnalysisHealth);
+
+/**
+ * @swagger
+ * /classes/{id}/analyses/retry:
+ *   post:
+ *     summary: Requeue all failed analysis jobs for a class (owning teacher only)
+ *     description: >
+ *       Resets failed `analysis_jobs` belonging to the class's active questions and quizzes
+ *       back to `pending` with `attempts = 0` so the background worker retries them automatically.
+ *       Rate limiter: `writeLimiter` (30 req / 15 min / user ID) plus global `generalLimiter`.
+ *     tags: [Classes]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: Number of failed analysis jobs requeued.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 requeued:
+ *                   type: integer
+ *       400:
+ *         description: Invalid class ID.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: Caller is not the owning teacher.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Profile not found.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       429:
+ *         description: Write rate limit exceeded (writeLimiter).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+router.post('/:id/analyses/retry', writeLimiter, classController.retryAnalyses);
 
 export default router;

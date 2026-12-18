@@ -29,13 +29,15 @@
  */
 
 import { createGeminiProvider } from './gemini.js';
+import { createGuardedProvider } from '../guard/aiGuard.js';
+export { AiBusyError, AiUnavailableError } from '../guard/aiErrors.js';
 
 export const ALLOWED_PROVIDERS = Object.freeze(['gemini']);
 
 let cachedProvider = null;
 
 /**
- * Returns the cached AI provider selected by `process.env.AI_PROVIDER`
+ * Returns the cached guarded AI provider selected by `process.env.AI_PROVIDER`
  * (defaults to `'gemini'`). Throws if `AI_PROVIDER` is set to an unknown value.
  *
  * @returns {AiProvider}
@@ -52,7 +54,9 @@ export function getProvider() {
       : String(raw).trim().toLowerCase();
 
   if (providerName === 'gemini') {
-    cachedProvider = createGeminiProvider();
+    cachedProvider = createGuardedProvider(createGeminiProvider(), {
+      defaultModel: (process.env.GEMINI_MODEL || '').trim() || 'gemini-3.8-flash',
+    });
     return cachedProvider;
   }
 
@@ -62,8 +66,37 @@ export function getProvider() {
 }
 
 /**
+ * Returns the current in-process AI guard health snapshot without
+ * instantiating a new provider if none has been created yet.
+ */
+export function getAiHealth() {
+  if (!cachedProvider || typeof cachedProvider.getHealth !== 'function') {
+    return {
+      state: 'ok',
+      since: null,
+      retryAt: null,
+      consecutiveFailures: 0,
+    };
+  }
+  return cachedProvider.getHealth();
+}
+
+/**
+ * Flushes any buffered AI usage log rows (best-effort, never throws).
+ */
+export async function flushAiUsageLog() {
+  if (!cachedProvider || typeof cachedProvider.flushUsageLog !== 'function') {
+    return { flushed: 0, dropped: 0 };
+  }
+  return cachedProvider.flushUsageLog();
+}
+
+/**
  * Clears the cached provider instance. Intended for unit/integration tests.
  */
 export function resetProviderForTests() {
+  if (cachedProvider && typeof cachedProvider.flushUsageLog === 'function') {
+    // Discard/flush timer cleanup not needed if usage logger is unref'd
+  }
   cachedProvider = null;
 }
