@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, act, fireEvent, within } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 
 vi.mock('../hooks/useAuth.js', () => ({
@@ -8,6 +8,7 @@ vi.mock('../hooks/useAuth.js', () => ({
 
 import { useAuth } from '../hooks/useAuth.js'
 import LandingPage from '../pages/LandingPage.jsx'
+import { getRequestAccessHref, REQUEST_ACCESS_FALLBACK } from '../lib/requestAccess.js'
 
 function renderLanding(initialPath = '/') {
   return render(
@@ -16,6 +17,7 @@ function renderLanding(initialPath = '/') {
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<div>Login Page</div>} />
         <Route path="/signup" element={<div>Signup Page</div>} />
+        <Route path="/forgot-password" element={<div>Forgot Password Page</div>} />
         <Route path="/teacher-dashboard" element={<div>Teacher Dashboard</div>} />
         <Route path="/student-dashboard" element={<div>Student Dashboard</div>} />
         <Route path="/reset-password" element={<div>Reset Password Page</div>} />
@@ -24,12 +26,46 @@ function renderLanding(initialPath = '/') {
   )
 }
 
-describe('LandingPage', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
+describe('getRequestAccessHref', () => {
+  it('returns VITE_PILOT_REQUEST_URL when set (taking precedence over email)', () => {
+    expect(
+      getRequestAccessHref({
+        VITE_PILOT_REQUEST_URL: 'https://gapmap.school/pilot',
+        VITE_CONTACT_EMAIL: 'hello@gapmap.school',
+      })
+    ).toBe('https://gapmap.school/pilot')
   })
 
-  it('renders public landing page with one h1, landmarks, CTAs to /signup and /login, and zero console errors', () => {
+  it('falls back to mailto when only VITE_CONTACT_EMAIL is set', () => {
+    expect(
+      getRequestAccessHref({
+        VITE_PILOT_REQUEST_URL: '   ',
+        VITE_CONTACT_EMAIL: 'pilot@gapmap.school',
+      })
+    ).toBe('mailto:pilot@gapmap.school?subject=GapMap%20pilot%20access%20request')
+  })
+
+  it('returns null when neither env var is set', () => {
+    expect(getRequestAccessHref({})).toBeNull()
+    expect(
+      getRequestAccessHref({ VITE_PILOT_REQUEST_URL: '', VITE_CONTACT_EMAIL: '  ' })
+    ).toBeNull()
+  })
+})
+
+describe('LandingPage', () => {
+  const OriginalIO = globalThis.IntersectionObserver
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    document.body.style.overflow = ''
+  })
+
+  afterEach(() => {
+    globalThis.IntersectionObserver = OriginalIO
+  })
+
+  it('renders public landing page with one h1, landmarks, CTAs to /signup and /login, fallback text, and zero console errors', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     useAuth.mockReturnValue({ user: null, profile: null, loading: false, isRecoverySession: false })
 
@@ -56,10 +92,13 @@ describe('LandingPage', () => {
       screen.getByText('Diagnoses are AI-assisted; teachers stay in charge.')
     ).toBeInTheDocument()
 
+    // Fallback text when pilot request env vars are unset
+    expect(screen.getAllByText(REQUEST_ACCESS_FALLBACK).length).toBeGreaterThanOrEqual(1)
+
     const signUpLinks = screen.getAllByRole('link', { name: 'Sign up' })
     const logInLinks = screen.getAllByRole('link', { name: 'Log in' })
-    expect(signUpLinks.length).toBeGreaterThanOrEqual(2)
-    expect(logInLinks.length).toBeGreaterThanOrEqual(2)
+    expect(signUpLinks.length).toBeGreaterThanOrEqual(3)
+    expect(logInLinks.length).toBeGreaterThanOrEqual(3)
     for (const link of signUpLinks) {
       expect(link).toHaveAttribute('href', '/signup')
     }
@@ -69,6 +108,66 @@ describe('LandingPage', () => {
 
     expect(errorSpy).not.toHaveBeenCalled()
     errorSpy.mockRestore()
+  })
+
+  it('toggles nav scrolled state class when the top sentinel leaves the viewport', () => {
+    const observers = []
+    globalThis.IntersectionObserver = class {
+      constructor(cb) {
+        this.cb = cb
+        this.targets = []
+        observers.push(this)
+      }
+      observe(el) {
+        this.targets.push(el)
+      }
+      disconnect() {}
+    }
+
+    useAuth.mockReturnValue({ user: null, profile: null, loading: false, isRecoverySession: false })
+    renderLanding()
+
+    const header = screen.getByRole('banner')
+    expect(header).not.toHaveClass('gm-nav--scrolled')
+    expect(header).toHaveAttribute('data-scrolled', 'false')
+
+    const sentinel = screen.getByTestId('nav-scroll-sentinel')
+    const navObserver = observers.find((obs) => obs.targets.includes(sentinel))
+    expect(navObserver).toBeDefined()
+
+    act(() => {
+      navObserver.cb([{ target: sentinel, isIntersecting: false }])
+    })
+    expect(header).toHaveClass('gm-nav--scrolled')
+    expect(header).toHaveAttribute('data-scrolled', 'true')
+
+    act(() => {
+      navObserver.cb([{ target: sentinel, isIntersecting: true }])
+    })
+    expect(header).not.toHaveClass('gm-nav--scrolled')
+  })
+
+  it('opens mobile menu sheet with focus trap, closes on Escape, and restores focus to trigger', () => {
+    useAuth.mockReturnValue({ user: null, profile: null, loading: false, isRecoverySession: false })
+    renderLanding()
+
+    const menuButton = screen.getByRole('button', { name: 'Open menu' })
+    menuButton.focus()
+    fireEvent.click(menuButton)
+
+    const sheet = screen.getByRole('dialog', { name: 'Menu' })
+    expect(sheet).toBeInTheDocument()
+    expect(sheet).toHaveAttribute('data-variant', 'sheet')
+    expect(within(sheet).getByRole('link', { name: 'How it works' })).toBeInTheDocument()
+    expect(within(sheet).getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', '/signup')
+
+    // Focus moved inside the sheet
+    expect(sheet.contains(document.activeElement)).toBe(true)
+
+    // Escape closes and restores focus to trigger button
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Menu' })).not.toBeInTheDocument()
+    expect(document.activeElement).toBe(menuButton)
   })
 
   it('does not flash the landing page while AuthContext is loading', () => {

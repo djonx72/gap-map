@@ -108,6 +108,8 @@ Open `client/.env` and fill in:
 - `VITE_SUPABASE_URL` — your Supabase project URL
 - `VITE_SUPABASE_PUBLISHABLE_KEY` — your Supabase publishable/anon key
 - `VITE_API_BASE_URL` — `http://localhost:5000` (no trailing slash)
+- `VITE_PILOT_REQUEST_URL` *(optional)* — external URL for "Request pilot access" links on the landing page
+- `VITE_CONTACT_EMAIL` *(optional)* — contact email used as a `mailto:` fallback for "Request pilot access" when `VITE_PILOT_REQUEST_URL` is unset
 
 ## Running Locally
 
