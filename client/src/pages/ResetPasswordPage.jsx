@@ -7,11 +7,13 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff } from 'lucide-react'
 import AuthLayout from '../components/auth/AuthLayout.jsx'
 import FormField from '../components/auth/FormField.jsx'
+import PasswordStrengthMeter from '../components/auth/PasswordStrengthMeter.jsx'
 import AuthButton from '../components/auth/AuthButton.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import Spinner from '../components/common/Spinner.jsx'
 import supabase from '../lib/supabaseClient.js'
 import { useAuth } from '../hooks/useAuth.js'
+import { useReducedMotion } from '../hooks/useReducedMotion.js'
 import { validatePassword, PASSWORD_HELPER_TEXT } from '../lib/passwordRules.js'
 
 const EXPIRED_LINK_MESSAGE =
@@ -45,6 +47,7 @@ function hasRecoveryTypeInHash() {
 
 export default function ResetPasswordPage() {
   const navigate = useNavigate()
+  const reduced = useReducedMotion()
   const { isRecoverySession, logout } = useAuth()
 
   const [checkingSession, setCheckingSession] = useState(true)
@@ -56,8 +59,16 @@ export default function ResetPasswordPage() {
   const [showPw, setShowPw]                   = useState(false)
   const [showConfirmPw, setShowConfirmPw]     = useState(false)
   const [loading, setLoading]                 = useState(false)
+  const [buttonStatus, setButtonStatus]       = useState('idle')
+  const [shaking, setShaking]                 = useState(false)
   const [errors, setErrors]                   = useState({})
   const [formError, setFormError]             = useState('')
+
+  function triggerShake() {
+    if (reduced) return
+    setShaking(false)
+    requestAnimationFrame(() => setShaking(true))
+  }
 
   useEffect(() => {
     let active = true
@@ -117,6 +128,7 @@ export default function ResetPasswordPage() {
   async function handleSubmit(e) {
     e.preventDefault()
     setFormError('')
+    setButtonStatus('idle')
 
     const errs = {}
     const pwErr = validatePassword(password)
@@ -127,6 +139,7 @@ export default function ResetPasswordPage() {
 
     if (Object.keys(errs).length > 0) {
       setErrors(errs)
+      triggerShake()
       return
     }
 
@@ -145,10 +158,17 @@ export default function ResetPasswordPage() {
         }
         setFormError(updateError.message || 'Could not update your password. Please try again.')
         setLoading(false)
+        triggerShake()
         return
       }
 
       await logout()
+
+      setLoading(false)
+      setButtonStatus('success')
+      if (!reduced) {
+        await new Promise((r) => setTimeout(r, 350))
+      }
 
       navigate('/login', {
         replace: true,
@@ -159,6 +179,7 @@ export default function ResetPasswordPage() {
     } catch {
       setFormError('Network error while updating your password. Please check your connection and try again.')
       setLoading(false)
+      triggerShake()
     }
   }
 
@@ -170,7 +191,7 @@ export default function ResetPasswordPage() {
       footer={
         <Link
           to="/login"
-          className="font-medium text-amber hover:text-amber-hover transition-colors duration-150"
+          className="link-slide font-medium text-amber hover:text-amber-hover transition-colors duration-150"
         >
           Back to log in
         </Link>
@@ -186,7 +207,8 @@ export default function ResetPasswordPage() {
           <ErrorBanner>{linkError || EXPIRED_LINK_MESSAGE}</ErrorBanner>
           <Link
             to="/forgot-password"
-            className="w-full flex items-center justify-center px-5 py-3 rounded-lg text-sm font-semibold bg-amber hover:bg-amber-hover text-white transition-all duration-150"
+            data-surface="amber"
+            className="press w-full flex items-center justify-center px-5 py-3 rounded-lg text-sm font-semibold bg-amber hover:bg-amber-hover text-white transition-colors duration-150"
           >
             Request a new reset link
           </Link>
@@ -195,30 +217,39 @@ export default function ResetPasswordPage() {
         <>
           {formError && <ErrorBanner className="mb-5">{formError}</ErrorBanner>}
 
-          <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
-            <FormField
-              id="reset-password"
-              label="New password"
-              type={showPw ? 'text' : 'password'}
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              placeholder="At least 8 characters"
-              autoComplete="new-password"
-              helperText={PASSWORD_HELPER_TEXT}
-              required
-              disabled={loading}
-              error={errors.password}
-            >
-              <button
-                type="button"
-                id="btn-reset-toggle-password"
-                onClick={() => setShowPw(v => !v)}
-                aria-label={showPw ? 'Hide password' : 'Show password'}
-                className="cursor-pointer text-slate hover:text-charcoal transition-colors duration-150"
+          <form
+            onSubmit={handleSubmit}
+            noValidate
+            onAnimationEnd={() => setShaking(false)}
+            className={`flex flex-col gap-5 ${shaking ? 'gm-form-shake' : ''}`.trim()}
+          >
+            <div className="flex flex-col gap-2">
+              <FormField
+                id="reset-password"
+                label="New password"
+                type={showPw ? 'text' : 'password'}
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                placeholder="At least 8 characters"
+                autoComplete="new-password"
+                helperText={PASSWORD_HELPER_TEXT}
+                required
+                disabled={loading}
+                error={errors.password}
               >
-                {showPw ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
-              </button>
-            </FormField>
+                <button
+                  type="button"
+                  id="btn-reset-toggle-password"
+                  onClick={() => setShowPw(v => !v)}
+                  aria-label={showPw ? 'Hide password' : 'Show password'}
+                  className="press p-1 rounded cursor-pointer text-slate hover:text-charcoal transition-colors duration-150"
+                >
+                  {showPw ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+                </button>
+              </FormField>
+
+              <PasswordStrengthMeter password={password} />
+            </div>
 
             <FormField
               id="reset-confirm-password"
@@ -237,14 +268,14 @@ export default function ResetPasswordPage() {
                 id="btn-reset-toggle-confirm-password"
                 onClick={() => setShowConfirmPw(v => !v)}
                 aria-label={showConfirmPw ? 'Hide confirm password' : 'Show confirm password'}
-                className="cursor-pointer text-slate hover:text-charcoal transition-colors duration-150"
+                className="press p-1 rounded cursor-pointer text-slate hover:text-charcoal transition-colors duration-150"
               >
                 {showConfirmPw ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
               </button>
             </FormField>
 
             <div className="pt-1">
-              <AuthButton loading={loading}>
+              <AuthButton loading={loading} status={buttonStatus}>
                 {loading ? 'Updating password…' : 'Update password'}
               </AuthButton>
             </div>
