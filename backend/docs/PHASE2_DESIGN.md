@@ -61,7 +61,7 @@
 - 'Closed in a window' compares state as of window start vs now. Class series are weekly buckets (max 26) averaging students whose confidence at that time meets MIN_CONFIDENCE_FOR_LEVEL.
 - With fewer than MIN_MEASUREMENTS points the API returns enough_data:false.
 
-## 8. Constants (backend/config/phase2Constants.js)
+## 8. Constants (backend/config/engineConstants.js)
 SOURCE_WEIGHT { quiz: 1, diagnostic: 1.5, practice: 0.4 }; SESSION_FULL_WEIGHT_ANSWERS 3; EVIDENCE_DECAY 0.8; CONFIDENCE_FULL_WEIGHT 3; MIN_CONFIDENCE_FOR_LEVEL 0.5; HINT_CREDIT 0.5; LEVEL { strong: 0.8, developing: 0.5 }; GAP_FROM_BELOW 0.5; GAP_CLOSED_AT_LEAST 0.7; TREND_DELTA 0.1; MIN_MEASUREMENTS 2; DIAG_MAX_QUESTIONS 6; DIAG_MAX_DEPTH 3; DIAG_MAX_PER_LEVEL 3; DIAG_MAX_OFFERED 3; DIAG_SESSIONS_PER_DAY 6; PRACTICE_QUESTIONS 5; PRACTICE_SESSIONS_PER_DAY 10; POOL_TARGET_VERIFIED_PER_CONCEPT 6; POOL_FLAG_AFTER_REPORTS 2; AI env defaults: AI_REQUESTS_PER_MINUTE 60, AI_INTERACTIVE_RESERVE 0.2, AI_INTERACTIVE_MAX_WAIT_MS 8000, AI_BREAKER_THRESHOLD 5, AI_BREAKER_OPEN_MS 60000, AI_BREAKER_MAX_OPEN_MS 300000, AI_CONFIG_ERROR_PAUSE_MS 300000.
 
 ## 9. Privacy
