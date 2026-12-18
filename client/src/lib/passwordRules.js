@@ -16,6 +16,17 @@ export const PASSWORD_HELPER_TEXT =
   'At least 8 characters, including uppercase, lowercase, a number, and a special character.'
 
 /**
+ * Shared rule list matching validatePassword() 1-to-1 (used by PasswordStrengthMeter).
+ */
+export const PASSWORD_RULES = [
+  { id: 'length', label: '8+ characters', test: (pw) => Boolean(pw && pw.length >= PASSWORD_MIN_LENGTH) },
+  { id: 'upper', label: 'Uppercase letter', test: (pw) => /[A-Z]/.test(pw || '') },
+  { id: 'lower', label: 'Lowercase letter', test: (pw) => /[a-z]/.test(pw || '') },
+  { id: 'number', label: 'Number', test: (pw) => /[0-9]/.test(pw || '') },
+  { id: 'special', label: 'Special character', test: (pw) => /[^A-Za-z0-9]/.test(pw || '') },
+]
+
+/**
  * Validates a candidate password against GapMap's password rules.
  * Returns an empty string when valid, or a user-facing error message when invalid.
  *

@@ -3,6 +3,7 @@
  */
 import SignaturePanel from './SignaturePanel.jsx'
 import GapMapLogo from '../common/GapMapLogo.jsx'
+import '../../styles/auth.css'
 
 export default function AuthLayout({
   title,
@@ -25,11 +26,11 @@ export default function AuthLayout({
           aria-label={ariaLabel}
         >
           <div className="w-full max-w-sm mx-auto">
-            <div className="hidden md:block mb-10">
+            <div className="gm-auth-rise hidden md:block mb-10" style={{ '--i': 0 }}>
               <GapMapLogo size="md" />
             </div>
 
-            <div className="mb-8">
+            <div className="gm-auth-rise mb-8" style={{ '--i': 1 }}>
               <h1 className="font-display text-4xl font-semibold leading-tight mb-2 text-ink">
                 {title}
               </h1>
@@ -40,10 +41,12 @@ export default function AuthLayout({
               )}
             </div>
 
-            {children}
+            <div className="gm-auth-rise" style={{ '--i': 2 }}>
+              {children}
+            </div>
 
             {footer && (
-              <div className="mt-6 text-sm text-center text-slate">
+              <div className="gm-auth-rise mt-6 text-sm text-center text-slate" style={{ '--i': 3 }}>
                 {footer}
               </div>
             )}

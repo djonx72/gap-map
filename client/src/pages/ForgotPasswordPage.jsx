@@ -13,6 +13,8 @@ import AuthLayout from '../components/auth/AuthLayout.jsx'
 import FormField from '../components/auth/FormField.jsx'
 import AuthButton from '../components/auth/AuthButton.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
+import { useToast } from '../components/feedback/index.js'
+import { useReducedMotion } from '../hooks/useReducedMotion.js'
 import supabase from '../lib/supabaseClient.js'
 
 const COOLDOWN_SECONDS = 30
@@ -27,11 +29,15 @@ function isRateLimitError(err) {
 }
 
 export default function ForgotPasswordPage() {
-  const [email, setEmail]         = useState('')
-  const [loading, setLoading]     = useState(false)
-  const [error, setError]         = useState('')
-  const [notice, setNotice]       = useState('')
-  const [cooldown, setCooldown]   = useState(0)
+  const { toast } = useToast()
+  const reduced = useReducedMotion()
+  const [email, setEmail]               = useState('')
+  const [loading, setLoading]           = useState(false)
+  const [buttonStatus, setButtonStatus] = useState('idle')
+  const [shaking, setShaking]           = useState(false)
+  const [error, setError]               = useState('')
+  const [notice, setNotice]             = useState('')
+  const [cooldown, setCooldown]         = useState(0)
 
   useEffect(() => {
     if (cooldown <= 0) return undefined
@@ -41,16 +47,24 @@ export default function ForgotPasswordPage() {
     return () => clearInterval(timer)
   }, [cooldown])
 
+  function triggerShake() {
+    if (reduced) return
+    setShaking(false)
+    requestAnimationFrame(() => setShaking(true))
+  }
+
   async function handleSubmit(e) {
     e.preventDefault()
     if (loading || cooldown > 0) return
 
     setError('')
     setNotice('')
+    setButtonStatus('idle')
 
     const trimmedEmail = email.trim()
     if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       setError('Please enter a valid email address.')
+      triggerShake()
       return
     }
 
@@ -66,18 +80,24 @@ export default function ForgotPasswordPage() {
 
       if (isRateLimitError(resetError)) {
         setError(RATE_LIMIT_MESSAGE)
+        triggerShake()
         return
       }
 
       // Never reveal whether an email exists or disclose non-rate-limit auth errors
       setNotice(NEUTRAL_SUCCESS_MESSAGE)
+      setButtonStatus('success')
+      toast.info('Check your email', { description: NEUTRAL_SUCCESS_MESSAGE })
       setCooldown(COOLDOWN_SECONDS)
     } catch (err) {
       if (isRateLimitError(err)) {
         setError(RATE_LIMIT_MESSAGE)
+        triggerShake()
         return
       }
       setNotice(NEUTRAL_SUCCESS_MESSAGE)
+      setButtonStatus('success')
+      toast.info('Check your email', { description: NEUTRAL_SUCCESS_MESSAGE })
       setCooldown(COOLDOWN_SECONDS)
     } finally {
       setLoading(false)
@@ -94,7 +114,7 @@ export default function ForgotPasswordPage() {
           Remembered your password?{' '}
           <Link
             to="/login"
-            className="font-medium text-amber hover:text-amber-hover transition-colors duration-150"
+            className="link-slide font-medium text-amber hover:text-amber-hover transition-colors duration-150"
           >
             Back to log in
           </Link>
@@ -113,7 +133,12 @@ export default function ForgotPasswordPage() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
+      <form
+        onSubmit={handleSubmit}
+        noValidate
+        onAnimationEnd={() => setShaking(false)}
+        className={`flex flex-col gap-5 ${shaking ? 'gm-form-shake' : ''}`.trim()}
+      >
         <FormField
           id="forgot-email"
           label="Email"
@@ -127,7 +152,7 @@ export default function ForgotPasswordPage() {
         />
 
         <div className="pt-1">
-          <AuthButton loading={loading} disabled={cooldown > 0}>
+          <AuthButton loading={loading} status={buttonStatus} disabled={cooldown > 0}>
             {loading
               ? 'Sending reset link…'
               : cooldown > 0

@@ -1,35 +1,46 @@
 /**
  * LoginPage — split-screen auth layout.
  */
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { Eye, EyeOff } from 'lucide-react'
 import AuthLayout from '../components/auth/AuthLayout.jsx'
 import FormField from '../components/auth/FormField.jsx'
 import AuthButton from '../components/auth/AuthButton.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
+import { useToast } from '../components/feedback/index.js'
 import supabase from '../lib/supabaseClient.js'
 import { useAuth } from '../hooks/useAuth.js'
+import { useReducedMotion } from '../hooks/useReducedMotion.js'
 import { getDashboardPathForRole } from '../utils/validation.js'
 
 export default function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
+  const { toast } = useToast()
+  const reduced = useReducedMotion()
   const { user, profile, loading: authLoading, isRecoverySession, reloadProfile } = useAuth()
   const [statusMessage] = useState(() => location.state?.message || '')
+  const toastedStatusRef = useRef(false)
 
-  const [email, setEmail]       = useState('')
-  const [password, setPassword] = useState('')
-  const [showPw, setShowPw]     = useState(false)
-  const [loading, setLoading]   = useState(false)
-  const [error, setError]       = useState('')
+  const [email, setEmail]               = useState('')
+  const [password, setPassword]         = useState('')
+  const [showPw, setShowPw]             = useState(false)
+  const [loading, setLoading]           = useState(false)
+  const [buttonStatus, setButtonStatus] = useState('idle')
+  const [shaking, setShaking]           = useState(false)
+  const [error, setError]               = useState('')
 
-  // Clear one-time route-state message from browser history so refresh doesn't repeat it
+  // Show post-reset login confirmation as a toast once and clear route state
   useEffect(() => {
+    if (statusMessage && !toastedStatusRef.current) {
+      toastedStatusRef.current = true
+      toast.success(statusMessage)
+    }
     if (location.state?.message) {
       navigate(location.pathname, { replace: true, state: null })
     }
-  }, [location.pathname, location.state, navigate])
+  }, [statusMessage, location.pathname, location.state, navigate, toast])
 
   // Redirect already-authenticated users with a valid profile straight to their dashboard
   useEffect(() => {
@@ -41,12 +52,20 @@ export default function LoginPage() {
     }
   }, [authLoading, isRecoverySession, user, profile, navigate])
 
+  function triggerShake() {
+    if (reduced) return
+    setShaking(false)
+    requestAnimationFrame(() => setShaking(true))
+  }
+
   async function handleSubmit(e) {
     e.preventDefault()
     setError('')
+    setButtonStatus('idle')
 
     if (!email.trim() || !password) {
       setError('Please enter your email and password.')
+      triggerShake()
       return
     }
 
@@ -60,6 +79,7 @@ export default function LoginPage() {
     if (signInError) {
       setError('Invalid email or password.')
       setLoading(false)
+      triggerShake()
       return
     }
 
@@ -70,9 +90,15 @@ export default function LoginPage() {
         'Your account profile is incomplete. Please contact your school administrator or sign up again.'
       )
       setLoading(false)
+      triggerShake()
       return
     }
 
+    setLoading(false)
+    setButtonStatus('success')
+    if (!reduced) {
+      await new Promise((r) => setTimeout(r, 350))
+    }
     navigate(getDashboardPathForRole(loadedProfile.role), { replace: true })
   }
 
@@ -86,7 +112,7 @@ export default function LoginPage() {
           New to GapMap?{' '}
           <Link
             to="/signup"
-            className="font-medium text-amber hover:text-amber-hover transition-colors duration-150"
+            className="link-slide font-medium text-amber hover:text-amber-hover transition-colors duration-150"
           >
             Create an account
           </Link>
@@ -105,7 +131,12 @@ export default function LoginPage() {
 
       {error && <ErrorBanner className="mb-5">{error}</ErrorBanner>}
 
-      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
+      <form
+        onSubmit={handleSubmit}
+        noValidate
+        onAnimationEnd={() => setShaking(false)}
+        className={`flex flex-col gap-5 ${shaking ? 'gm-form-shake' : ''}`.trim()}
+      >
         <FormField
           id="login-email"
           label="Email"
@@ -132,7 +163,7 @@ export default function LoginPage() {
             id="btn-toggle-password"
             onClick={() => setShowPw(v => !v)}
             aria-label={showPw ? 'Hide password' : 'Show password'}
-            className="cursor-pointer text-slate hover:text-charcoal transition-colors duration-150"
+            className="press p-1 rounded cursor-pointer text-slate hover:text-charcoal transition-colors duration-150"
           >
             {showPw ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
           </button>
@@ -141,14 +172,14 @@ export default function LoginPage() {
         <div className="flex justify-end -mt-2">
           <Link
             to="/forgot-password"
-            className="text-xs font-medium text-slate hover:text-amber transition-colors duration-150"
+            className="link-slide text-xs font-medium text-slate hover:text-amber transition-colors duration-150"
           >
             Forgot password?
           </Link>
         </div>
 
         <div className="pt-1">
-          <AuthButton loading={loading}>
+          <AuthButton loading={loading} status={buttonStatus}>
             {loading ? 'Logging in…' : 'Log in'}
           </AuthButton>
         </div>
