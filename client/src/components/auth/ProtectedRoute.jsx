@@ -19,7 +19,7 @@ import Spinner from '../common/Spinner.jsx'
 import { getDashboardPathForRole } from '../../utils/validation.js'
 
 export default function ProtectedRoute({ children, allowedRole }) {
-  const { user, profile, loading } = useAuth()
+  const { user, profile, loading, isRecoverySession } = useAuth()
 
   if (loading) {
     return (
@@ -31,6 +31,11 @@ export default function ProtectedRoute({ children, allowedRole }) {
         <Spinner color="amber" size={28} />
       </div>
     )
+  }
+
+  // A password-recovery session cannot enter protected routes until the user sets a new password
+  if (isRecoverySession) {
+    return <Navigate to="/reset-password" replace />
   }
 
   if (!user) {

@@ -202,6 +202,20 @@ See `supabase/README.md` for step-by-step setup instructions, seeding an initial
 
 ## Deployment
 
+### Password reset setup
+
+GapMap uses Supabase JS's default implicit hash recovery flow (`redirectTo = <origin>/reset-password`). Before testing or piloting password reset, complete these manual steps in the Supabase Dashboard:
+
+1. **Configure URLs (Authentication → URL Configuration):**
+   - Set **Site URL** to your production frontend origin (e.g. `https://your-app.vercel.app`).
+   - Add both redirect URLs to **Redirect URLs**:
+     - `https://<your-production-url>/reset-password`
+     - `http://localhost:5173/reset-password`
+2. **Enforce password strength on the Auth API (Authentication → Sign In / Providers → Email):**
+   - Set minimum password length to **8** and enable the password-strength requirement (uppercase, lowercase, digits, and symbols) so Supabase enforces the same rules as `client/src/lib/passwordRules.js`.
+3. **Configure custom SMTP before a pilot (Project Settings → Authentication → SMTP Settings):**
+   - **Warning:** Supabase's built-in email sender is heavily rate-limited (intended for development/testing only) and will reject reset emails quickly in a real school pilot. Configure a custom SMTP provider (e.g. Resend, Postmark, SendGrid, or SES) before onboarding teachers and students.
+
 ### Backend on Render
 
 1. Create a new **Web Service** on [Render](https://render.com) connected to this repository.

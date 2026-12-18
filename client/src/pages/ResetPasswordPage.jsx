@@ -1,6 +1,6 @@
 /**
- * ResetPasswordPage — split-screen auth layout for setting a new password
- * after clicking the Supabase password-recovery email link.
+ * ResetPasswordPage — public route (/reset-password) for setting a new password
+ * after clicking the Supabase password-recovery email link (implicit hash flow).
  */
 import { useState, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -11,10 +11,41 @@ import AuthButton from '../components/auth/AuthButton.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import Spinner from '../components/common/Spinner.jsx'
 import supabase from '../lib/supabaseClient.js'
-import { validatePassword } from '../utils/validation.js'
+import { useAuth } from '../hooks/useAuth.js'
+import { validatePassword, PASSWORD_HELPER_TEXT } from '../lib/passwordRules.js'
+
+const EXPIRED_LINK_MESSAGE =
+  'This password reset link is invalid or has expired. Please request a new one.'
+
+function isExpiredOrInvalidLinkError(err) {
+  if (!err) return false
+  const code = String(err.code || '').toLowerCase()
+  const name = String(err.name || '')
+  const msg = String(err.message || '')
+  if (
+    code === 'otp_expired' ||
+    code === 'session_not_found' ||
+    code === 'bad_jwt' ||
+    code === 'invalid_grant' ||
+    name === 'AuthSessionMissingError'
+  ) {
+    return true
+  }
+  return /expired|invalid.*link|session missing|auth session missing/i.test(msg)
+}
+
+function hasRecoveryTypeInHash() {
+  try {
+    const hashParams = new URLSearchParams((window.location?.hash || '').replace(/^#/, ''))
+    return hashParams.get('type') === 'recovery'
+  } catch {
+    return false
+  }
+}
 
 export default function ResetPasswordPage() {
   const navigate = useNavigate()
+  const { isRecoverySession, logout } = useAuth()
 
   const [checkingSession, setCheckingSession] = useState(true)
   const [hasValidSession, setHasValidSession] = useState(false)
@@ -34,38 +65,54 @@ export default function ResetPasswordPage() {
     const searchParams = new URLSearchParams(window.location.search)
     const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''))
     const urlError =
+      searchParams.get('error_code') ||
+      hashParams.get('error_code') ||
       searchParams.get('error_description') ||
       hashParams.get('error_description') ||
       searchParams.get('error') ||
       hashParams.get('error')
 
     if (urlError) {
-      setLinkError('This password reset link is invalid or has expired. Please request a new one.')
+      setLinkError(EXPIRED_LINK_MESSAGE)
+      setHasValidSession(false)
       setCheckingSession(false)
-      return
+      return undefined
     }
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) return
-      if (event === 'PASSWORD_RECOVERY' || (event === 'SIGNED_IN' && session)) {
+      if (event === 'PASSWORD_RECOVERY' && session) {
         setHasValidSession(true)
         setCheckingSession(false)
       }
     })
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (!active) return
-      if (session) {
-        setHasValidSession(true)
-      }
-      setCheckingSession(false)
-    })
+    supabase.auth
+      .getSession()
+      .then(({ data: { session }, error: sessionErr }) => {
+        if (!active) return
+        if (sessionErr) {
+          setLinkError(EXPIRED_LINK_MESSAGE)
+          setHasValidSession(false)
+        } else if (session && (isRecoverySession || hasRecoveryTypeInHash())) {
+          setHasValidSession(true)
+        } else {
+          setHasValidSession(false)
+        }
+        setCheckingSession(false)
+      })
+      .catch(() => {
+        if (!active) return
+        setLinkError('Could not verify your reset link due to a network error. Please try again.')
+        setHasValidSession(false)
+        setCheckingSession(false)
+      })
 
     return () => {
       active = false
       subscription.unsubscribe()
     }
-  }, [])
+  }, [isRecoverySession])
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -86,22 +133,33 @@ export default function ResetPasswordPage() {
     setErrors({})
     setLoading(true)
 
-    const { error: updateError } = await supabase.auth.updateUser({ password })
+    try {
+      const { error: updateError } = await supabase.auth.updateUser({ password })
 
-    if (updateError) {
-      setFormError(updateError.message || 'Could not update your password. Please try again.')
+      if (updateError) {
+        if (isExpiredOrInvalidLinkError(updateError)) {
+          setLinkError(EXPIRED_LINK_MESSAGE)
+          setHasValidSession(false)
+          setLoading(false)
+          return
+        }
+        setFormError(updateError.message || 'Could not update your password. Please try again.')
+        setLoading(false)
+        return
+      }
+
+      await logout()
+
+      navigate('/login', {
+        replace: true,
+        state: {
+          message: 'Your password has been updated. Log in with your new password.',
+        },
+      })
+    } catch {
+      setFormError('Network error while updating your password. Please check your connection and try again.')
       setLoading(false)
-      return
     }
-
-    await supabase.auth.signOut()
-
-    navigate('/login', {
-      replace: true,
-      state: {
-        message: 'Your password has been updated. Log in with your new password.',
-      },
-    })
   }
 
   return (
@@ -125,9 +183,7 @@ export default function ResetPasswordPage() {
         </div>
       ) : !hasValidSession ? (
         <div className="flex flex-col gap-5">
-          <ErrorBanner>
-            {linkError || 'This password reset link is invalid or has expired. Please request a new one.'}
-          </ErrorBanner>
+          <ErrorBanner>{linkError || EXPIRED_LINK_MESSAGE}</ErrorBanner>
           <Link
             to="/forgot-password"
             className="w-full flex items-center justify-center px-5 py-3 rounded-lg text-sm font-semibold bg-amber hover:bg-amber-hover text-white transition-all duration-150"
@@ -148,8 +204,9 @@ export default function ResetPasswordPage() {
               onChange={e => setPassword(e.target.value)}
               placeholder="At least 8 characters"
               autoComplete="new-password"
-              helperText="Must include uppercase, lowercase, a number, and a special character."
+              helperText={PASSWORD_HELPER_TEXT}
               required
+              disabled={loading}
               error={errors.password}
             >
               <button
@@ -172,6 +229,7 @@ export default function ResetPasswordPage() {
               placeholder="Re-enter your new password"
               autoComplete="new-password"
               required
+              disabled={loading}
               error={errors.confirmPassword}
             >
               <button

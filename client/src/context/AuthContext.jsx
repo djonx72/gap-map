@@ -2,20 +2,51 @@
  * AuthContext.jsx — application-wide authentication state.
  *
  * Provides:
- *  - user:          Supabase auth user object, or null if not signed in.
- *  - profile:       Row from the `profiles` table for the current user, or null.
- *  - loading:       true while the initial session check and profile fetch are in flight.
- *  - logout():      Signs out via Supabase; consuming pages redirect to /login afterward.
- *  - reloadProfile: Re-fetches the user's profile (accepts an optional explicit userId to
- *                   avoid stale-closure issues right after signUp / signIn).
- *
- * One Supabase client instance is imported from lib/supabaseClient.js.
- * Profile queries are never awaited inside the `onAuthStateChange` callback
- * (Supabase recommends keeping the callback synchronous to avoid auth deadlocks).
+ *  - user:               Supabase auth user object, or null if not signed in.
+ *  - profile:            Row from the `profiles` table for the current user, or null.
+ *  - loading:            true while the initial session check and profile fetch are in flight.
+ *  - isRecoverySession:  true when the active session originated from a password-recovery link
+ *                        (PASSWORD_RECOVERY event or #type=recovery URL hash). While true,
+ *                        profile fetching is skipped and ProtectedRoute redirects to /reset-password.
+ *  - logout():           Signs out via Supabase and clears recovery state.
+ *  - clearRecoverySession(): Clears the recovery session flag.
+ *  - reloadProfile:      Re-fetches the user's profile (accepts an optional explicit userId).
  */
 import { useEffect, useState, useRef, useCallback } from 'react'
 import supabase from '../lib/supabaseClient.js'
 import { AuthContext } from './authContextValue.js'
+
+const RECOVERY_STORAGE_KEY = 'gapmap_recovery_session'
+
+function hasRecoveryHashInUrl() {
+  try {
+    const hash = window.location?.hash || ''
+    const params = new URLSearchParams(hash.replace(/^#/, ''))
+    return params.get('type') === 'recovery'
+  } catch {
+    return false
+  }
+}
+
+function readStoredRecoveryFlag() {
+  try {
+    return window.sessionStorage?.getItem(RECOVERY_STORAGE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function writeStoredRecoveryFlag(enabled) {
+  try {
+    if (enabled) {
+      window.sessionStorage?.setItem(RECOVERY_STORAGE_KEY, '1')
+    } else {
+      window.sessionStorage?.removeItem(RECOVERY_STORAGE_KEY)
+    }
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
 
 async function fetchProfileRow(userId) {
   const { data, error } = await supabase
@@ -31,10 +62,27 @@ async function fetchProfileRow(userId) {
 }
 
 export function AuthProvider({ children }) {
-  const [user, setUser]       = useState(null)
+  const initialRecovery = hasRecoveryHashInUrl() || readStoredRecoveryFlag()
+  if (initialRecovery) {
+    writeStoredRecoveryFlag(true)
+  }
+
+  const [user, setUser] = useState(null)
   const [profile, setProfile] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [isRecoverySession, setIsRecoverySession] = useState(initialRecovery)
   const userRef = useRef(null)
+  const recoveryRef = useRef(initialRecovery)
+
+  const setRecoveryFlag = useCallback((value) => {
+    recoveryRef.current = value
+    setIsRecoverySession(value)
+    writeStoredRecoveryFlag(value)
+  }, [])
+
+  const clearRecoverySession = useCallback(() => {
+    setRecoveryFlag(false)
+  }, [setRecoveryFlag])
 
   const reloadProfile = useCallback(async (explicitUserId) => {
     const targetId = explicitUserId || userRef.current?.id
@@ -57,12 +105,24 @@ export function AuthProvider({ children }) {
         userRef.current = sessionUser
         setUser(sessionUser)
 
-        if (sessionUser) {
-          const prof = await fetchProfileRow(sessionUser.id)
-          if (active) setProfile(prof)
-        } else {
+        if (!sessionUser) {
           setProfile(null)
+          // Clear stale recovery flag if no session exists and URL doesn't carry a fresh recovery hash
+          if (!hasRecoveryHashInUrl()) {
+            setRecoveryFlag(false)
+          }
+          return
         }
+
+        // Never fetch profile or treat a recovery session as a normal logged-in session
+        if (recoveryRef.current || hasRecoveryHashInUrl()) {
+          setRecoveryFlag(true)
+          setProfile(null)
+          return
+        }
+
+        const prof = await fetchProfileRow(sessionUser.id)
+        if (active) setProfile(prof)
       } finally {
         if (active) setLoading(false)
       }
@@ -71,9 +131,28 @@ export function AuthProvider({ children }) {
     initSession()
 
     // Keep callback synchronous to avoid Supabase auth lock deadlocks;
-    // defer profile fetch to the next tick when a session user is present.
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    // defer profile fetch to the next tick when a non-recovery session user is present.
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) return
+
+      if (event === 'PASSWORD_RECOVERY') {
+        const sessionUser = session?.user ?? null
+        userRef.current = sessionUser
+        setUser(sessionUser)
+        setProfile(null)
+        setRecoveryFlag(true)
+        setLoading(false)
+        return
+      }
+
+      if (event === 'SIGNED_OUT') {
+        userRef.current = null
+        setUser(null)
+        setProfile(null)
+        setRecoveryFlag(false)
+        setLoading(false)
+        return
+      }
 
       const sessionUser = session?.user ?? null
       userRef.current = sessionUser
@@ -85,10 +164,16 @@ export function AuthProvider({ children }) {
         return
       }
 
+      if (recoveryRef.current) {
+        setProfile(null)
+        setLoading(false)
+        return
+      }
+
       setTimeout(() => {
-        if (!active) return
+        if (!active || recoveryRef.current) return
         fetchProfileRow(sessionUser.id).then((prof) => {
-          if (active && userRef.current?.id === sessionUser.id) {
+          if (active && !recoveryRef.current && userRef.current?.id === sessionUser.id) {
             setProfile(prof)
           }
         })
@@ -99,17 +184,31 @@ export function AuthProvider({ children }) {
       active = false
       subscription.unsubscribe()
     }
-  }, [])
+  }, [setRecoveryFlag])
 
   const logout = useCallback(async () => {
-    await supabase.auth.signOut()
-    userRef.current = null
-    setUser(null)
-    setProfile(null)
-  }, [])
+    try {
+      await supabase.auth.signOut()
+    } finally {
+      userRef.current = null
+      setUser(null)
+      setProfile(null)
+      setRecoveryFlag(false)
+    }
+  }, [setRecoveryFlag])
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, logout, reloadProfile }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        profile,
+        loading,
+        isRecoverySession,
+        logout,
+        reloadProfile,
+        clearRecoverySession,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   )

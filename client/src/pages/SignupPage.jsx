@@ -12,7 +12,8 @@ import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import supabase from '../lib/supabaseClient.js'
 import { createProfile } from '../services/authApi.js'
 import { useAuth } from '../hooks/useAuth.js'
-import { validatePassword, getDashboardPathForRole } from '../utils/validation.js'
+import { validatePassword } from '../lib/passwordRules.js'
+import { getDashboardPathForRole } from '../utils/validation.js'
 
 export default function SignupPage() {
   const navigate = useNavigate()

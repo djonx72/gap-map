@@ -14,6 +14,7 @@ function renderWithRouter(allowedRole) {
     <MemoryRouter initialEntries={['/protected']}>
       <Routes>
         <Route path="/login" element={<div>Login Page</div>} />
+        <Route path="/reset-password" element={<div>Reset Password Page</div>} />
         <Route path="/student-dashboard" element={<div>Student Dashboard</div>} />
         <Route path="/teacher-dashboard" element={<div>Teacher Dashboard</div>} />
         <Route
@@ -67,8 +68,20 @@ describe('ProtectedRoute', () => {
       user: { id: 'u1' },
       profile: { role: 'teacher' },
       loading: false,
+      isRecoverySession: false,
     })
     renderWithRouter('teacher')
     expect(screen.getByText('Secret Teacher Area')).toBeInTheDocument()
+  })
+
+  it('redirects users with an active password recovery session to /reset-password', () => {
+    useAuth.mockReturnValue({
+      user: { id: 'u1' },
+      profile: null,
+      loading: false,
+      isRecoverySession: true,
+    })
+    renderWithRouter('teacher')
+    expect(screen.getByText('Reset Password Page')).toBeInTheDocument()
   })
 })
