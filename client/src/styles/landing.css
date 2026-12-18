@@ -132,6 +132,22 @@ html:has(.gm-landing) {
   );
 }
 
+.gm-cta-dots {
+  background-image: radial-gradient(rgba(246, 245, 241, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+  mask-image: radial-gradient(ellipse 80% 75% at 50% 50%, #000 35%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 80% 75% at 50% 50%, #000 35%, transparent 100%);
+}
+
+.gm-cta-glow {
+  background: radial-gradient(
+    circle at 50% 35%,
+    rgba(226, 150, 60, 0.14) 0%,
+    rgba(226, 150, 60, 0.04) 45%,
+    transparent 72%
+  );
+}
+
 /* Hero H1 word-stagger (pure CSS, never hidden waiting for JS) */
 @keyframes gm-word-rise {
   from {

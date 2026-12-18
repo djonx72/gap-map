@@ -176,7 +176,7 @@ export default function LandingNav() {
                   aria-current={isActive ? 'location' : undefined}
                   onClick={() => setActiveId(item.id)}
                   className={`py-1 text-sm font-medium transition-colors duration-150 ${
-                    isActive ? 'text-ink' : 'text-slate hover:text-ink'
+                    isActive ? 'text-ink' : 'text-charcoal/80 hover:text-ink'
                   }`}
                 >
                   {item.label}

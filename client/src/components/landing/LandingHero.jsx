@@ -127,7 +127,7 @@ export default function LandingHero() {
               </Link>
             </div>
 
-            <p className="text-xs leading-relaxed text-slate max-w-[46ch]">
+            <p className="text-xs leading-relaxed text-charcoal/80 max-w-[46ch]">
               You&apos;ll need your school&apos;s code to sign up.{' '}
               {requestHref ? (
                 <a

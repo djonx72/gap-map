@@ -7,7 +7,7 @@ import { useReducedMotion } from '../../hooks/useReducedMotion.js'
 const PRODUCT_LINKS = [
   { id: 'how-it-works', label: 'How it works' },
   { id: 'root-cause', label: 'Root cause' },
-  { id: 'for-schools', label: 'For schools' },
+  { id: 'audiences', label: 'For schools' },
   { id: 'faq', label: 'FAQ' },
 ]
 
@@ -49,7 +49,7 @@ export default function LandingFooter({ topSentinelRef }) {
             <p className="font-display text-base font-medium text-ink">
               Find the gap. Close it.
             </p>
-            <p className="text-xs leading-relaxed text-slate max-w-[28ch]">
+            <p className="text-xs leading-relaxed text-charcoal/80 max-w-[28ch]">
               AI-assisted diagnoses. Teachers stay in charge.
             </p>
           </div>
@@ -118,14 +118,23 @@ export default function LandingFooter({ topSentinelRef }) {
             <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-slate">
               Trust
             </h2>
-            <p className="text-xs leading-relaxed text-slate max-w-[28ch]">
-              Built for school privacy. Student results and teacher notes stay scoped to your class.
-            </p>
+            <ul className="flex flex-col gap-2.5 list-none m-0 p-0 text-sm">
+              <li>
+                <Link to="/privacy" className="link-slide text-charcoal hover:text-ink">
+                  Privacy
+                </Link>
+              </li>
+              <li>
+                <a href="#trust" className="link-slide text-charcoal hover:text-ink">
+                  AI &amp; classroom safety
+                </a>
+              </li>
+            </ul>
           </div>
         </div>
 
         {/* Bottom bar */}
-        <div className="border-t border-border-subtle pt-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate">
+        <div className="border-t border-border-subtle pt-6 flex flex-wrap items-center justify-between gap-4 text-xs text-charcoal/80">
           <p className="tabular-nums">&copy; {year} GapMap</p>
 
           {showBackToTop && (
