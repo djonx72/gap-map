@@ -45,3 +45,35 @@ export async function joinClass({ accessToken, class_code }) {
     fallbackError: 'An unexpected error occurred while joining the class.',
   })
 }
+
+export async function updateClass({ accessToken, classId, name, subject }) {
+  const body = {}
+  if (name !== undefined) body.name = name
+  if (subject !== undefined) body.subject = subject
+  const data = await apiRequest(`/classes/${encodeURIComponent(classId)}`, {
+    method: 'PATCH',
+    accessToken,
+    body,
+    fallbackError: 'Could not update the class right now.',
+  })
+  return data.class
+}
+
+export async function deleteClass({ accessToken, classId }) {
+  return apiRequest(`/classes/${encodeURIComponent(classId)}`, {
+    method: 'DELETE',
+    accessToken,
+    fallbackError: 'Could not delete the class right now.',
+  })
+}
+
+export async function removeStudent({ accessToken, classId, studentId }) {
+  return apiRequest(
+    `/classes/${encodeURIComponent(classId)}/students/${encodeURIComponent(studentId)}`,
+    {
+      method: 'DELETE',
+      accessToken,
+      fallbackError: 'Could not remove the student right now.',
+    }
+  )
+}

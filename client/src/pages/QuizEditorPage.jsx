@@ -9,6 +9,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import BackLink from '../components/common/BackLink.jsx'
 import Button from '../components/common/Button.jsx'
+import ConfirmDialog from '../components/common/ConfirmDialog.jsx'
 import SkeletonBlock from '../components/common/SkeletonBlock.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import StatusChip from '../components/dashboard/StatusChip.jsx'
@@ -19,6 +20,7 @@ import { useAsync } from '../hooks/useAsync.js'
 import {
   getQuiz,
   updateQuiz,
+  deleteQuiz,
   addQuestionToQuiz,
   removeQuestionFromQuiz,
 } from '../services/quizApi.js'
@@ -59,6 +61,10 @@ export default function QuizEditorPage() {
   const [busyQuestionId, setBusyQuestionId] = useState(null)
   const [actionError, setActionError] = useState(null)
   const [savedNotice, setSavedNotice] = useState(false)
+  const [deleteQuizOpen, setDeleteQuizOpen] = useState(false)
+  const [deletingQuiz, setDeletingQuiz] = useState(false)
+  const [deleteQuizError, setDeleteQuizError] = useState(null)
+  const [announcement, setAnnouncement] = useState('')
 
   useEffect(() => {
     if (quiz) {
@@ -147,10 +153,39 @@ export default function QuizEditorPage() {
     }
   }
 
+  const handleConfirmDeleteQuiz = async () => {
+    setDeletingQuiz(true)
+    setDeleteQuizError(null)
+    try {
+      await deleteQuiz({ quizId })
+      setAnnouncement('Quiz deleted.')
+      navigate(`/class/${classId}`, { replace: true })
+    } catch (err) {
+      setDeleteQuizError(err?.message || 'Could not delete the quiz right now.')
+      setDeletingQuiz(false)
+    }
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-paper">
-      <header className="px-6 py-4 flex items-center border-b border-border bg-surface">
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </div>
+
+      <header className="px-6 py-4 flex items-center justify-between gap-4 border-b border-border bg-surface">
         <BackLink to={`/class/${classId}`}>Back to class</BackLink>
+        {quiz && (
+          <button
+            type="button"
+            onClick={() => {
+              setDeleteQuizError(null)
+              setDeleteQuizOpen(true)
+            }}
+            className="text-xs font-medium text-slate hover:text-ink underline-offset-4 hover:underline transition-colors duration-150 cursor-pointer bg-transparent border-0 p-0"
+          >
+            Delete quiz
+          </button>
+        )}
       </header>
 
       <main className="flex-1 w-full max-w-5xl mx-auto px-6 py-8 md:py-12 flex flex-col gap-10">
@@ -378,6 +413,20 @@ export default function QuizEditorPage() {
           </>
         )}
       </main>
+
+      <ConfirmDialog
+        open={deleteQuizOpen}
+        title="Delete quiz"
+        description="This quiz will be hidden from students and analytics. Past submissions are kept in the database."
+        confirmLabel="Delete quiz"
+        loading={deletingQuiz}
+        error={deleteQuizError}
+        onConfirm={handleConfirmDeleteQuiz}
+        onCancel={() => {
+          setDeleteQuizOpen(false)
+          setDeleteQuizError(null)
+        }}
+      />
     </div>
   )
 }

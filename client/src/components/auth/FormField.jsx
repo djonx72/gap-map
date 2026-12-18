@@ -13,6 +13,7 @@ export default function FormField({
   autoComplete,
   list,
   required = false,
+  disabled = false,
   children,
 }) {
   return (
@@ -38,13 +39,14 @@ export default function FormField({
           autoComplete={autoComplete}
           list={list}
           required={required}
+          disabled={disabled}
           aria-describedby={
             [helperText && `${id}-helper`, error && `${id}-error`]
               .filter(Boolean)
               .join(' ') || undefined
           }
           aria-invalid={error ? 'true' : undefined}
-          className={`w-full px-3.5 py-2.5 text-sm rounded-lg border bg-surface text-charcoal transition-colors duration-150 outline-none ${
+          className={`w-full px-3.5 py-2.5 text-sm rounded-lg border bg-surface text-charcoal transition-colors duration-150 outline-none disabled:bg-paper disabled:text-slate disabled:cursor-not-allowed ${
             error
               ? 'border-[#c0392b] focus:border-[#c0392b]'
               : 'border-border-input focus:border-amber'

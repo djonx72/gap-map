@@ -5,18 +5,66 @@ import { useState } from 'react'
 import TypeBadge from './TypeBadge.jsx'
 import DifficultyBadge from './DifficultyBadge.jsx'
 
-export default function QuestionCard({ type, difficulty, topic, concept_name, contentPreview, correct_answer, options, explanation }) {
+export default function QuestionCard({
+  type,
+  difficulty,
+  topic,
+  concept_name,
+  contentPreview,
+  correct_answer,
+  options,
+  explanation,
+  onEdit,
+  onDuplicate,
+  onDelete,
+  duplicating = false,
+}) {
   const [expanded, setExpanded] = useState(false)
 
   return (
     <div className="p-5 rounded-xl border border-border bg-surface flex flex-col sm:flex-row sm:items-start gap-4">
       <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2 mb-2">
-          <TypeBadge type={type} />
-          <DifficultyBadge level={difficulty} />
-          <span className="text-sm font-medium ml-2 text-slate">
-            {topic}
-          </span>
+        <div className="flex items-start justify-between gap-3 mb-2">
+          <div className="flex items-center gap-2 flex-wrap min-w-0">
+            <TypeBadge type={type} />
+            <DifficultyBadge level={difficulty} />
+            <span className="text-sm font-medium ml-2 text-slate">
+              {topic}
+            </span>
+          </div>
+
+          {(onEdit || onDuplicate || onDelete) && (
+            <div className="flex items-center gap-3 shrink-0">
+              {onEdit && (
+                <button
+                  type="button"
+                  onClick={onEdit}
+                  className="text-xs font-medium text-slate hover:text-ink underline-offset-4 hover:underline transition-colors duration-150 cursor-pointer bg-transparent border-0 p-0"
+                >
+                  Edit
+                </button>
+              )}
+              {onDuplicate && (
+                <button
+                  type="button"
+                  onClick={onDuplicate}
+                  disabled={duplicating}
+                  className="text-xs font-medium text-slate hover:text-ink underline-offset-4 hover:underline transition-colors duration-150 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed bg-transparent border-0 p-0"
+                >
+                  {duplicating ? 'Duplicating…' : 'Duplicate'}
+                </button>
+              )}
+              {onDelete && (
+                <button
+                  type="button"
+                  onClick={onDelete}
+                  className="text-xs font-medium text-slate hover:text-ink underline-offset-4 hover:underline transition-colors duration-150 cursor-pointer bg-transparent border-0 p-0"
+                >
+                  Delete
+                </button>
+              )}
+            </div>
+          )}
         </div>
         <p className="text-sm leading-relaxed truncate text-charcoal">
           {contentPreview}

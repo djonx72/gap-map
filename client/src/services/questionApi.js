@@ -41,3 +41,30 @@ export async function getClassQuestions({ accessToken, classId }) {
   })
   return data.questions
 }
+
+export async function updateQuestion({ accessToken, questionId, patch }) {
+  const data = await apiRequest(`/questions/${encodeURIComponent(questionId)}`, {
+    method: 'PATCH',
+    accessToken,
+    body: patch,
+    fallbackError: 'Could not update the question right now.',
+  })
+  return data.question
+}
+
+export async function deleteQuestion({ accessToken, questionId }) {
+  return apiRequest(`/questions/${encodeURIComponent(questionId)}`, {
+    method: 'DELETE',
+    accessToken,
+    fallbackError: 'Could not delete the question right now.',
+  })
+}
+
+export async function duplicateQuestion({ accessToken, questionId }) {
+  const data = await apiRequest(`/questions/${encodeURIComponent(questionId)}/duplicate`, {
+    method: 'POST',
+    accessToken,
+    fallbackError: 'Could not duplicate the question right now.',
+  })
+  return data.question
+}
