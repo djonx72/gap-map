@@ -1,0 +1,134 @@
+/* ==========================================================================
+   Insights interaction & heatmap polish (styles/insights.css)
+   Follows client/docs/MOTION.md: transform, opacity, paint-only transitions.
+   ========================================================================== */
+
+/* ── Heatmap diagonal cell wave (first load) ───────────────────────────────── */
+@keyframes gm-hm-cell-in {
+  from {
+    opacity: 0.01;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes gm-hm-crossfade {
+  from {
+    opacity: 0.01;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes gm-stale-pulse {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(226, 150, 60, 0.35);
+  }
+  50% {
+    transform: scale(1.03);
+    box-shadow: 0 0 0 5px rgba(226, 150, 60, 0);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(226, 150, 60, 0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gm-hm-cell-enter {
+    animation: gm-hm-cell-in 220ms var(--ease-out) both;
+    animation-delay: calc(var(--diag, 0) * var(--step, 20ms));
+  }
+
+  .gm-hm-crossfade {
+    animation: gm-hm-crossfade 180ms var(--ease-out) both;
+  }
+
+  .gm-stale-pulse {
+    animation: gm-stale-pulse 520ms var(--ease-out) 1;
+  }
+}
+
+/* ── Heatmap hover & focus crosshair (zero React re-renders) ───────────────── */
+.gm-hm-table tbody tr:hover > th,
+.gm-hm-table tbody tr:hover > td,
+.gm-hm-table tbody tr:focus-within > th,
+.gm-hm-table tbody tr:focus-within > td {
+  background-color: rgba(22, 41, 59, 0.035);
+}
+
+.gm-hm-table[data-hover-col="0"] [data-col="0"],
+.gm-hm-table[data-hover-col="1"] [data-col="1"],
+.gm-hm-table[data-hover-col="2"] [data-col="2"],
+.gm-hm-table[data-hover-col="3"] [data-col="3"],
+.gm-hm-table[data-hover-col="4"] [data-col="4"],
+.gm-hm-table[data-hover-col="5"] [data-col="5"],
+.gm-hm-table[data-hover-col="6"] [data-col="6"],
+.gm-hm-table[data-hover-col="7"] [data-col="7"],
+.gm-hm-table[data-hover-col="8"] [data-col="8"],
+.gm-hm-table[data-hover-col="9"] [data-col="9"],
+.gm-hm-table[data-hover-col="10"] [data-col="10"],
+.gm-hm-table[data-hover-col="11"] [data-col="11"],
+.gm-hm-table[data-hover-col="12"] [data-col="12"],
+.gm-hm-table[data-hover-col="13"] [data-col="13"],
+.gm-hm-table[data-hover-col="14"] [data-col="14"],
+.gm-hm-table[data-hover-col="15"] [data-col="15"],
+.gm-hm-table[data-hover-col="16"] [data-col="16"],
+.gm-hm-table[data-hover-col="17"] [data-col="17"],
+.gm-hm-table[data-hover-col="18"] [data-col="18"],
+.gm-hm-table[data-hover-col="19"] [data-col="19"],
+.gm-hm-table[data-hover-col="20"] [data-col="20"],
+.gm-hm-table[data-hover-col="21"] [data-col="21"],
+.gm-hm-table[data-hover-col="22"] [data-col="22"],
+.gm-hm-table[data-hover-col="23"] [data-col="23"] {
+  background-color: rgba(22, 41, 59, 0.045);
+}
+
+/* ── Legend hover dimming (zero React re-renders) ──────────────────────────── */
+.gm-hm-table [data-level] {
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+}
+
+.gm-hm-table[data-legend-level="strong"] [data-level]:not([data-level="strong"]),
+.gm-hm-table[data-legend-level="weak"] [data-level]:not([data-level="weak"]),
+.gm-hm-table[data-legend-level="critical"] [data-level]:not([data-level="critical"]),
+.gm-hm-table[data-legend-level="none"] [data-level]:not([data-level="none"]) {
+  opacity: 0.25;
+}
+
+/* ── Sticky header & first-column scroll shadows ───────────────────────────── */
+.gm-hm-table[data-scrolled-y="true"] thead th {
+  box-shadow: 0 2px 6px rgba(22, 41, 59, 0.07);
+}
+
+.gm-hm-table[data-scrolled-x="true"] tbody th,
+.gm-hm-table[data-scrolled-x="true"] thead th:first-child {
+  box-shadow: 3px 0 8px rgba(22, 41, 59, 0.07);
+}
+
+/* ── Pointer-only heatmap cell tooltip ─────────────────────────────────────── */
+.gm-hm-tooltip {
+  display: none;
+  pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .gm-hm-cell:hover .gm-hm-tooltip {
+    display: block;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gm-hm-cell-enter,
+  .gm-hm-crossfade,
+  .gm-stale-pulse {
+    animation: none !important;
+  }
+}

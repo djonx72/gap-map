@@ -1,8 +1,10 @@
 /**
  * TopicBreakdownRow — single topic mastery row on StudentInsightsPage.
+ * Bar grows via `transform: scaleX` when scrolled into view.
  */
 import { Link } from 'react-router-dom'
 import LevelChip from './LevelChip.jsx'
+import GrowBar from './GrowBar.jsx'
 
 const BAR_FILL_CLASSES = {
   strong: 'bg-sage',
@@ -42,15 +44,7 @@ export default function TopicBreakdownRow({ classId, topic, groupBy = 'topic', q
         </div>
       ) : (
         <div className="flex-1 flex items-center gap-3.5 min-w-0">
-          <div
-            className="flex-1 h-2 rounded-full overflow-hidden bg-slate/15"
-            aria-hidden="true"
-          >
-            <div
-              className={`h-full rounded-full transition-all duration-300 ${fillClass}`}
-              style={{ width: `${Math.max(pct, 2)}%` }}
-            />
-          </div>
+          <GrowBar ratio={pct / 100} fillClass={fillClass} heightClass="h-2" className="flex-1" />
 
           <span className="text-xs font-semibold tabular-nums w-10 text-right shrink-0 text-charcoal">
             {pct}%

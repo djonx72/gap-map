@@ -82,8 +82,24 @@ export default function AnswerReviewCard({ answer, onToggleAnnounce }) {
 
         <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
           <VerdictChip analysed={analysed} isCorrect={is_correct} />
-          <span className="text-xs font-medium whitespace-nowrap text-slate" aria-hidden="true">
-            {expanded ? 'Hide' : 'Review'}
+          <span className="inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap text-slate" aria-hidden="true">
+            <span>{expanded ? 'Hide' : 'Review'}</span>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 16 16"
+              fill="none"
+              className="transition-transform duration-200 ease-out"
+              style={{ transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)' }}
+            >
+              <path
+                d="M3.5 6L8 10.5L12.5 6"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
           </span>
         </div>
       </button>

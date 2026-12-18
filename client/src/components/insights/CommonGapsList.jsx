@@ -1,6 +1,9 @@
 /**
- * CommonGapsList — up to 5 root gaps with answer counts and slim proportional bars.
+ * CommonGapsList — up to 5 root gaps with answer counts and slim proportional bars
+ * growing via `transform: scaleX` when scrolled into view.
  */
+import GrowBar from './GrowBar.jsx'
+
 export default function CommonGapsList({ gaps = [] }) {
   const visible = (gaps ?? []).slice(0, 5)
 
@@ -17,7 +20,7 @@ export default function CommonGapsList({ gaps = [] }) {
   return (
     <ul className="rounded-2xl border border-border bg-surface list-none m-0 p-0 overflow-hidden">
       {visible.map((gap, idx) => {
-        const ratioPct = Math.round(((gap.count || 0) / maxCount) * 100)
+        const ratio = (gap.count || 0) / maxCount
         return (
           <li
             key={`${idx}-${gap.root_gap}`}
@@ -32,15 +35,7 @@ export default function CommonGapsList({ gaps = [] }) {
               </span>
             </div>
 
-            <div
-              className="w-full h-1.5 rounded-full overflow-hidden bg-slate/15"
-              aria-hidden="true"
-            >
-              <div
-                className="h-full rounded-full bg-amber"
-                style={{ width: `${Math.max(ratioPct, 4)}%` }}
-              />
-            </div>
+            <GrowBar ratio={Math.max(ratio, 0.04)} fillClass="bg-amber" heightClass="h-1.5" />
           </li>
         )
       })}

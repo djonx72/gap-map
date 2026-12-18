@@ -16,7 +16,10 @@ import InsightsSummaryStrip from '../components/insights/InsightsSummaryStrip.js
 import PendingAnalysisNotice from '../components/insights/PendingAnalysisNotice.jsx'
 import GapHeatmap from '../components/insights/GapHeatmap.jsx'
 import ReportPanel from '../components/insights/ReportPanel.jsx'
+import GrowBar from '../components/insights/GrowBar.jsx'
+import Reveal from '../components/motion/Reveal.jsx'
 import { useAsync } from '../hooks/useAsync.js'
+import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import {
   getOverview,
   getHeatmap,
@@ -233,6 +236,10 @@ export default function ClassInsightsPage() {
     </div>
   )
 
+  useDocumentTitle(
+    overview?.class?.name ? `${overview.class.name} · Class insights` : 'Class insights'
+  )
+
   return (
     <div className="min-h-screen flex flex-col overflow-x-hidden bg-paper">
       <DashboardNav />
@@ -288,28 +295,36 @@ export default function ClassInsightsPage() {
                   </h2>
                   <ul className="flex flex-col divide-y divide-border-subtle list-none m-0 p-0">
                     {topGaps.map((gap) => {
-                      const pct =
-                        gap.accuracy !== null && gap.accuracy !== undefined
-                          ? `${Math.round(gap.accuracy * 100)}%`
-                          : '—'
+                      const hasAcc = gap.accuracy !== null && gap.accuracy !== undefined
+                      const pctNum = hasAcc ? Math.round(gap.accuracy * 100) : 0
+                      const pct = hasAcc ? `${pctNum}%` : '—'
                       return (
                         <li key={gap.key} className="py-3 first:pt-0 last:pb-0">
                           <button
                             type="button"
                             onClick={() => handleFocusColumn(gap.key)}
-                            className="w-full text-left flex items-center justify-between gap-4 group cursor-pointer bg-transparent border-0 p-0"
+                            className="press w-full text-left flex flex-col gap-2 group cursor-pointer bg-transparent border-0 p-0"
                           >
-                            <div className="min-w-0">
-                              <p className="text-sm font-medium text-ink group-hover:underline underline-offset-4 truncate">
-                                {gap.label}
-                              </p>
-                              <p className="text-xs text-slate mt-0.5">
-                                {gap.students_struggling} of {overview?.student_count ?? 0} students struggling
-                              </p>
+                            <div className="flex items-center justify-between gap-4 w-full">
+                              <div className="min-w-0">
+                                <p className="text-sm font-medium text-ink group-hover:underline underline-offset-4 truncate">
+                                  {gap.label}
+                                </p>
+                                <p className="text-xs text-slate mt-0.5 tabular-nums">
+                                  {gap.students_struggling} of {overview?.student_count ?? 0} students struggling
+                                </p>
+                              </div>
+                              <span className="text-sm font-semibold tabular-nums text-brick shrink-0">
+                                {pct}
+                              </span>
                             </div>
-                            <span className="text-sm font-semibold tabular-nums text-brick shrink-0">
-                              {pct}
-                            </span>
+                            {hasAcc && (
+                              <GrowBar
+                                ratio={pctNum / 100}
+                                fillClass={pctNum < 50 ? 'bg-brick' : 'bg-amber'}
+                                heightClass="h-1.5"
+                              />
+                            )}
                           </button>
                         </li>
                       )
@@ -326,15 +341,15 @@ export default function ClassInsightsPage() {
                   <h2 className="font-display text-lg font-medium text-ink">
                     Needs attention
                   </h2>
-                  <ul className="flex flex-col divide-y divide-border-subtle list-none m-0 p-0">
-                    {needsAttention.map((student) => {
+                  <ul className="stagger flex flex-col divide-y divide-border-subtle list-none m-0 p-0">
+                    {needsAttention.map((student, idx) => {
                       const reasonText = formatAttentionReasons(student)
                       const studentParams = new URLSearchParams()
                       if (groupBy !== 'topic') studentParams.set('groupBy', groupBy)
                       if (quizId) studentParams.set('quizId', quizId)
                       const qs = studentParams.toString()
 
-                      return (
+                      const item = (
                         <li key={student.id} className="py-3 first:pt-0 last:pb-0">
                           <Link
                             to={`/class/${classId}/insights/students/${student.id}${qs ? `?${qs}` : ''}`}
@@ -348,6 +363,23 @@ export default function ClassInsightsPage() {
                             </p>
                           )}
                         </li>
+                      )
+                      return idx < 12 ? (
+                        <Reveal as="li" key={student.id} index={idx} className="py-3 first:pt-0 last:pb-0">
+                          <Link
+                            to={`/class/${classId}/insights/students/${student.id}${qs ? `?${qs}` : ''}`}
+                            className="text-sm font-medium text-ink hover:underline underline-offset-4"
+                          >
+                            {student.full_name}
+                          </Link>
+                          {reasonText && (
+                            <p className="text-xs text-slate mt-0.5">
+                              {reasonText}
+                            </p>
+                          )}
+                        </Reveal>
+                      ) : (
+                        item
                       )
                     })}
                   </ul>

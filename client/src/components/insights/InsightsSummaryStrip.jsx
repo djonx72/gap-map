@@ -1,9 +1,11 @@
 /**
  * InsightsSummaryStrip — one calm horizontal strip of four class figures
  * in Fraunces with small Inter labels beneath, separated by thin vertical hairlines.
+ * Uses CountUp on first load and animates from previous to new values (<= 400ms) on filter change.
  */
 import SkeletonBlock from '../common/SkeletonBlock.jsx'
 import ErrorBanner from '../common/ErrorBanner.jsx'
+import CountUp from '../motion/CountUp.jsx'
 
 export default function InsightsSummaryStrip({ overview, loading = false, error = null, onRetry }) {
   if (error) {
@@ -38,13 +40,13 @@ export default function InsightsSummaryStrip({ overview, loading = false, error 
                 idx >= 2 ? 'border-t sm:border-t-0 mt-3 pt-4 sm:mt-0 sm:pt-1' : ''
               }`}
             >
-              <SkeletonBlock width="72px" height="32px" radius="0.375rem" className="mb-2" />
-              <SkeletonBlock width="84px" height="14px" radius="0.25rem" />
+              <SkeletonBlock index={idx} width="72px" height="32px" radius="0.375rem" className="mb-2" />
+              <SkeletonBlock index={idx} width="84px" height="14px" radius="0.25rem" />
             </div>
           ))}
         </div>
         <div className="mt-3 h-5">
-          <SkeletonBlock width="180px" height="16px" radius="0.25rem" />
+          <SkeletonBlock index={4} width="180px" height="16px" radius="0.25rem" />
         </div>
       </section>
     )
@@ -65,16 +67,36 @@ export default function InsightsSummaryStrip({ overview, loading = false, error 
     ? needs_attention.length
     : students_needing_attention
 
-  const averageDisplay =
-    class_accuracy !== null && class_accuracy !== undefined
-      ? `${Math.round(class_accuracy * 100)}%`
-      : '—'
+  const hasAverage = class_accuracy !== null && class_accuracy !== undefined
+  const averagePct = hasAverage ? Math.round(class_accuracy * 100) : null
 
   const stats = [
-    { label: 'Students', value: String(student_count) },
-    { label: 'Questions', value: String(question_count) },
-    { label: 'Completed', value: `${completed_students} of ${student_count}` },
-    { label: 'Class average', value: averageDisplay },
+    {
+      label: 'Students',
+      node: <CountUp value={student_count} duration={360} />,
+    },
+    {
+      label: 'Questions',
+      node: <CountUp value={question_count} duration={360} />,
+    },
+    {
+      label: 'Completed',
+      node: (
+        <CountUp
+          value={completed_students}
+          suffix={` of ${student_count}`}
+          duration={360}
+        />
+      ),
+    },
+    {
+      label: 'Class average',
+      node: hasAverage ? (
+        <CountUp value={averagePct} suffix="%" duration={380} />
+      ) : (
+        '—'
+      ),
+    },
   ]
 
   return (
@@ -92,15 +114,15 @@ export default function InsightsSummaryStrip({ overview, loading = false, error 
             <dt className="text-xs font-medium mt-1 text-slate">
               {stat.label}
             </dt>
-            <dd className="font-display text-2xl sm:text-3xl font-medium tracking-tight m-0 leading-tight text-ink">
-              {stat.value}
+            <dd className="font-display text-2xl sm:text-3xl font-medium tracking-tight m-0 leading-tight text-ink tabular-nums">
+              {stat.node}
             </dd>
           </div>
         ))}
       </dl>
 
       {attentionCount > 0 && (
-        <p className="mt-3 text-sm font-medium text-amber-dark">
+        <p className="mt-3 text-sm font-medium text-amber-dark tabular-nums">
           {attentionCount}{' '}
           {attentionCount === 1 ? 'student needs' : 'students need'} attention
         </p>

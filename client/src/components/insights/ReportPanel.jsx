@@ -12,7 +12,10 @@ import Button from '../common/Button.jsx'
 import Spinner from '../common/Spinner.jsx'
 import SkeletonBlock from '../common/SkeletonBlock.jsx'
 import ErrorBanner from '../common/ErrorBanner.jsx'
+import Reveal from '../motion/Reveal.jsx'
+import { useToast } from '../feedback/index.js'
 import GapReportCard from './GapReportCard.jsx'
+import '../../styles/insights.css'
 
 function formatGeneratedDate(isoString) {
   if (!isoString) return 'just now'
@@ -45,6 +48,7 @@ export default function ReportPanel({
   const [announcement, setAnnouncement] = useState('')
   const [copied, setCopied] = useState(false)
   const [copyAnnouncement, setCopyAnnouncement] = useState('')
+  const { toast } = useToast()
 
   const mountedRef = useRef(true)
   const copyTimerRef = useRef(null)
@@ -148,6 +152,7 @@ export default function ReportPanel({
     if (!mountedRef.current) return
     setCopied(true)
     setCopyAnnouncement('Warm-up question copied to clipboard.')
+    toast.success('Warm-up question copied')
     if (copyTimerRef.current) {
       clearTimeout(copyTimerRef.current)
     }
@@ -285,13 +290,14 @@ export default function ReportPanel({
                 </p>
               )}
 
-              <div className="flex flex-col gap-4">
-                {gaps.map((gap) => (
-                  <GapReportCard
-                    key={`${gap.rank}-${gap.topic}`}
-                    gap={gap}
-                    totalStudents={totalStudents}
-                  />
+              <div className="stagger flex flex-col gap-4">
+                {gaps.map((gap, idx) => (
+                  <Reveal key={`${gap.rank}-${gap.topic}`} index={idx}>
+                    <GapReportCard
+                      gap={gap}
+                      totalStudents={totalStudents}
+                    />
+                  </Reveal>
                 ))}
               </div>
 
@@ -366,7 +372,7 @@ export default function ReportPanel({
                     <button
                       type="button"
                       onClick={handleCopyWarmup}
-                      className="rounded-lg border border-border-input bg-surface px-3 py-1 text-xs font-medium text-charcoal hover:border-ink transition-colors duration-150 cursor-pointer"
+                      className="press rounded-lg border border-border-input bg-surface px-3 py-1 text-xs font-medium text-charcoal hover:border-ink transition-colors duration-150 cursor-pointer"
                     >
                       {copied ? 'Copied' : 'Copy'}
                     </button>
@@ -387,7 +393,7 @@ export default function ReportPanel({
 
             <div className="flex flex-wrap items-center gap-3">
               {isStale && newAnalysedSince > 0 && (
-                <span className="text-xs font-medium text-amber-dark">
+                <span className="gm-stale-pulse inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium text-amber-dark bg-amber-light border border-amber/30">
                   {newAnalysedSince} new {newAnalysedSince === 1 ? 'answer' : 'answers'} since this was generated
                 </span>
               )}
