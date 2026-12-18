@@ -9,7 +9,9 @@ import Button from '../components/common/Button.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import SegmentedControl from '../components/common/SegmentedControl.jsx'
 import SkeletonBlock from '../components/common/SkeletonBlock.jsx'
+import { useToast } from '../components/feedback/index.js'
 import { useAsync } from '../hooks/useAsync.js'
+import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import { getClassById } from '../services/classApi.js'
 import { createQuestion } from '../services/questionApi.js'
 import { getConcepts } from '../services/conceptApi.js'
@@ -31,8 +33,10 @@ const TEXTAREA_CLASSES =
   'w-full px-3.5 py-2.5 text-sm rounded-lg border border-border-input bg-surface text-charcoal transition-colors duration-150 outline-none focus:border-amber resize-y'
 
 export default function CreateQuestionPage() {
+  useDocumentTitle('Add question')
   const { id } = useParams()
   const navigate = useNavigate()
+  const { toast } = useToast()
 
   const loadClass = useCallback(() => getClassById({ classId: id }), [id])
   const { data: classData, loading: classLoading } = useAsync(loadClass)
@@ -141,6 +145,7 @@ export default function CreateQuestionPage() {
       })
 
       setLoading(false)
+      toast.success('Question saved')
       navigate(`/class/${id}`)
     } catch (err) {
       setError(err.message)
@@ -261,19 +266,21 @@ export default function CreateQuestionPage() {
           </div>
 
           <div className="mb-8 pt-4 border-t border-border">
-            {type === 'mcq' && (
-              <div className="flex flex-col gap-4">
-                <h3 className="text-sm font-medium text-charcoal">Options</h3>
-                {['A', 'B', 'C', 'D'].map(letter => (
-                  <FormField
-                    key={letter}
-                    id={`option-${letter}`}
-                    label={`Option ${letter}`}
-                    value={mcqOptions[letter]}
-                    onChange={e => setMcqOptions({ ...mcqOptions, [letter]: e.target.value })}
-                    required
-                  />
-                ))}
+            <div key={type} className="rise">
+              {type === 'mcq' && (
+                <div className="stagger flex flex-col gap-4">
+                  <h3 className="text-sm font-medium text-charcoal">Options</h3>
+                  {['A', 'B', 'C', 'D'].map((letter, idx) => (
+                    <div key={letter} className="rise" style={{ '--i': idx }}>
+                      <FormField
+                        id={`option-${letter}`}
+                        label={`Option ${letter}`}
+                        value={mcqOptions[letter]}
+                        onChange={e => setMcqOptions({ ...mcqOptions, [letter]: e.target.value })}
+                        required
+                      />
+                    </div>
+                  ))}
                 <div className="mt-2 flex flex-col gap-1.5">
                   <label htmlFor="correct-answer" className="block text-sm font-medium text-charcoal">
                     Correct Answer
@@ -337,6 +344,7 @@ export default function CreateQuestionPage() {
                 </p>
               </div>
             )}
+            </div>
           </div>
 
           <div className="mb-8 flex flex-col gap-1.5">

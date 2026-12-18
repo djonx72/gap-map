@@ -8,11 +8,15 @@ import SkeletonBlock from '../components/common/SkeletonBlock.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import SchoolClassCard from '../components/dashboard/SchoolClassCard.jsx'
 import JoinClassModal from '../components/dashboard/JoinClassModal.jsx'
+import Reveal from '../components/motion/Reveal.jsx'
+import { useDelayedLoading } from '../components/feedback/index.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { useAsync } from '../hooks/useAsync.js'
+import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import { getSchoolClasses } from '../services/classApi.js'
 
 export default function StudentDashboardPage() {
+  useDocumentTitle('Student dashboard')
   const navigate = useNavigate()
   const { profile } = useAuth()
 
@@ -31,6 +35,7 @@ export default function StudentDashboardPage() {
   }, [])
 
   const { data: classes, loading, error, reload } = useAsync(loadSchoolClasses, { initialData: [] })
+  const showSkeleton = useDelayedLoading(loading)
 
   const handleClassClick = (cls) => {
     if (cls.isEnrolled) {
@@ -76,41 +81,53 @@ export default function StudentDashboardPage() {
               <button
                 type="button"
                 onClick={reload}
-                className="flex items-center gap-1.5 text-sm font-medium text-amber hover:text-amber-hover transition-colors cursor-pointer"
+                className="press flex items-center gap-1.5 text-sm font-medium text-amber hover:text-amber-hover transition-colors cursor-pointer"
               >
                 <RefreshCw size={14} /> Try again
               </button>
             </div>
-          ) : loading ? (
+          ) : showSkeleton ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
-              {[1, 2, 3].map((i) => (
+              {[0, 1, 2].map((i) => (
                 <div key={i} className="p-6 bg-surface rounded-xl border border-border flex flex-col h-[150px] justify-between">
                   <div>
-                    <SkeletonBlock className="h-6 w-3/4 mb-2" />
-                    <SkeletonBlock className="h-4 w-1/2 mb-4" />
+                    <SkeletonBlock index={i} className="h-6 w-3/4 mb-2" />
+                    <SkeletonBlock index={i} className="h-4 w-1/2 mb-4" />
                   </div>
-                  <SkeletonBlock className="h-4 w-1/3" />
+                  <SkeletonBlock index={i} className="h-4 w-1/3" />
                 </div>
               ))}
             </div>
-          ) : classes.length === 0 ? (
+          ) : loading ? null : classes.length === 0 ? (
             <EmptyState
               icon={<BookOpen size={22} className="text-slate" aria-hidden="true" />}
               heading="No classes have been created in your school yet"
               body="When teachers in your school create classes, they will appear here."
             />
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
-              {classes.map((cls) => (
-                <SchoolClassCard
-                  key={cls.id}
-                  name={cls.name}
-                  subject={cls.subject}
-                  teacherName={cls.teacherName}
-                  isEnrolled={cls.isEnrolled}
-                  onClick={() => handleClassClick(cls)}
-                />
-              ))}
+            <div className="stagger grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
+              {classes.map((cls, idx) =>
+                idx < 12 ? (
+                  <Reveal key={cls.id} index={idx}>
+                    <SchoolClassCard
+                      name={cls.name}
+                      subject={cls.subject}
+                      teacherName={cls.teacherName}
+                      isEnrolled={cls.isEnrolled}
+                      onClick={() => handleClassClick(cls)}
+                    />
+                  </Reveal>
+                ) : (
+                  <SchoolClassCard
+                    key={cls.id}
+                    name={cls.name}
+                    subject={cls.subject}
+                    teacherName={cls.teacherName}
+                    isEnrolled={cls.isEnrolled}
+                    onClick={() => handleClassClick(cls)}
+                  />
+                )
+              )}
             </div>
           )}
         </section>

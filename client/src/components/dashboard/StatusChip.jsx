@@ -1,8 +1,6 @@
 /**
  * StatusChip — small status pill for quizzes using only GapMap palette tints.
- *
- * Props:
- *  - status: 'draft' | 'published' | 'closed'
+ * Transitions colour smoothly when changing between draft / published / closed.
  */
 const STATUS_STYLES = {
   draft: {
@@ -24,7 +22,7 @@ export default function StatusChip({ status }) {
 
   return (
     <span
-      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${config.className}`}
+      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium transition-[background-color,color,border-color] duration-200 ${config.className}`}
     >
       {config.label}
     </span>

@@ -368,6 +368,63 @@ dialog.gm-dialog[open]::backdrop {
   animation: gm-check-draw var(--dur-slow) var(--ease-out) both;
 }
 
+/* Dashboard calm micro-interactions */
+@keyframes gm-char-flip {
+  from {
+    opacity: 0.01;
+    transform: translateY(6px) rotateX(-55deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) rotateX(0deg);
+  }
+}
+
+@keyframes gm-badge-pop {
+  from {
+    opacity: 0.01;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes gm-dot-pulse {
+  0%, 80%, 100% {
+    opacity: 0.3;
+    transform: scale(0.85);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gm-char-flip {
+    display: inline-block;
+    animation: gm-char-flip 300ms var(--ease-out) both;
+    animation-delay: min(calc(var(--i, 0) * 45ms), 320ms);
+  }
+
+  .gm-badge-pop {
+    animation: gm-badge-pop 240ms var(--ease-spring) both;
+  }
+
+  .gm-dot-pulse {
+    animation: gm-dot-pulse 1.3s var(--ease-in-out) infinite;
+    animation-delay: calc(var(--i, 0) * 180ms);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .group:hover .gm-arrow-nudge {
+    transform: translateX(3px);
+  }
+}
+
 /* ── Route View Transitions (200–240ms cross-fade + 8px rise) ──────────────── */
 @keyframes gm-vt-fade-out {
   from {

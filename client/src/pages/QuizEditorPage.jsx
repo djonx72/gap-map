@@ -16,7 +16,9 @@ import StatusChip from '../components/dashboard/StatusChip.jsx'
 import TypeBadge from '../components/dashboard/TypeBadge.jsx'
 import DifficultyBadge from '../components/dashboard/DifficultyBadge.jsx'
 import EmptyState from '../components/dashboard/EmptyState.jsx'
+import { useToast, useDelayedLoading } from '../components/feedback/index.js'
 import { useAsync } from '../hooks/useAsync.js'
+import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import {
   getQuiz,
   updateQuiz,
@@ -36,6 +38,7 @@ function toDateInputValue(iso) {
 export default function QuizEditorPage() {
   const { classId, quizId } = useParams()
   const navigate = useNavigate()
+  const { toast } = useToast()
 
   const loadQuiz = useCallback(() => getQuiz({ quizId }), [quizId])
   const loadBank = useCallback(() => getClassQuestions({ classId }), [classId])
@@ -90,6 +93,9 @@ export default function QuizEditorPage() {
   )
 
   const isDraft = quiz?.status === 'draft'
+  useDocumentTitle(quiz?.title ? `${quiz.title} · Quiz` : 'Quiz editor')
+  const showQuizSkeleton = useDelayedLoading(quizLoading)
+  const showBankSkeleton = useDelayedLoading(bankLoading)
 
   const handleSaveMeta = async (e) => {
     e.preventDefault()
@@ -106,6 +112,7 @@ export default function QuizEditorPage() {
       await updateQuiz({ quizId, title: trimmed, due_at: dueIso })
       await reloadQuiz()
       setSavedNotice(true)
+      toast.success('Quiz details saved')
     } catch (err) {
       setActionError(err.message || 'Could not save quiz details.')
     } finally {
@@ -120,6 +127,11 @@ export default function QuizEditorPage() {
     try {
       await updateQuiz({ quizId, status: nextStatus })
       await reloadQuiz()
+      if (nextStatus === 'published') {
+        toast.success('Quiz published', { description: 'Students can now submit answers.' })
+      } else if (nextStatus === 'closed') {
+        toast.info('Quiz closed', { description: 'New submissions are paused.' })
+      }
     } catch (err) {
       setActionError(err.message || 'Could not update quiz status.')
     } finally {
@@ -191,12 +203,12 @@ export default function QuizEditorPage() {
       <main className="flex-1 w-full max-w-5xl mx-auto px-6 py-8 md:py-12 flex flex-col gap-10">
         {quizError ? (
           <ErrorBanner>{quizError}</ErrorBanner>
-        ) : quizLoading || !quiz ? (
+        ) : showQuizSkeleton ? (
           <div className="flex flex-col gap-4">
-            <SkeletonBlock height="140px" radius="1rem" />
-            <SkeletonBlock height="200px" radius="1rem" />
+            <SkeletonBlock index={0} height="140px" radius="1rem" />
+            <SkeletonBlock index={1} height="200px" radius="1rem" />
           </div>
-        ) : (
+        ) : quizLoading || !quiz ? null : (
           <>
             {/* Quiz Header & Metadata Form */}
             <section className="p-6 rounded-2xl border border-border bg-surface flex flex-col gap-6">
@@ -314,34 +326,43 @@ export default function QuizEditorPage() {
                   {quizQuestions.map((q, idx) => (
                     <div
                       key={q.id}
-                      className="p-5 rounded-xl border border-border bg-surface flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4"
+                      className="rise grid transition-[grid-template-rows,opacity] duration-200 ease-out"
+                      style={{
+                        '--i': Math.min(idx, 11),
+                        gridTemplateRows: busyQuestionId === q.id ? '0fr' : '1fr',
+                        opacity: busyQuestionId === q.id ? 0.45 : 1,
+                      }}
                     >
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-2 flex-wrap">
-                          <span className="text-xs font-semibold text-slate">
-                            #{idx + 1}
-                          </span>
-                          <TypeBadge type={q.type} />
-                          <DifficultyBadge level={q.difficulty} />
-                          <span className="text-xs font-medium text-slate ml-1">
-                            {q.topic}
-                          </span>
-                        </div>
-                        <p className="text-sm leading-relaxed text-charcoal">
-                          {q.content}
-                        </p>
-                      </div>
+                      <div className="overflow-hidden">
+                        <div className="p-5 rounded-xl border border-border bg-surface flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2 mb-2 flex-wrap">
+                              <span className="text-xs font-semibold text-slate tabular-nums">
+                                #{idx + 1}
+                              </span>
+                              <TypeBadge type={q.type} />
+                              <DifficultyBadge level={q.difficulty} />
+                              <span className="text-xs font-medium text-slate ml-1">
+                                {q.topic}
+                              </span>
+                            </div>
+                            <p className="text-sm leading-relaxed text-charcoal">
+                              {q.content}
+                            </p>
+                          </div>
 
-                      {isDraft && (
-                        <Button
-                          variant="secondary"
-                          loading={busyQuestionId === q.id}
-                          onClick={() => handleRemoveQuestion(q.id)}
-                          className="py-1.5 px-3 text-xs shrink-0"
-                        >
-                          Remove
-                        </Button>
-                      )}
+                          {isDraft && (
+                            <Button
+                              variant="secondary"
+                              loading={busyQuestionId === q.id}
+                              onClick={() => handleRemoveQuestion(q.id)}
+                              className="py-1.5 px-3 text-xs shrink-0"
+                            >
+                              Remove
+                            </Button>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -366,12 +387,12 @@ export default function QuizEditorPage() {
 
                 {bankError ? (
                   <ErrorBanner>Could not load class question bank.</ErrorBanner>
-                ) : bankLoading ? (
+                ) : showBankSkeleton ? (
                   <div className="flex flex-col gap-3">
-                    <SkeletonBlock height="72px" radius="0.75rem" />
-                    <SkeletonBlock height="72px" radius="0.75rem" />
+                    <SkeletonBlock index={0} height="72px" radius="0.75rem" />
+                    <SkeletonBlock index={1} height="72px" radius="0.75rem" />
                   </div>
-                ) : availableQuestions.length === 0 ? (
+                ) : bankLoading ? null : availableQuestions.length === 0 ? (
                   <p className="text-sm text-slate">
                     {classQuestions.length === 0
                       ? 'This class has no questions yet. Create a question first.'
