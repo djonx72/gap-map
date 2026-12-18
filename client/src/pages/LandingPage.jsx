@@ -11,28 +11,14 @@ import { Link, Navigate } from 'react-router-dom'
 import Spinner from '../components/common/Spinner.jsx'
 import LandingNav from '../components/landing/LandingNav.jsx'
 import LandingHero from '../components/landing/LandingHero.jsx'
+import GapDivider from '../components/landing/GapDivider.jsx'
+import ProblemSection from '../components/landing/ProblemSection.jsx'
+import HowItWorksSection from '../components/landing/HowItWorksSection.jsx'
+import RootCauseSection from '../components/landing/RootCauseSection.jsx'
 import LandingFooter from '../components/landing/LandingFooter.jsx'
 import { useAuth } from '../hooks/useAuth.js'
 import { getDashboardPathForRole } from '../utils/validation.js'
 import '../styles/landing.css'
-
-const STEPS = [
-  {
-    num: '01',
-    title: 'Assess',
-    body: 'Teachers create questions in their class bank and publish short quizzes. Students answer multiple-choice, short-answer, or worked-step questions online.',
-  },
-  {
-    num: '02',
-    title: 'Diagnose',
-    body: 'GapMap traces wrong answers back to the underlying concept rather than stopping at a mark. Objective answers grade immediately while open responses are analysed in the background.',
-  },
-  {
-    num: '03',
-    title: 'Act',
-    body: 'Teachers see a class mastery heatmap and a short, ranked summary of what to teach next. Students review plain-language explanations without seeing private teacher notes.',
-  },
-]
 
 const TEACHER_LINES = [
   'Build a reusable question bank and publish quizzes to your class in minutes.',
@@ -94,44 +80,24 @@ export default function LandingPage() {
       <main id="main-content" className="flex-1">
         <LandingHero />
 
-        {/* Existing middle sections (preserved with section anchor IDs for nav scroll-spy) */}
-        <section
-          id="how-it-works"
-          aria-labelledby="how-heading"
-          className="border-t border-border bg-surface"
-        >
-          <div className="max-w-6xl mx-auto px-6 py-16 md:py-20">
-            <h2
-              id="how-heading"
-              className="font-display text-2xl sm:text-3xl font-semibold text-ink mb-10"
-            >
-              How it works
-            </h2>
+        <GapDivider />
+        <ProblemSection />
 
-            <ol className="grid grid-cols-1 md:grid-cols-3 gap-8 md:gap-10 list-none m-0 p-0">
-              {STEPS.map((step) => (
-                <li key={step.num} className="flex flex-col gap-3">
-                  <span className="font-display text-2xl font-medium tabular-nums text-amber leading-none">
-                    {step.num}
-                  </span>
-                  <h3 className="font-display text-xl font-medium text-ink">
-                    {step.title}
-                  </h3>
-                  <p className="text-sm leading-relaxed text-charcoal">
-                    {step.body}
-                  </p>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
+        <GapDivider />
+        <HowItWorksSection />
 
+        <GapDivider />
+        <RootCauseSection />
+
+        <GapDivider />
+
+        {/* Existing lower sections (preserved for the next landing prompt) */}
         <section
           id="for-schools"
           aria-labelledby="roles-heading"
-          className="border-t border-border bg-paper"
+          className="gm-cv-section border-t border-border bg-paper"
         >
-          <div id="root-cause" className="max-w-6xl mx-auto px-6 py-16 md:py-20">
+          <div className="max-w-6xl mx-auto px-6 py-16 md:py-20">
             <h2 id="roles-heading" className="sr-only">
               Designed for teachers and students
             </h2>
@@ -175,9 +141,12 @@ export default function LandingPage() {
         <section
           id="trust"
           aria-labelledby="closing-heading"
-          className="bg-ink text-paper"
+          className="gm-cv-section bg-ink text-paper"
         >
-          <div id="faq" className="max-w-6xl mx-auto px-6 py-14 md:py-16 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+          <div
+            id="faq"
+            className="max-w-6xl mx-auto px-6 py-14 md:py-16 flex flex-col md:flex-row md:items-center md:justify-between gap-6"
+          >
             <div className="flex flex-col gap-2 max-w-xl">
               <p className="text-sm text-paper/80">
                 Diagnoses are AI-assisted; teachers stay in charge.
