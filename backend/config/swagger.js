@@ -114,6 +114,8 @@ const options = {
             title: { type: 'string', example: 'Week 3 Fractions Check' },
             status: { type: 'string', enum: ['draft', 'published', 'closed'] },
             due_at: { type: 'string', format: 'date-time', nullable: true },
+            max_attempts: { type: 'integer', minimum: 1, maximum: 10, default: 1 },
+            show_correct_after: { type: 'string', enum: ['never', 'submitted', 'closed'], default: 'closed' },
             question_count: { type: 'integer', minimum: 0 },
             created_at: { type: 'string', format: 'date-time' },
           },
@@ -186,6 +188,10 @@ const options = {
           description:
             'Student quiz completion status (counts active questions only). Never exposes correct_answer, question explanation, or teacher_report.',
           properties: {
+            attempt_number: { type: 'integer' },
+            attempts_used: { type: 'integer' },
+            max_attempts: { type: 'integer' },
+            can_retake: { type: 'boolean' },
             total: { type: 'integer' },
             submitted: { type: 'integer' },
             done: { type: 'integer' },
@@ -198,13 +204,15 @@ const options = {
         SubmissionResultItem: {
           type: 'object',
           description:
-            'Student-safe quiz result item. Never returns correct_answer, private question explanation, or teacher_report.',
+            'Quiz result item. Answer and question explanation are included when the quiz release setting permits.',
           properties: {
             question_id: { type: 'string', format: 'uuid' },
             question_text: { type: 'string' },
             question_type: { type: 'string', enum: ['mcq', 'short', 'long', 'math'] },
             topic: { type: 'string' },
             student_answer: { type: 'string' },
+            correct_answer: { type: 'string' },
+            question_explanation: { type: 'string', nullable: true },
             status: { type: 'string', enum: ['pending', 'done', 'failed'] },
             analysis_available: { type: 'boolean' },
             is_correct: { type: 'boolean', nullable: true },
@@ -213,7 +221,7 @@ const options = {
             explanation: {
               type: 'string',
               nullable: true,
-              description: 'Student-facing AI feedback explanation (never the private question explanation or teacher_report).',
+              description: 'Student-facing AI feedback explanation.',
             },
             next_step: { type: 'string', nullable: true },
             confidence_score: { type: 'number', nullable: true },

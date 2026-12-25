@@ -55,6 +55,13 @@ router.use(verifyToken);
  *                 type: string
  *                 format: date-time
  *                 nullable: true
+ *               max_attempts:
+ *                 type: integer
+ *                 minimum: 1
+ *                 maximum: 10
+ *               show_correct_after:
+ *                 type: string
+ *                 enum: [never, submitted, closed]
  *     responses:
  *       201:
  *         description: Draft quiz created.
@@ -263,6 +270,13 @@ router.get('/', quizController.listQuizzes);
  *                 type: string
  *                 format: date-time
  *                 nullable: true
+ *               max_attempts:
+ *                 type: integer
+ *                 minimum: 1
+ *                 maximum: 10
+ *               show_correct_after:
+ *                 type: string
+ *                 enum: [never, submitted, closed]
  *               status:
  *                 type: string
  *                 enum: [draft, published, closed]
@@ -591,6 +605,8 @@ router.delete('/:id/questions/:questionId', writeLimiter, quizController.removeQ
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/ErrorResponse'
+ *       409:
+ *         description: No attempts left.
  *       500:
  *         description: Unexpected database error.
  *         content:

@@ -34,7 +34,7 @@ export const createQuiz = async (req, res, next) => {
     }
 
     const { class_id, title, due_at } = validation.data;
-    const quiz = await quizService.createQuiz(req.user.id, class_id, title, due_at);
+    const quiz = await quizService.createQuiz(req.user.id, class_id, title, due_at, validation.data);
 
     res.status(201).json({ message: 'Quiz created successfully', quiz });
   } catch (err) {

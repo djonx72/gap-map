@@ -6,6 +6,10 @@ export const validateQuizSubmission = (body) => {
   }
 
   const { quiz_id, answers } = body;
+  if (Object.hasOwn(body, 'attempt_number') &&
+      (!Number.isInteger(body.attempt_number) || body.attempt_number < 1 || body.attempt_number > 10)) {
+    return { isValid: false, error: 'attempt_number must be an integer between 1 and 10.' };
+  }
 
   if (!quiz_id || typeof quiz_id !== 'string' || !isValidUUID(quiz_id.trim())) {
     return { isValid: false, error: 'A valid quiz ID is required.' };
@@ -41,6 +45,7 @@ export const validateQuizSubmission = (body) => {
     data: {
       quiz_id: quiz_id.trim(),
       answers,
+      attempt_number: body.attempt_number,
     },
   };
 };

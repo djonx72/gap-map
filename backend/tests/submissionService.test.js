@@ -253,6 +253,10 @@ describe('submissionService (async queue & status)', () => {
 
     const status = await getSubmissionStatus(quiz.id, student.id);
     expect(status).toEqual({
+      attempt_number: 1,
+      attempts_used: 1,
+      max_attempts: 1,
+      can_retake: false,
       total: 2,
       submitted: 2,
       done: 1,

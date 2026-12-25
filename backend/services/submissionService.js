@@ -4,6 +4,7 @@ import { updateStudentProfile } from './studentProfileService.js';
 import { tryGradeLocally } from '../ai/analyseAnswer.js';
 import { getAiHealth } from '../ai/providers/index.js';
 import { isUsableAnalysis } from './insightsCalculations.js';
+import { attemptState, groupAttempts, mayRevealAnswers } from './quizAttempts.js';
 import {
   activeQuestionsQuery,
   filterActiveQuestionIds,
@@ -18,7 +19,7 @@ const makeError = (statusCode, publicMessage, internalMessage) => {
   return err;
 };
 
-export const processQuizSubmission = async (studentId, quizId, answers) => {
+export const processQuizSubmission = async (studentId, quizId, answers, attemptNumber) => {
   const noopAfterResponse = async () => {};
 
   if (!Array.isArray(answers) || answers.length === 0) {
@@ -27,7 +28,7 @@ export const processQuizSubmission = async (studentId, quizId, answers) => {
 
   // 1. Verify quiz and its parent class are active, and quiz is published (draft/deleted/unknown -> 404, closed -> 403)
   const { quiz, cls, error: quizError } = await getActiveQuizWithClass(quizId, {
-    quizSelect: 'id, class_id, status',
+    quizSelect: 'id, class_id, status, max_attempts',
     classSelect: 'id, subject',
   });
 
@@ -89,13 +90,12 @@ export const processQuizSubmission = async (studentId, quizId, answers) => {
   const [questionsRes, existingSubsRes] = await Promise.all([
     activeQuestionsQuery(
       'id, class_id, topic, type, difficulty, content, correct_answer, options, explanation, concept_id'
-    ).in('id', questionIds),
+    ).in('id', [...quizQuestionIds]),
     supabaseAdmin
       .from('submissions')
-      .select('id, question_id, answer_content')
+      .select('id, question_id, answer_content, attempt_number')
       .eq('student_id', studentId)
-      .eq('quiz_id', quizId)
-      .in('question_id', questionIds),
+      .eq('quiz_id', quizId),
   ]);
 
   if (questionsRes.error) {
@@ -116,12 +116,29 @@ export const processQuizSubmission = async (studentId, quizId, answers) => {
     }
   }
   const subject = cls.subject || 'General';
+  const allExisting = (existingSubsRes.data || []).filter(row => questionById.has(row.question_id));
+  const state = attemptState(allExisting, questionById.size, quiz);
+  let selectedAttempt = attemptNumber ?? state.allowedNext;
+  // A retry of the most recently completed attempt is a no-op.
+  if (attemptNumber === state.latest && state.complete) selectedAttempt = state.latest;
+  else if (selectedAttempt !== state.allowedNext) throw makeError(409, 'Attempt number does not match.');
+  if (selectedAttempt > state.meta.max_attempts && !(selectedAttempt === state.latest && state.complete)) {
+    const sameAnswers = attemptNumber === undefined && state.complete &&
+      uniqueAnswers.every(answer => allExisting.some(row =>
+        (row.attempt_number ?? 1) === state.latest &&
+        row.question_id === answer.question_id && row.answer_content === answer.cleanAnswer));
+    if (!sameAnswers) throw makeError(409, 'No attempts left.');
+    selectedAttempt = state.latest;
+  }
+  const existingForAttempt = allExisting.filter(row =>
+    (row.attempt_number ?? 1) === selectedAttempt && questionIds.includes(row.question_id)
+  );
   const existingSubByQuestionId = new Map(
-    (existingSubsRes.data || []).map((s) => [s.question_id, s])
+    existingForAttempt.map((s) => [s.question_id, s])
   );
 
   // 5. Batch-check existing analyses and jobs for any already-submitted questions
-  const existingSubIds = (existingSubsRes.data || []).map((s) => s.id);
+  const existingSubIds = existingForAttempt.map((s) => s.id);
   const existingAnalysisSubIds = new Set();
   const existingJobBySubId = new Map();
 
@@ -187,6 +204,7 @@ export const processQuizSubmission = async (studentId, quizId, answers) => {
       quiz_id: quizId,
       question_id: item.question_id,
       student_id: studentId,
+      attempt_number: selectedAttempt,
       answer_content: item.cleanAnswer,
     });
   }
@@ -199,7 +217,7 @@ export const processQuizSubmission = async (studentId, quizId, answers) => {
     const { data: insertedSubs, error: insertError } = await supabaseAdmin
       .from('submissions')
       .upsert(newSubmissionRows, {
-        onConflict: 'student_id,quiz_id,question_id',
+        onConflict: 'student_id,quiz_id,attempt_number,question_id',
         ignoreDuplicates: true,
       })
       .select('id, question_id, answer_content');
@@ -317,10 +335,24 @@ export const processQuizSubmission = async (studentId, quizId, answers) => {
 
 const DELAYED_JOB_AGE_MS = 60_000;
 
-export const getSubmissionStatus = async (quizId, studentId) => {
+function selectAttempt(rows, total, quiz, requested) {
+  const state = attemptState(rows, total, quiz);
+  const number = requested ?? state.meta.attempt_number;
+  if (requested !== undefined && !state.groups.has(number)) {
+    throw makeError(404, 'Attempt not found.');
+  }
+  return {
+    state,
+    number,
+    rows: state.groups.get(number) || [],
+    meta: { ...state.meta, attempt_number: number },
+  };
+}
+
+export const getSubmissionStatus = async (quizId, studentId, attempt) => {
   const { data: quiz, error: quizError } = await getActiveQuizById(
     quizId,
-    'id, class_id, status'
+    'id, class_id, status, max_attempts'
   );
 
   if (quizError) {
@@ -341,7 +373,7 @@ export const getSubmissionStatus = async (quizId, studentId) => {
       .eq('quiz_id', quizId),
     supabaseAdmin
       .from('submissions')
-      .select('id, question_id')
+      .select('id, question_id, attempt_number')
       .eq('student_id', studentId)
       .eq('quiz_id', quizId),
   ]);
@@ -365,13 +397,15 @@ export const getSubmissionStatus = async (quizId, studentId) => {
   }
 
   const total = activeQuestionIds.size;
-  const submissions = (submissionsRes.data || []).filter((s) =>
+  const allSubmissions = (submissionsRes.data || []).filter((s) =>
     activeQuestionIds.has(s.question_id)
   );
+  const { rows: submissions, meta } = selectAttempt(allSubmissions, total, quiz, attempt);
   const submitted = submissions.length;
 
   if (submitted === 0) {
     return {
+      ...meta,
       total,
       submitted: 0,
       done: 0,
@@ -447,20 +481,21 @@ export const getSubmissionStatus = async (quizId, studentId) => {
   const delayed = pending > 0 && (hasStalePendingJob || aiHealth.state !== 'ok');
 
   return {
+    ...meta,
     total,
     submitted,
     done,
     failed,
     pending,
-    completed: submitted > 0 && pending === 0,
+    completed: submitted === total && total > 0 && pending === 0,
     delayed,
   };
 };
 
-export const getStudentQuizResults = async (quizId, studentId) => {
+export const getStudentQuizResults = async (quizId, studentId, attempt, includeMeta = false) => {
   const { data: quiz, error: quizError } = await getActiveQuizById(
     quizId,
-    'id, class_id, status'
+    'id, class_id, status, max_attempts, show_correct_after'
   );
 
   if (quizError) {
@@ -487,17 +522,18 @@ export const getStudentQuizResults = async (quizId, studentId) => {
   }
 
   if (!links || links.length === 0) {
-    return [];
+    const { meta } = selectAttempt([], 0, quiz, attempt);
+    return includeMeta ? { results: [], ...meta } : [];
   }
 
   const questionIds = links.map((l) => l.question_id);
 
   // 2. Fetch active questions (never select correct_answer) and this student's quiz submissions
   const [questionsRes, submissionsRes] = await Promise.all([
-    activeQuestionsQuery('id, topic, type, content, concept_id').in('id', questionIds),
+    activeQuestionsQuery('id, topic, type, content, concept_id, correct_answer, explanation').in('id', questionIds),
     supabaseAdmin
       .from('submissions')
-      .select('id, question_id, answer_content')
+      .select('id, question_id, answer_content, attempt_number')
       .eq('student_id', studentId)
       .eq('quiz_id', quizId),
   ]);
@@ -512,9 +548,12 @@ export const getStudentQuizResults = async (quizId, studentId) => {
     throw makeError(500, 'Failed to load your quiz results. Please try again.');
   }
 
-  const submissions = submissionsRes.data || [];
+  const activeIds = new Set((questionsRes.data || []).map(q => q.id));
+  const allSubmissions = (submissionsRes.data || []).filter(row => activeIds.has(row.question_id));
+  const { state, number, rows: submissions, meta } = selectAttempt(allSubmissions, activeIds.size, quiz, attempt);
+  const reveal = mayRevealAnswers(quiz, state, number);
   if (submissions.length === 0) {
-    return [];
+    return includeMeta ? { results: [], ...meta } : [];
   }
 
   const submissionIds = submissions.map((s) => s.id);
@@ -640,5 +679,61 @@ export const getStudentQuizResults = async (quizId, studentId) => {
     }
   }
 
-  return results;
+  if (reveal) {
+    for (const result of results) {
+      const question = questionById.get(result.question_id);
+      result.correct_answer = question.correct_answer;
+      result.question_explanation = question.explanation;
+    }
+  }
+  return includeMeta ? { results, ...meta } : results;
+};
+
+export const getStudentQuizAttempts = async (quizId, studentId) => {
+  const { data: quiz, error } = await getActiveQuizById(quizId, 'id, class_id, status');
+  if (error) throw makeError(500, 'Failed to load quiz attempts.');
+  if (!quiz || quiz.status === 'draft') throw makeError(404, 'Quiz not found.');
+  await verifyStudentEnrollment(quiz.class_id, studentId);
+
+  const [links, subs] = await Promise.all([
+    supabaseAdmin.from('quiz_questions').select('question_id').eq('quiz_id', quizId),
+    supabaseAdmin.from('submissions').select('id, question_id, attempt_number, submitted_at')
+      .eq('quiz_id', quizId).eq('student_id', studentId),
+  ]);
+  if (links.error || subs.error) throw makeError(500, 'Failed to load quiz attempts.');
+  const { activeIds, error: activeError } = await filterActiveQuestionIds(
+    (links.data || []).map(row => row.question_id)
+  );
+  if (activeError) throw makeError(500, 'Failed to load quiz attempts.');
+  const rows = (subs.data || []).filter(row => activeIds.has(row.question_id));
+  if (!rows.length) return [];
+
+  const ids = rows.map(row => row.id);
+  const [jobs, analyses] = await Promise.all([
+    supabaseAdmin.from('analysis_jobs').select('submission_id, status').in('submission_id', ids),
+    supabaseAdmin.from('ai_analyses').select('submission_id, is_correct, root_gap, confidence_score').in('submission_id', ids),
+  ]);
+  if (jobs.error || analyses.error) throw makeError(500, 'Failed to load quiz attempts.');
+  const jobById = new Map((jobs.data || []).map(job => [job.submission_id, job]));
+  const analysisById = new Map((analyses.data || []).map(analysis => [analysis.submission_id, analysis]));
+  return [...groupAttempts(rows)].sort(([a], [b]) => a - b).map(([number, entries]) => {
+    let analysed = 0, pending = 0, failed = 0, correct = 0;
+    for (const row of entries) {
+      const job = jobById.get(row.id);
+      const analysis = analysisById.get(row.id);
+      if (job?.status === 'failed') failed++;
+      else if (job && job.status !== 'done') pending++;
+      else if (isUsableAnalysis(analysis)) {
+        analysed++;
+        if (analysis.is_correct === true) correct++;
+      } else if (job || analysis) failed++;
+      else pending++;
+    }
+    return {
+      attempt_number: number,
+      submitted_at: entries.map(row => row.submitted_at).filter(Boolean).sort().at(-1) ?? null,
+      total: entries.length, analysed, pending, failed, correct,
+      score: pending ? null : Math.round(100 * correct / entries.length),
+    };
+  });
 };

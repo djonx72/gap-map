@@ -29,7 +29,12 @@ function parseInsightQueryOptions(query) {
     groupBy = query.groupBy.trim();
   }
 
-  return { ok: true, quizId, groupBy };
+  const attemptMode = query.attemptMode === undefined || query.attemptMode === ''
+    ? 'latest' : query.attemptMode;
+  if (!['latest', 'first', 'best'].includes(attemptMode)) {
+    return { ok: false, error: 'attemptMode must be latest, first, or best.' };
+  }
+  return { ok: true, quizId, groupBy, attemptMode };
 }
 
 /**
