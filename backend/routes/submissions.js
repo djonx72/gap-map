@@ -9,6 +9,7 @@ export const ROUTE_MANIFEST = [
   { method: 'post', path: '/quiz' },
   { method: 'get', path: '/status/:quizId' },
   { method: 'get', path: '/results/:quizId' },
+  { method: 'get', path: '/attempts/:quizId' },
 ];
 
 router.use(verifyToken);
@@ -42,6 +43,10 @@ router.use(verifyToken);
  *             type: object
  *             required: [quiz_id, answers]
  *             properties:
+ *               attempt_number:
+ *                 type: integer
+ *                 minimum: 1
+ *                 maximum: 10
  *               quiz_id:
  *                 type: string
  *                 format: uuid
@@ -110,7 +115,6 @@ router.post('/quiz', aiLimiter, submissionController.submitQuiz);
  *     summary: Check completion and analysis progress for a quiz (enrolled student only)
  *     description: >
  *       Counts active questions in the quiz and the student's submission/job statuses.
- *       Never returns `correct_answer`, private question `explanation`, or `teacher_report`.
  *       Rate limiter: global `generalLimiter` only.
  *     tags: [Submissions]
  *     security:
@@ -122,6 +126,13 @@ router.post('/quiz', aiLimiter, submissionController.submitQuiz);
  *         schema:
  *           type: string
  *           format: uuid
+ *       - in: query
+ *         name: attempt
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 10
+ *         description: Defaults to the latest submitted attempt.
  *     responses:
  *       200:
  *         description: Student completion and analysis progress counts.
@@ -169,7 +180,7 @@ router.get('/status/:quizId', submissionController.getStatus);
  *     summary: Fetch student-safe quiz results in quiz order (enrolled student only)
  *     description: >
  *       Returns active questions the student submitted along with AI feedback and `concept_name`.
- *       Never returns `correct_answer`, private question `explanation`, or `teacher_report`.
+ *       Correct answers and question explanations follow the quiz release setting.
  *       Rate limiter: global `generalLimiter` only.
  *     tags: [Submissions]
  *     security:
@@ -181,6 +192,13 @@ router.get('/status/:quizId', submissionController.getStatus);
  *         schema:
  *           type: string
  *           format: uuid
+ *       - in: query
+ *         name: attempt
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 10
+ *         description: Defaults to the latest submitted attempt.
  *     responses:
  *       200:
  *         description: Student-safe results array.
@@ -225,5 +243,32 @@ router.get('/status/:quizId', submissionController.getStatus);
  *               $ref: '#/components/schemas/ErrorResponse'
  */
 router.get('/results/:quizId', submissionController.getResults);
+
+/**
+ * @swagger
+ * /submissions/attempts/{quizId}:
+ *   get:
+ *     summary: List the student's attempts and analysis totals for a quiz
+ *     tags: [Submissions]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: quizId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: Attempts in ascending order, with a null score while analysis is pending.
+ *       400:
+ *         description: Invalid quiz ID.
+ *       403:
+ *         description: Caller is not an enrolled student.
+ *       404:
+ *         description: Quiz not found.
+ */
+router.get('/attempts/:quizId', submissionController.getAttempts);
 
 export default router;

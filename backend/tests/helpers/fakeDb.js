@@ -46,9 +46,9 @@ const TABLE_SCHEMAS = {
     defaults: (now) => ({ options: null, explanation: null, concept_id: null, created_at: now(), deleted_at: null }),
   },
   quizzes: {
-    columns: ['id', 'class_id', 'title', 'status', 'due_at', 'created_at', 'deleted_at'],
+    columns: ['id', 'class_id', 'title', 'status', 'due_at', 'created_at', 'deleted_at', 'max_attempts', 'show_correct_after'],
     unique: [['id']],
-    defaults: (now) => ({ status: 'draft', due_at: null, created_at: now(), deleted_at: null }),
+    defaults: (now) => ({ status: 'draft', due_at: null, created_at: now(), deleted_at: null, max_attempts: 1, show_correct_after: 'closed' }),
   },
   quiz_questions: {
     columns: ['quiz_id', 'question_id', 'position', 'created_at'],
@@ -56,9 +56,9 @@ const TABLE_SCHEMAS = {
     defaults: (now) => ({ created_at: now() }),
   },
   submissions: {
-    columns: ['id', 'quiz_id', 'question_id', 'student_id', 'answer_content', 'submitted_at'],
-    unique: [['id'], ['student_id', 'quiz_id', 'question_id']],
-    defaults: (now) => ({ submitted_at: now() }),
+    columns: ['id', 'quiz_id', 'question_id', 'student_id', 'answer_content', 'submitted_at', 'attempt_number'],
+    unique: [['id'], ['student_id', 'quiz_id', 'attempt_number', 'question_id']],
+    defaults: (now) => ({ submitted_at: now(), attempt_number: 1 }),
   },
   ai_analyses: {
     columns: [
@@ -929,6 +929,7 @@ export function createFakeDb() {
     student_id,
     answer_content,
     submitted_at,
+    attempt_number = 1,
     mode = 'correct', // 'correct' | 'incorrect' | 'blank' | 'fallback' | 'pending'
     analysis = {},
   }) {
@@ -971,6 +972,7 @@ export function createFakeDb() {
       question_id,
       student_id,
       answer_content: resolvedAnswer,
+      attempt_number,
       ...(submitted_at ? { submitted_at } : {}),
     });
 

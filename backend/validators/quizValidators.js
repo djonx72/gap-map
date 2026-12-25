@@ -1,6 +1,24 @@
 import { isValidUUID } from './classValidators.js';
 
 export const VALID_QUIZ_STATUSES = ['draft', 'published', 'closed'];
+const RELEASE_OPTIONS = ['never', 'submitted', 'closed'];
+
+function validateAttemptSettings(body) {
+  const settings = {};
+  if (Object.hasOwn(body, 'max_attempts')) {
+    if (!Number.isInteger(body.max_attempts) || body.max_attempts < 1 || body.max_attempts > 10) {
+      return { isValid: false, error: 'max_attempts must be an integer between 1 and 10.' };
+    }
+    settings.max_attempts = body.max_attempts;
+  }
+  if (Object.hasOwn(body, 'show_correct_after')) {
+    if (!RELEASE_OPTIONS.includes(body.show_correct_after)) {
+      return { isValid: false, error: 'show_correct_after must be never, submitted, or closed.' };
+    }
+    settings.show_correct_after = body.show_correct_after;
+  }
+  return { isValid: true, settings };
+}
 
 /**
  * Parses an optional ISO-8601 date value for due_at.
@@ -52,6 +70,8 @@ export const validateCreateQuizInput = (body) => {
   if (!dueResult.isValid) {
     return { isValid: false, error: dueResult.error };
   }
+  const attempts = validateAttemptSettings(body);
+  if (!attempts.isValid) return attempts;
 
   return {
     isValid: true,
@@ -59,6 +79,7 @@ export const validateCreateQuizInput = (body) => {
       class_id,
       title,
       due_at: dueResult.value,
+      ...attempts.settings,
     },
   };
 };
@@ -70,6 +91,10 @@ export const validateUpdateQuizInput = (body) => {
 
   const patch = {};
   let hasField = false;
+  const attempts = validateAttemptSettings(body);
+  if (!attempts.isValid) return attempts;
+  Object.assign(patch, attempts.settings);
+  if (Object.keys(attempts.settings).length) hasField = true;
 
   if (Object.prototype.hasOwnProperty.call(body, 'title')) {
     hasField = true;
@@ -107,7 +132,7 @@ export const validateUpdateQuizInput = (body) => {
   }
 
   if (!hasField) {
-    return { isValid: false, error: 'At least one field (title, due_at, or status) is required.' };
+    return { isValid: false, error: 'At least one quiz field is required.' };
   }
 
   return { isValid: true, data: patch };

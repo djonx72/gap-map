@@ -1,3 +1,4 @@
+import { selectInsightAttempts } from './insightAttempts.js';
 import supabaseAdmin from '../lib/supabaseAdmin.js';
 import {
   activeQuestionsQuery,
@@ -141,7 +142,7 @@ export function keepLatestSubmissions(submissions) {
  * @param {string|null} [options.quizId=null]
  * @returns {Promise<Object>}
  */
-export async function loadClassDataset(classId, { quizId = null } = {}) {
+export async function loadClassDataset(classId, { quizId = null, attemptMode = 'latest' } = {}) {
   // (a) Active class metadata (and optional active quiz verification)
   const [classRes, quizRes] = await Promise.all([
     getActiveClassById(classId, 'id, name, subject'),
@@ -383,7 +384,7 @@ export async function loadClassDataset(classId, { quizId = null } = {}) {
       ({ qBatch, sBatch }, from, to) => {
         let query = supabaseAdmin
           .from('submissions')
-          .select('id, quiz_id, question_id, student_id, answer_content, submitted_at')
+          .select('id, quiz_id, question_id, student_id, answer_content, submitted_at, attempt_number')
           .in('question_id', qBatch)
           .in('student_id', sBatch);
         if (quizId) {
@@ -402,9 +403,6 @@ export async function loadClassDataset(classId, { quizId = null } = {}) {
       (sub) => !sub.quiz_id || activeQuizIdSet.has(sub.quiz_id)
     );
   }
-
-  // Keep only the latest submission per (student_id, question_id) for mastery analytics
-  const latestSubmissions = keepLatestSubmissions(rawSubmissions);
 
   // (e) AI analyses for all loaded submissions (covers both latest mastery and per-quiz roster counts)
   const allSubmissionIds = [...new Set(rawSubmissions.map((s) => s.id).filter(Boolean))];
@@ -425,6 +423,8 @@ export async function loadClassDataset(classId, { quizId = null } = {}) {
 
   const questionById = new Map(questions.map((q) => [q.id, q]));
   const analysisBySubmissionId = new Map(rawAnalyses.map((a) => [a.submission_id, a]));
+  const selectedSubmissions = selectInsightAttempts(rawSubmissions, rawAnalyses, attemptMode);
+  const latestSubmissions = keepLatestSubmissions(selectedSubmissions);
 
   // (f) One batched lookup for all referenced concept names (questions + analyses)
   const referencedConceptIds = new Set();
@@ -496,7 +496,7 @@ export async function loadClassDataset(classId, { quizId = null } = {}) {
     });
   }
 
-  const quizSubmissions = rawSubmissions.map((sub) => ({
+  const quizSubmissions = selectedSubmissions.map((sub) => ({
     submission_id: sub.id,
     quiz_id: sub.quiz_id ?? null,
     question_id: sub.question_id,
@@ -540,8 +540,8 @@ export async function getClassRoster(classId, { now } = {}) {
  * @param {Object} [options]
  * @returns {Promise<{ overview: Object, heatmap: Object }>}
  */
-export async function getClassDashboard(classId, { quizId = null, groupBy = 'topic' } = {}) {
-  const dataset = await loadClassDataset(classId, { quizId });
+export async function getClassDashboard(classId, { quizId = null, groupBy = 'topic', attemptMode = 'latest' } = {}) {
+  const dataset = await loadClassDataset(classId, { quizId, attemptMode });
   return {
     overview: buildOverview(dataset, { groupBy }),
     heatmap: buildHeatmap(dataset, { groupBy }),
@@ -555,8 +555,8 @@ export async function getClassDashboard(classId, { quizId = null, groupBy = 'top
  * @param {Object} [options]
  * @returns {Promise<Object>}
  */
-export async function getClassOverview(classId, { quizId = null, groupBy = 'topic' } = {}) {
-  const dataset = await loadClassDataset(classId, { quizId });
+export async function getClassOverview(classId, { quizId = null, groupBy = 'topic', attemptMode = 'latest' } = {}) {
+  const dataset = await loadClassDataset(classId, { quizId, attemptMode });
   return buildOverview(dataset, { groupBy });
 }
 
@@ -567,8 +567,8 @@ export async function getClassOverview(classId, { quizId = null, groupBy = 'topi
  * @param {Object} [options]
  * @returns {Promise<Object>}
  */
-export async function getClassHeatmap(classId, { quizId = null, groupBy = 'topic' } = {}) {
-  const dataset = await loadClassDataset(classId, { quizId });
+export async function getClassHeatmap(classId, { quizId = null, groupBy = 'topic', attemptMode = 'latest' } = {}) {
+  const dataset = await loadClassDataset(classId, { quizId, attemptMode });
   return buildHeatmap(dataset, { groupBy });
 }
 
@@ -585,9 +585,9 @@ export async function getClassHeatmap(classId, { quizId = null, groupBy = 'topic
 export async function getStudentInsights(
   classId,
   studentId,
-  { quizId = null, groupBy = 'topic' } = {}
+  { quizId = null, groupBy = 'topic', attemptMode = 'latest' } = {}
 ) {
-  const dataset = await loadClassDataset(classId, { quizId });
+  const dataset = await loadClassDataset(classId, { quizId, attemptMode });
   const detail = buildStudentDetail(dataset, studentId, { groupBy });
 
   if (!detail) {
@@ -651,9 +651,9 @@ async function loadPrerequisiteNames(conceptId) {
 export async function getTopicInsights(
   classId,
   rawKey,
-  { quizId = null, groupBy = 'topic' } = {}
+  { quizId = null, groupBy = 'topic', attemptMode = 'latest' } = {}
 ) {
-  const dataset = await loadClassDataset(classId, { quizId });
+  const dataset = await loadClassDataset(classId, { quizId, attemptMode });
   const detail = buildTopicDetail(dataset, rawKey, { groupBy });
 
   if (!detail) {
@@ -724,9 +724,9 @@ function resolveCheckInStudents(labels, labelToStudentId, enrolledStudents) {
  */
 export async function generateClassReport(
   classId,
-  { quizId = null, groupBy = 'topic', generatedBy = null } = {}
+  { quizId = null, groupBy = 'topic', attemptMode = 'latest', generatedBy = null } = {}
 ) {
-  const dataset = await loadClassDataset(classId, { quizId });
+  const dataset = await loadClassDataset(classId, { quizId, attemptMode });
   const plan = prepareReportCandidates(dataset, { groupBy });
   const generated_at = new Date().toISOString();
 
@@ -764,6 +764,7 @@ export async function generateClassReport(
 
   // Store label -> student_id (IDs only, never student names) in content JSONB
   const content = {
+    attempt_mode: attemptMode,
     based_on: plan.based_on,
     ai_generated: narrative.ai_generated,
     reason: null,
@@ -838,8 +839,8 @@ export async function generateClassReport(
  * @param {'topic'|'concept'} [options.groupBy='topic']
  * @returns {Promise<Object>}
  */
-export async function getLatestClassReport(classId, { quizId = null, groupBy = 'topic' } = {}) {
-  const dataset = await loadClassDataset(classId, { quizId });
+export async function getLatestClassReport(classId, { quizId = null, groupBy = 'topic', attemptMode = 'latest' } = {}) {
+  const dataset = await loadClassDataset(classId, { quizId, attemptMode });
 
   let query = supabaseAdmin
     .from('class_summaries')
@@ -855,19 +856,12 @@ export async function getLatestClassReport(classId, { quizId = null, groupBy = '
     query = query.is('quiz_id', null);
   }
 
-  const { data: row, error } = await query
-    .order('generated_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (error) {
-    console.error('[insightsService.getLatestClassReport] DB error:', error.message || error);
-    const err = new Error('Failed to load class report.');
-    err.statusCode = 500;
-    err.publicMessage = 'Failed to load class report. Please try again.';
-    throw err;
-  }
-
+  query = query.order('generated_at', { ascending: false });
+  const summaries = await fetchAllPaginated(
+    (_batch, from, to) => query.range(from, to),
+    { context: 'insightsService.getLatestClassReport' }
+  );
+  const row = summaries.find(item => (item.content?.attempt_mode ?? 'latest') === attemptMode) ?? null;
   if (!row) {
     return { report: null };
   }

@@ -1,3 +1,4 @@
+import { attemptState } from './quizAttempts.js';
 import supabaseAdmin from '../lib/supabaseAdmin.js';
 import { verifyClassOwnership } from './questionService.js';
 import { verifyStudentEnrollment } from './classService.js';
@@ -26,7 +27,7 @@ const makeError = (statusCode, publicMessage, internalMessage) => {
 const fetchQuizByIdOr404 = async (quizId, context) => {
   const { data: quiz, error } = await getActiveQuizById(
     quizId,
-    'id, class_id, title, status, due_at, created_at'
+    'id, class_id, title, status, due_at, created_at, max_attempts, show_correct_after'
   );
 
   if (error) {
@@ -41,7 +42,7 @@ const fetchQuizByIdOr404 = async (quizId, context) => {
   return quiz;
 };
 
-export const createQuiz = async (teacherId, classId, title, dueAt = null) => {
+export const createQuiz = async (teacherId, classId, title, dueAt = null, settings = {}) => {
   await verifyClassOwnership(classId, teacherId);
 
   const { data, error } = await supabaseAdmin
@@ -51,8 +52,10 @@ export const createQuiz = async (teacherId, classId, title, dueAt = null) => {
       title,
       status: 'draft',
       due_at: dueAt ?? null,
+      max_attempts: settings.max_attempts ?? 1,
+      show_correct_after: settings.show_correct_after ?? 'closed',
     }])
-    .select('id, class_id, title, status, due_at, created_at')
+    .select('id, class_id, title, status, due_at, created_at, max_attempts, show_correct_after')
     .single();
 
   if (error) {
@@ -67,7 +70,7 @@ export const listQuizzesForTeacher = async (classId, teacherId) => {
   await verifyClassOwnership(classId, teacherId);
 
   const { data: quizzes, error: quizzesError } = await activeQuizzesQuery(
-    'id, class_id, title, status, due_at, created_at'
+    'id, class_id, title, status, due_at, created_at, max_attempts, show_correct_after'
   )
     .eq('class_id', classId)
     .order('created_at', { ascending: true });
@@ -116,7 +119,7 @@ export const listQuizzesForStudent = async (classId, studentId) => {
   await verifyStudentEnrollment(classId, studentId);
 
   const { data: quizzes, error: quizzesError } = await activeQuizzesQuery(
-    'id, title, status, due_at, created_at'
+    'id, title, status, due_at, created_at, max_attempts, show_correct_after'
   )
     .eq('class_id', classId)
     .in('status', ['published', 'closed'])
@@ -140,7 +143,7 @@ export const listQuizzesForStudent = async (classId, studentId) => {
       .in('quiz_id', quizIds),
     supabaseAdmin
       .from('submissions')
-      .select('id, quiz_id, question_id')
+      .select('id, quiz_id, question_id, attempt_number')
       .eq('student_id', studentId)
       .in('quiz_id', quizIds),
   ]);
@@ -174,11 +177,23 @@ export const listQuizzesForStudent = async (classId, studentId) => {
   const submissions = (subsRes.data || []).filter((s) =>
     activeQuestionKeysByQuiz.has(`${s.quiz_id}::${s.question_id}`)
   );
+  const rowsByQuiz = new Map();
+  for (const row of submissions) {
+    if (!rowsByQuiz.has(row.quiz_id)) rowsByQuiz.set(row.quiz_id, []);
+    rowsByQuiz.get(row.quiz_id).push(row);
+  }
+  const states = new Map(quizzes.map(quiz => [
+    quiz.id, attemptState(rowsByQuiz.get(quiz.id) || [], questionCountByQuizId.get(quiz.id) || 0, quiz),
+  ]));
+  // Progress counts describe the latest attempt.
+  const latestSubmissions = submissions.filter(row =>
+    (row.attempt_number ?? 1) === states.get(row.quiz_id)?.latest
+  );
   const analyzedSubIds = new Set();
   const jobBySubId = new Map();
 
-  if (submissions.length > 0) {
-    const subIds = submissions.map((s) => s.id);
+  if (latestSubmissions.length > 0) {
+    const subIds = latestSubmissions.map((s) => s.id);
     const [analysesRes, jobsRes] = await Promise.all([
       supabaseAdmin
         .from('ai_analyses')
@@ -213,7 +228,7 @@ export const listQuizzesForStudent = async (classId, studentId) => {
   const answeredCountByQuizId = new Map();
   const submittedCountByQuizId = new Map();
   const pendingCountByQuizId = new Map();
-  for (const sub of submissions) {
+  for (const sub of latestSubmissions) {
     submittedCountByQuizId.set(sub.quiz_id, (submittedCountByQuizId.get(sub.quiz_id) || 0) + 1);
     const job = jobBySubId.get(sub.id);
     if (job) {
@@ -237,6 +252,9 @@ export const listQuizzesForStudent = async (classId, studentId) => {
       title: q.title,
       status: q.status,
       due_at: q.due_at,
+      max_attempts: states.get(q.id).meta.max_attempts,
+      attempts_used: states.get(q.id).meta.attempts_used,
+      can_retake: states.get(q.id).meta.can_retake,
       question_count,
       answered_count,
       submitted_count,
@@ -322,6 +340,10 @@ export const updateQuiz = async (quizId, teacherId, patch) => {
     updates.due_at = patch.due_at;
   }
 
+  for (const field of ['max_attempts', 'show_correct_after']) {
+    if (Object.prototype.hasOwnProperty.call(patch, field)) updates[field] = patch[field];
+  }
+
   if (Object.prototype.hasOwnProperty.call(patch, 'status') && patch.status !== quiz.status) {
     const allowed = ALLOWED_TRANSITIONS[quiz.status];
     if (!allowed || !allowed.has(patch.status)) {
@@ -366,7 +388,7 @@ export const updateQuiz = async (quizId, teacherId, patch) => {
     .from('quizzes')
     .update(updates)
     .eq('id', quizId)
-    .select('id, class_id, title, status, due_at, created_at')
+    .select('id, class_id, title, status, due_at, created_at, max_attempts, show_correct_after')
     .single();
 
   if (updateError) {
@@ -470,7 +492,7 @@ export const removeQuestionFromQuiz = async (quizId, teacherId, questionId) => {
 export const getQuizForTaking = async (quizId, studentId) => {
   const { data: quiz, error: quizError } = await getActiveQuizById(
     quizId,
-    'id, class_id, title, status, due_at'
+    'id, class_id, title, status, due_at, max_attempts, show_correct_after'
   );
 
   if (quizError) {
@@ -515,6 +537,10 @@ export const getQuizForTaking = async (quizId, studentId) => {
     throw makeError(500, 'Failed to load quiz questions. Please try again.');
   }
 
+  const { data: previous, error: previousError } = await supabaseAdmin
+    .from('submissions').select('question_id, attempt_number')
+    .eq('student_id', studentId).eq('quiz_id', quizId);
+  if (previousError) throw makeError(500, 'Failed to load quiz attempts.');
   const quizMeta = {
     id: quiz.id,
     title: quiz.title,
@@ -522,15 +548,11 @@ export const getQuizForTaking = async (quizId, studentId) => {
     due_at: quiz.due_at,
   };
 
-  if (!links || links.length === 0) {
-    return { quiz: quizMeta, questions: [] };
-  }
-
-  const questionIds = links.map((l) => l.question_id);
+  const questionIds = (links || []).map((l) => l.question_id);
   // Strictly NEVER select correct_answer on student-facing endpoint; exclude soft-deleted questions
-  const { data: questions, error: questionsError } = await activeQuestionsQuery(
+  const { data: questions, error: questionsError } = questionIds.length ? await activeQuestionsQuery(
     'id, topic, type, difficulty, content, options'
-  ).in('id', questionIds);
+  ).in('id', questionIds) : { data: [], error: null };
 
   if (questionsError) {
     console.error('[quizService.getQuizForTaking] questions DB error:', questionsError);
@@ -542,8 +564,15 @@ export const getQuizForTaking = async (quizId, studentId) => {
     .map((link) => questionById.get(link.question_id))
     .filter(Boolean);
 
+  const activeIds = new Set(orderedQuestions.map(q => q.id));
+  const state = attemptState((previous || []).filter(row => activeIds.has(row.question_id)), activeIds.size, quiz);
+  if (state.allowedNext > (quiz.max_attempts ?? 1)) {
+    throw makeError(409, 'No attempts left.');
+  }
   return {
     quiz: quizMeta,
+    ...state.meta,
+    attempt_number: state.allowedNext,
     questions: orderedQuestions,
   };
 };
