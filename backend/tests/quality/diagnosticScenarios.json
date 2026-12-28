@@ -1,0 +1,10 @@
+[
+ {"name":"finds C after A and B pass","origin":"O","prerequisites":{"O":["A","B","C"]},"known":["A","B"],"unknown":["C"],"expectedStatus":"found_prerequisite","expectedThreshold":"C"},
+ {"name":"fails at depth one","origin":"O","prerequisites":{"O":["A","B"],"A":["AA"]},"known":["B"],"unknown":["A"],"expectedStatus":"found_prerequisite","expectedThreshold":"A"},
+ {"name":"fails along depth three chain","origin":"O","prerequisites":{"O":["A"],"A":["B"],"B":["C"]},"known":[],"unknown":["A","B","C"],"expectedStatus":"found_prerequisite","expectedThreshold":"C"},
+ {"name":"passes everything","origin":"O","prerequisites":{"O":["A","B"]},"known":["A","B"],"unknown":[],"expectedStatus":"origin_itself","expectedThreshold":null},
+ {"name":"budget ends with unprobed prerequisite","origin":"O","prerequisites":{"O":["A","B","C"],"A":["AA","AB","AC"],"B":["BA","BB","BC"],"C":["CA","CB","CC"],"AA":["AAA"],"AB":["AAB"],"AC":["AAC"]},"known":[],"unknown":["A","B","C","AA","AB","AC"],"expectedStatus":"found_prerequisite","expectedThreshold":"AA","expectedPartial":true},
+ {"name":"chooses deeper failing branch","origin":"O","prerequisites":{"O":["A","B"],"A":["AA"],"AA":["AAA"],"B":["BB"]},"known":[],"unknown":["A","AA","AAA","B","BB"],"expectedStatus":"found_prerequisite","expectedThreshold":"AAA","expectedAlsoShaky":["BB"]},
+ {"name":"ungraded results remain inconclusive","origin":"O","prerequisites":{"O":["A","B"]},"known":[],"unknown":[],"ungraded":["A","B"],"expectedStatus":"inconclusive","expectedThreshold":null},
+ {"name":"diamond shared prerequisite asked once","origin":"O","prerequisites":{"O":["A","B"],"A":["S"],"B":["S"]},"known":[],"unknown":["A","B","S"],"expectedStatus":"found_prerequisite","expectedThreshold":"S","expectedAskCount":3}
+]

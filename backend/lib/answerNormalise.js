@@ -162,3 +162,46 @@ export function answersMatch(a, b) {
   if (!na || !nb) return false;
   return na === nb;
 }
+
+function stripTrailingPunctuation(s) {
+  return s.replace(/[.,;!?]+$/g, '').trim();
+}
+
+function dropLeadingSingleVarEquals(s) {
+  // Drop leading "x = " (single letter variable) when the variable does not appear on the RHS
+  const m = s.match(/^([a-z])\s*=\s*(.+)$/);
+  if (!m) return s;
+  const [, variable, rhs] = m;
+  const varRegex = new RegExp(`\\b${variable}\\b`, 'i');
+  if (varRegex.test(rhs)) return s;
+  return rhs.trim();
+}
+
+/**
+ * Checks whether two answers are equivalent:
+ * 1. Exact rational/numeric equivalence first (e.g. 0.5 == 1/2 == \frac{1}{2}).
+ * 2. Otherwise normalised string equality: lowercase, strip spaces & trailing
+ *    punctuation, unify minus signs, drop leading "x =" when it is the only variable.
+ */
+export function answersEquivalent(a, b) {
+  if (a === null || a === undefined || b === null || b === undefined) return false;
+
+  const cleanA = stripTrailingPunctuation(cleanLatexText(a));
+  const cleanB = stripTrailingPunctuation(cleanLatexText(b));
+  if (!cleanA || !cleanB) return false;
+
+  const rhsA = dropLeadingSingleVarEquals(cleanA);
+  const rhsB = dropLeadingSingleVarEquals(cleanB);
+
+  // 1. Numeric/rational equivalence first
+  const rA = parseRational(rhsA);
+  const rB = parseRational(rhsB);
+  if (rA && rB) {
+    return rA.num * rB.den === rB.num * rA.den;
+  }
+
+  // 2. Normalised string equality (strip all spaces & trailing punctuation)
+  const strA = rhsA.replace(/\s+/g, '').replace(/[.,;!?]+$/g, '');
+  const strB = rhsB.replace(/\s+/g, '').replace(/[.,;!?]+$/g, '');
+  return strA.length > 0 && strA === strB;
+}
