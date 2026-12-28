@@ -89,3 +89,19 @@ export async function retryFailedAnalyses({ accessToken, classId }) {
     fallbackError: 'Could not retry failed analyses right now.',
   })
 }
+
+export async function getConceptSuggestions({ accessToken, classId }) {
+  return apiRequest(`/classes/${encodeURIComponent(classId)}/concept-suggestions`, {
+    accessToken,
+    fallbackError: 'Could not load concept suggestions.',
+  })
+}
+
+export async function reviewConceptSuggestion({ accessToken, classId, ...body }) {
+  return apiRequest(`/classes/${encodeURIComponent(classId)}/concept-suggestions/review`, {
+    method: 'POST',
+    accessToken,
+    body,
+    fallbackError: 'Could not save this concept review.',
+  })
+}

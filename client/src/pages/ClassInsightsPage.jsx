@@ -17,6 +17,7 @@ import PendingAnalysisNotice from '../components/insights/PendingAnalysisNotice.
 import GapHeatmap from '../components/insights/GapHeatmap.jsx'
 import ReportPanel from '../components/insights/ReportPanel.jsx'
 import GrowBar from '../components/insights/GrowBar.jsx'
+import ConceptSuggestionReviewPanel from '../components/insights/ConceptSuggestionReviewPanel.jsx'
 import Reveal from '../components/motion/Reveal.jsx'
 import { useAsync } from '../hooks/useAsync.js'
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
@@ -310,6 +311,8 @@ export default function ClassInsightsPage() {
             healthHref={`/class/${classId}#system-health`}
           />
         )}
+
+        <ConceptSuggestionReviewPanel classId={classId} />
 
         {overviewEmptyState ? (
           <EmptyState heading={overviewEmptyState.heading} body={overviewEmptyState.body} />

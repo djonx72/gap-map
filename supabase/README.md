@@ -26,6 +26,7 @@ They exist so the database can be rebuilt cleanly from scratch if the Supabase p
 | `migrations/0016_question_generation_metadata.sql` | Adds metadata used by question generation. |
 | `migrations/0017_concept_items.sql` | Adds the verified AI item pool linked to concepts. |
 | `migrations/0018_canonical_subject_aliases.sql` | Adds canonical aliases for all suggested subjects, normalizes existing class subjects and renames non-colliding concept subjects in place. Name collisions are recorded in `subject_concept_migration_collisions`. |
+| `migrations/0019_concept_suggestion_reviews.sql` | Stores class-scoped teacher decisions for AI concept suggestions, including permanent dismissals. |
 
 ---
 
@@ -51,6 +52,7 @@ Run the migrations in this order:
 16. `0016_question_generation_metadata.sql` — adds question generation metadata.
 17. `0017_concept_items.sql` — adds the verified AI item pool.
 18. `0018_canonical_subject_aliases.sql` — canonicalizes known subjects and records concept-name collisions without deleting concepts.
+19. `0019_concept_suggestion_reviews.sql` — stores teacher review decisions by class and normalized suggestion.
 
 After applying `0009_concepts.sql` and `0015_class_levels_and_school_concepts.sql`, optionally apply the **DRAFT** concept graph seed `supabase/seeds/concepts_seed.sql` (see `supabase/seeds/README.md` — needs review by a practising teacher before pilot).
 

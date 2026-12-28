@@ -13,6 +13,8 @@ export const ROUTE_MANIFEST = [
   { method: 'get', path: '/:id' },
   { method: 'patch', path: '/:id' },
   { method: 'delete', path: '/:id' },
+  { method: 'get', path: '/:id/concept-suggestions' },
+  { method: 'post', path: '/:id/concept-suggestions/review' },
   { method: 'delete', path: '/:id/students/:studentId' },
   { method: 'get', path: '/:id/analyses/health' },
   { method: 'post', path: '/:id/analyses/retry' },
@@ -470,6 +472,109 @@ router.get('/', classController.listClasses);
 router.get('/:id', classController.getClass);
 router.patch('/:id', writeLimiter, classController.updateClass);
 router.delete('/:id', writeLimiter, classController.deleteClass);
+
+/**
+ * @swagger
+ * /classes/{id}/concept-suggestions:
+ *   get:
+ *     summary: List unreviewed AI concept suggestions for a teacher's class
+ *     description: Returns case-insensitively grouped suggestions with counts and up to three example questions. Student identities are not included.
+ *     tags: [Classes]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       200:
+ *         description: Pending suggestions for the owned class.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 suggestions:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       key: { type: string }
+ *                       suggested_concept: { type: string }
+ *                       count: { type: integer }
+ *                       examples:
+ *                         type: array
+ *                         items:
+ *                           type: object
+ *                           properties:
+ *                             question_id: { type: string, format: uuid }
+ *                             topic: { type: string }
+ *                             content: { type: string }
+ *                       merge_targets:
+ *                         type: array
+ *                         items:
+ *                           type: object
+ *                           properties:
+ *                             id: { type: string, format: uuid }
+ *                             name: { type: string }
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *       403:
+ *         description: Caller is not a teacher.
+ *       404:
+ *         description: Profile or class not found.
+ *       500:
+ *         description: Could not load suggestions.
+ */
+router.get('/:id/concept-suggestions', classController.listConceptSuggestions);
+
+/**
+ * @swagger
+ * /classes/{id}/concept-suggestions/review:
+ *   post:
+ *     summary: Approve, merge, or dismiss a suggested concept
+ *     description: Approve creates a school-scoped concept; merge uses a compatible existing concept. Matching analyses are updated. Questions are tagged only when tag_questions is true.
+ *     tags: [Classes]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [suggestion, action]
+ *             properties:
+ *               suggestion: { type: string }
+ *               action: { type: string, enum: [approve, merge, dismiss] }
+ *               name: { type: string, description: Optional approved concept name override. }
+ *               concept_id: { type: string, format: uuid, description: Required for merge. }
+ *               tag_questions: { type: boolean, default: false }
+ *     responses:
+ *       200:
+ *         description: Suggestion review saved.
+ *       400:
+ *         description: Invalid action or incompatible concept.
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *       403:
+ *         description: Caller is not a teacher.
+ *       404:
+ *         description: Profile, class, or suggestion not found.
+ *       409:
+ *         description: Suggestion was already reviewed.
+ *       429:
+ *         description: Write rate limit exceeded.
+ *       500:
+ *         description: Could not save suggestion review.
+ */
+router.post('/:id/concept-suggestions/review', writeLimiter, classController.reviewConceptSuggestion);
 
 /**
  * @swagger

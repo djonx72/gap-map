@@ -246,7 +246,7 @@ export async function loadConceptContext(conceptSubject, { classLevel = null, sc
   return context;
 }
 
-export async function createSchoolConcept({ subject, classLevel, schoolId, createdBy, name }) {
+export async function createSchoolConcept({ subject, classLevel, schoolId, name }) {
   const cleanName = typeof name === 'string' ? name.replace(/\s+/g, ' ').trim() : '';
   if (!cleanName || cleanName.length > 120) {
     const err = new Error('Concept name must be between 1 and 120 characters.');
@@ -268,7 +268,6 @@ export async function createSchoolConcept({ subject, classLevel, schoolId, creat
       name: cleanName,
       class_levels: classLevel ? [classLevel] : null,
       school_id: schoolId,
-      created_by: createdBy,
     })
     .select('id, name, description, parent_id, grade_band, class_levels, school_id')
     .single();
