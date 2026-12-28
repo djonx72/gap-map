@@ -533,10 +533,12 @@ export function buildRoster(dataset, options = {}) {
     const mapKey = `${sub.student_id}::${sub.quiz_id}`;
     let entry = statsByStudentQuiz.get(mapKey);
     if (!entry) {
-      entry = { submitted: new Set(), analysed: new Set() };
+      entry = { submitted: new Set(), analysed: new Set(), attemptNumbers: new Set(), attempts_used: 0 };
       statsByStudentQuiz.set(mapKey, entry);
     }
     entry.submitted.add(sub.question_id);
+    entry.attemptNumbers.add(sub.attempt_number ?? 1);
+    entry.attempts_used = entry.attemptNumbers.size;
     if (sub.analysed) {
       entry.analysed.add(sub.question_id);
     }
@@ -551,6 +553,7 @@ export function buildRoster(dataset, options = {}) {
       const entry = statsByStudentQuiz.get(`${student.id}::${q.quiz_id}`);
       const submitted_count = entry ? entry.submitted.size : 0;
       const analysed_count = entry ? entry.analysed.size : 0;
+      const attempts_used = entry ? entry.attempts_used : 0;
       const completed = q.question_count > 0 && submitted_count >= q.question_count;
       const dueMs = q.due_at ? Date.parse(q.due_at) : Number.NaN;
       const isPastDue = Number.isFinite(dueMs) && dueMs < nowMs;
@@ -564,6 +567,7 @@ export function buildRoster(dataset, options = {}) {
         question_count: q.question_count,
         submitted_count,
         analysed_count,
+        attempts_used,
         completed,
         overdue,
       };
@@ -937,6 +941,7 @@ export function buildStudentDetail(dataset, studentId, options = {}) {
       teacher_report: analysed ? (ans.teacher_report ?? null) : null,
       confidence_score: analysed ? (ans.confidence_score ?? null) : null,
       submitted_at: ans.submitted_at,
+      attempt_number: ans.attempt_number ?? 1,
     };
   });
 
@@ -953,7 +958,51 @@ export function buildStudentDetail(dataset, studentId, options = {}) {
     };
   });
 
+  const attemptSourceRows = Array.isArray(dataset?.quizSubmissions)
+    ? dataset.quizSubmissions.filter((row) => row.student_id === student.id && row.quiz_id)
+    : studentAnswers.filter((row) => row.quiz_id);
+
+  const attemptBuckets = new Map();
+  for (const row of attemptSourceRows) {
+    const attemptNumber = row.attempt_number ?? 1;
+    const key = `${row.quiz_id}:${attemptNumber}`;
+    let bucket = attemptBuckets.get(key);
+    if (!bucket) {
+      bucket = {
+        quiz_id: row.quiz_id,
+        attempt_number: attemptNumber,
+        submitted_at: row.submitted_at ?? null,
+        analysed_count: 0,
+        correct_count: 0,
+      };
+      attemptBuckets.set(key, bucket);
+    }
+    if (row.submitted_at && (!bucket.submitted_at || Date.parse(row.submitted_at) >= Date.parse(bucket.submitted_at))) {
+      bucket.submitted_at = row.submitted_at;
+    }
+    if (row.analysed) {
+      bucket.analysed_count += 1;
+      if (row.is_correct === true) {
+        bucket.correct_count += 1;
+      }
+    }
+  }
+
+  const attempts = [...attemptBuckets.values()]
+    .map((bucket) => ({
+      quiz_id: bucket.quiz_id,
+      attempt_number: bucket.attempt_number,
+      submitted_at: bucket.submitted_at,
+      score: bucket.analysed_count > 0 ? bucket.correct_count / bucket.analysed_count : null,
+    }))
+    .sort((a, b) => {
+      const cmpQuiz = String(a.quiz_id).localeCompare(String(b.quiz_id));
+      if (cmpQuiz !== 0) return cmpQuiz;
+      return a.attempt_number - b.attempt_number;
+    });
+
   return {
+    attempts,
     group_by: strategy.groupBy,
     unclassified_count: countUnclassifiedUsableAnswers(dataset, strategy, student.id),
     student: {

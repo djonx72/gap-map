@@ -3,6 +3,7 @@ import {
   chunkArray,
   fetchAllPaginated,
   keepLatestSubmissions,
+  selectAttempts,
 } from '../services/insightsService.js';
 
 describe('insightsService helpers', () => {
@@ -80,6 +81,22 @@ describe('insightsService helpers', () => {
         statusCode: 500,
         publicMessage: 'Failed to load class insights. Please try again.',
       });
+    });
+  });
+
+  describe('selectAttempts', () => {
+    it('selects attempts and deduplicates the same student question across quizzes', () => {
+      const rows = [
+        {id:'a1',student_id:'s',quiz_id:'a',question_id:'q',attempt_number:1,submitted_at:'2026-01-01'},
+        {id:'a2',student_id:'s',quiz_id:'a',question_id:'q',attempt_number:2,submitted_at:'2026-01-02'},
+        {id:'b1',student_id:'s',quiz_id:'b',question_id:'q',attempt_number:1,submitted_at:'2026-01-03'},
+      ];
+      expect(keepLatestSubmissions(selectAttempts(rows, [], 'first')).map(x=>x.id)).toEqual(['b1']);
+      expect(keepLatestSubmissions(selectAttempts(rows, [], 'latest')).map(x=>x.id)).toEqual(['b1']);
+    });
+    it('chooses highest correct count and latest on ties', () => {
+      const rows=[{id:'one',student_id:'s',quiz_id:'a',question_id:'q1',attempt_number:1},{id:'two',student_id:'s',quiz_id:'a',question_id:'q1',attempt_number:2},{id:'two-b',student_id:'s',quiz_id:'a',question_id:'q2',attempt_number:2}];
+      expect(selectAttempts(rows,[{submission_id:'one',is_correct:true},{submission_id:'two',is_correct:true}],'best').map(x=>x.id)).toEqual(['two','two-b']);
     });
   });
 

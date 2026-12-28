@@ -164,6 +164,7 @@ const TABLE_SCHEMAS = {
       'class_id',
       'quiz_id',
       'group_by',
+      'attempt_mode',
       'content',
       'status',
       'source_analysed_count',
@@ -174,6 +175,7 @@ const TABLE_SCHEMAS = {
     unique: [['id']],
     defaults: (now) => ({
       quiz_id: null,
+      attempt_mode: 'latest',
       model: null,
       generated_by: null,
       generated_at: now(),

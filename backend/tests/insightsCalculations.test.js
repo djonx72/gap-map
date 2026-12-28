@@ -507,6 +507,7 @@ describe('insightsCalculations', () => {
       const detail = buildStudentDetail(dataset, 's1');
 
       expect(detail).toEqual({
+        attempts: [],
         group_by: 'topic',
         unclassified_count: 0,
         student: { id: 's1', full_name: 'Ben Baker' },
@@ -539,6 +540,7 @@ describe('insightsCalculations', () => {
             teacher_report: 'Mastered simplification.',
             confidence_score: 0.95,
             submitted_at: '2026-01-01T10:00:00Z',
+            attempt_number: 1,
           },
           {
             question_id: 'q2',
@@ -557,6 +559,7 @@ describe('insightsCalculations', () => {
             teacher_report: null,
             confidence_score: null,
             submitted_at: '2026-01-02T10:00:00Z',
+            attempt_number: 1,
           },
         ],
       });

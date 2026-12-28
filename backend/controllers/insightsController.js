@@ -29,10 +29,9 @@ function parseInsightQueryOptions(query) {
     groupBy = query.groupBy.trim();
   }
 
-  const attemptMode = query.attemptMode === undefined || query.attemptMode === ''
-    ? 'latest' : query.attemptMode;
+  const attemptMode = query.attempt === undefined || query.attempt === '' ? 'latest' : query.attempt;
   if (!['latest', 'first', 'best'].includes(attemptMode)) {
-    return { ok: false, error: 'attemptMode must be latest, first, or best.' };
+    return { ok: false, error: 'attempt must be latest, first, or best.' };
   }
   return { ok: true, quizId, groupBy, attemptMode };
 }
