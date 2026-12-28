@@ -16,7 +16,15 @@ function createAiMock() {
   let handler = async () => DEFAULT_ANSWER_RESPONSE;
   const queuedResponses = [];
 
+  const mock = {
+    generateJsonImpl: null,
+    generateQuestionsImpl: null,
+  };
+
   const generateJson = vi.fn(async (systemPrompt, userMessage) => {
+    if (typeof mock.generateJsonImpl === 'function') {
+      return mock.generateJsonImpl(systemPrompt, userMessage);
+    }
     if (queuedResponses.length > 0) {
       const next = queuedResponses.shift();
       if (next instanceof Error) throw next;
@@ -33,7 +41,10 @@ function createAiMock() {
     return parseResponse(raw);
   });
 
-  const generateQuestions = vi.fn(async () => {
+  const generateQuestions = vi.fn(async (input, opts) => {
+    if (typeof mock.generateQuestionsImpl === 'function') {
+      return mock.generateQuestionsImpl(input, opts);
+    }
     throw new Error('not implemented');
   });
 
@@ -48,6 +59,19 @@ function createAiMock() {
     provider,
     analyse,
     generateJson,
+    generateQuestions,
+    get generateJsonImpl() {
+      return mock.generateJsonImpl;
+    },
+    set generateJsonImpl(fn) {
+      mock.generateJsonImpl = fn;
+    },
+    get generateQuestionsImpl() {
+      return mock.generateQuestionsImpl;
+    },
+    set generateQuestionsImpl(fn) {
+      mock.generateQuestionsImpl = fn;
+    },
     get callCount() {
       return generateJson.mock.calls.length;
     },
@@ -69,6 +93,8 @@ function createAiMock() {
       generateJson.mockClear();
       analyse.mockClear();
       generateQuestions.mockClear();
+      mock.generateJsonImpl = null;
+      mock.generateQuestionsImpl = null;
       queuedResponses.length = 0;
       handler = async () => DEFAULT_ANSWER_RESPONSE;
     },

@@ -102,3 +102,18 @@ export const reportLimiter = rateLimit({
       'Please wait 10 minutes before trying again.',
   },
 });
+
+// ── Question Generation — 6 req / 10 min / User ──────────────────────────────
+// Applied exclusively to POST /questions/generate to protect AI quota and cost.
+export const generateLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000, // 10 minutes
+  max: 6,
+  keyGenerator: keyByUserOrIp,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error:
+      'You have generated too many question sets recently. ' +
+      'Please wait 10 minutes before trying again.',
+  },
+});

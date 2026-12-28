@@ -62,7 +62,7 @@ describe('conceptService (resolveConceptSubject, caching, loadConceptContext)', 
     // Unseeded subject labels remain usable and are cached too
     expect(await conceptService.resolveConceptSubject('History')).toBe('History');
     expect(db.getCallCount()).toBe(2);
-    expect(await conceptService.resolveConceptSubject('  history ')).toBeNull();
+    expect(await conceptService.resolveConceptSubject('  history ')).toBe('History');
     expect(db.getCallCount()).toBe(2);
 
     // Advance past 5-minute TTL -> cache expires and DB is queried again
@@ -450,7 +450,7 @@ describe('DRAFT seed data integrity (supabase/seeds/concepts.data.json)', () => 
 });
 
 describe('POST /questions concept_id validation, teacher lists, and GET /submissions/results concept_name', () => {
-  it('validates concept_id on POST /questions (invalid format, no list, unknown id, wrong subject, valid) and returns concept_name in teacher lists', async () => {
+  it('validates concept_id on POST /questions (invalid format, unseeded subject, unknown id, wrong subject, valid) and returns concept_name in teacher lists', async () => {
     const { app, db, tokenFor } = await buildTestApp();
     const school = db.makeSchool();
     const teacher = db.makeTeacher({ school_id: school.id });
@@ -480,13 +480,13 @@ describe('POST /questions concept_id validation, teacher lists, and GET /submiss
       .send({ ...basePayload, concept_id: 'not-a-uuid' });
     expect(badFormat.status).toBe(400);
 
-    // 2. Class subject has no concept list -> 400 with exact message
+    // 2. An unseeded class subject resolves to its label, so a Mathematics concept is rejected.
     const noList = await request(app)
       .post('/questions')
       .set('Authorization', `Bearer ${tokenFor(teacher)}`)
       .send({ ...basePayload, class_id: historyClass.id, concept_id: mathConcept.id });
     expect(noList.status).toBe(400);
-    expect(noList.body.error).toBe("This class's subject has no concept list.");
+    expect(noList.body.error).toBe('Selected concept does not belong to this class subject.');
 
     // 3. Unknown concept_id -> 400
     const unknownId = await request(app)
