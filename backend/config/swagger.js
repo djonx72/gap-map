@@ -174,10 +174,13 @@ const options = {
           type: 'object',
           properties: {
             id: { type: 'string', format: 'uuid' },
+            subject: { type: 'string' },
             name: { type: 'string', example: 'Equivalent fractions' },
             description: { type: 'string', nullable: true },
             parent_id: { type: 'string', format: 'uuid', nullable: true },
             grade_band: { type: 'string', nullable: true, example: 'JHS 1' },
+            class_levels: { type: 'array', nullable: true, items: { type: 'string' } },
+            school_id: { type: 'string', format: 'uuid', nullable: true },
           },
         },
         SubmissionAccepted: {

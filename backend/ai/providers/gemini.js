@@ -4,6 +4,7 @@
 
 import { buildPrompt } from '../buildPrompt.js';
 import { parseResponse } from '../parseResponse.js';
+import { buildGenerationPrompt } from '../questionGeneration/buildGenerationPrompt.js';
 import { reportActiveCallUsage } from '../guard/aiGuard.js';
 
 const DEFAULT_MODEL = 'gemini-3.8-flash';
@@ -329,8 +330,32 @@ export function createGeminiProvider(options = {}) {
     return parseResponse(rawText);
   }
 
-  async function generateQuestions() {
-    throw new Error('not implemented');
+  async function generateQuestions(input) {
+    const { systemPrompt, userMessage } = buildGenerationPrompt(input);
+    const rawText = await generateJson(systemPrompt, userMessage);
+    const cleaned = String(rawText ?? '')
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/, '')
+      .trim();
+    let parsed;
+    try {
+      parsed = JSON.parse(cleaned);
+    } catch {
+      throw createProviderError('AI service error (expected JSON array of questions)', {
+        status: null,
+        retryable: false,
+        attempts: 1,
+      });
+    }
+    if (Array.isArray(parsed)) return parsed;
+    if (parsed && Array.isArray(parsed.questions)) return parsed.questions;
+    if (parsed && Array.isArray(parsed.drafts)) return parsed.drafts;
+    throw createProviderError('AI service error (expected JSON array of questions)', {
+      status: null,
+      retryable: false,
+      attempts: 1,
+    });
   }
 
   return {

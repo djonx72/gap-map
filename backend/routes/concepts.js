@@ -16,7 +16,7 @@ router.use(verifyToken);
  * @swagger
  * tags:
  *   name: Concepts
- *   description: Read-only access to the controlled concept graph
+ *   description: Read concept maps and add school-scoped concepts
  */
 
 /**
@@ -48,7 +48,7 @@ router.use(verifyToken);
  *           enum: [primary_1, primary_2, primary_3, primary_4, primary_5, primary_6, jhs_1, jhs_2, jhs_3]
  *     responses:
  *       200:
- *         description: Resolved subject (or null if unknown) and ordered concept list.
+ *         description: Canonical subject label and ordered concepts available at the requested level.
  *         content:
  *           application/json:
  *             schema:
@@ -147,7 +147,19 @@ router.get('/', conceptController.listConcepts);
  *             schema:
  *               $ref: '#/components/schemas/ErrorResponse'
  *       404:
- *         description: Authenticated user profile not found.
+ *         description: Authenticated user profile or class not found.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       409:
+ *         description: A same-name concept already exists for the school and subject.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       429:
+ *         description: Write rate limit exceeded.
  *         content:
  *           application/json:
  *             schema:
