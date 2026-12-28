@@ -217,6 +217,10 @@ describe('Async quiz submission, analysis worker, and keyed profile lock', () =>
       pending: 0,
       completed: true,
       delayed: false,
+      attempt_number: 1,
+      attempts_used: 1,
+      max_attempts: 1,
+      can_retake: false,
     });
 
     const resultsRes = await request(app)

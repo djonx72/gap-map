@@ -280,6 +280,10 @@ describe('Quizzes routes (/quizzes) and quiz-scoped submissions + insights regre
       pending: 0,
       completed: true,
       delayed: false,
+      attempt_number: 1,
+      attempts_used: 1,
+      max_attempts: 1,
+      can_retake: false,
     });
 
     const listRes = await request(app)

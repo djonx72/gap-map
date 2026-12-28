@@ -115,6 +115,7 @@ router.post('/quiz', aiLimiter, submissionController.submitQuiz);
  *     summary: Check completion and analysis progress for a quiz (enrolled student only)
  *     description: >
  *       Counts active questions in the quiz and the student's submission/job statuses.
+ *       Never exposes `correct_answer`, question `explanation`, or `teacher_report`.
  *       Rate limiter: global `generalLimiter` only.
  *     tags: [Submissions]
  *     security:
@@ -180,7 +181,8 @@ router.get('/status/:quizId', submissionController.getStatus);
  *     summary: Fetch student-safe quiz results in quiz order (enrolled student only)
  *     description: >
  *       Returns active questions the student submitted along with AI feedback and `concept_name`.
- *       Correct answers and question explanations follow the quiz release setting.
+ *       Correct answers (`correct_answer`) and question `explanation` follow the quiz release setting;
+ *       `teacher_report` is never returned.
  *       Rate limiter: global `generalLimiter` only.
  *     tags: [Submissions]
  *     security:
@@ -249,6 +251,10 @@ router.get('/results/:quizId', submissionController.getResults);
  * /submissions/attempts/{quizId}:
  *   get:
  *     summary: List the student's attempts and analysis totals for a quiz
+ *     description: >
+ *       Returns the authenticated student's submitted attempts for an active quiz in ascending
+ *       order along with completion and analysis totals. Never exposes `correct_answer`,
+ *       question `explanation`, or `teacher_report`. Rate limiter: global `generalLimiter` only.
  *     tags: [Submissions]
  *     security:
  *       - BearerAuth: []
