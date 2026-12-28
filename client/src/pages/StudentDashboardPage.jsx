@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, Link } from 'react-router-dom'
 import { BookOpen, RefreshCw } from 'lucide-react'
 import DashboardNav from '../components/dashboard/DashboardNav.jsx'
 import EmptyState from '../components/dashboard/EmptyState.jsx'
@@ -58,11 +58,19 @@ export default function StudentDashboardPage() {
       <DashboardNav />
 
       <main className="flex-1 w-full max-w-4xl mx-auto px-6 py-12 md:py-16">
-        <section className="mb-10" aria-label="Welcome">
-          <h1 className="font-display text-3xl md:text-4xl font-semibold leading-tight mb-1 text-ink">
-            Hey, {name.split(' ')[0]}.
-          </h1>
-          <p className="text-sm text-slate">Student</p>
+        <section className="mb-10 flex flex-wrap items-end justify-between gap-4" aria-label="Welcome">
+          <div>
+            <h1 className="font-display text-3xl md:text-4xl font-semibold leading-tight mb-1 text-ink">
+              Hey, {name.split(' ')[0]}.
+            </h1>
+            <p className="text-sm text-slate">Student</p>
+          </div>
+          <Link
+            to="/profile"
+            className="text-sm font-medium text-ink underline-offset-4 hover:underline"
+          >
+            Your profile
+          </Link>
         </section>
 
         <section className="mb-12" aria-label="Classes in your school">

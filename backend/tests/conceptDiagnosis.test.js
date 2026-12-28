@@ -43,13 +43,13 @@ describe('ai/conceptMapping', () => {
     });
   });
 
-  it('returns all nulls and not flagged when no concept list is present', () => {
+  it('keeps a suggested concept label when no curated concept list is present', () => {
     expect(
       mapConcept({ code: 'C1', suggested: 'Anything', codeToId, hasList: false })
     ).toEqual({
       concept_id: null,
-      concept_flagged: false,
-      suggested_concept: null,
+      concept_flagged: true,
+      suggested_concept: 'Anything',
     });
   });
 

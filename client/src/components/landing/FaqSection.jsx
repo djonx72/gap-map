@@ -25,7 +25,7 @@ const FAQ_ITEMS = [
     id: 'subjects',
     question: 'Which subjects work?',
     answer:
-      'Any subject can run quizzes and view topic-level insights. Prerequisite concept-level tracing currently covers JHS Mathematics and Integrated Science.',
+      'Any subject and class level can run quizzes and view topic-level insights. AI feedback can name concepts in every subject; prerequisite tracing and concept-level analytics use a curated concept map where one is available.',
   },
   {
     id: 'ai-privacy',

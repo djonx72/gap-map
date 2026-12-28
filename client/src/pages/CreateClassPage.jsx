@@ -12,6 +12,14 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import { createClass } from '../services/classApi.js'
 
 const SUBJECT_SUGGESTIONS = [
+  'English Language',
+  'Religious and Moral Education',
+  'Social Studies',
+  'Computing',
+  'Creative Arts',
+  'Career Technology',
+  'French',
+  'Ghanaian Language',
   'Mathematics',
   'Maths',
   'Core Mathematics',
@@ -89,7 +97,7 @@ export default function CreateClassPage() {
             onChange={e => setSubject(e.target.value)}
             placeholder="e.g. Mathematics"
             list="subject-suggestions"
-            helperText="Pick a suggested subject to unlock concept-level insights."
+            helperText="Any subject can use quizzes and topic insights. Concept maps add concept-level tracing where available."
             required
           />
           <datalist id="subject-suggestions">

@@ -38,6 +38,7 @@ export default function ReportPanel({
   classId,
   quizId = '',
   groupBy = 'topic',
+  attempt = 'latest',
   onLoadLatest,
   onGenerate,
   studentCount,
@@ -105,7 +106,7 @@ export default function ReportPanel({
     return () => {
       cancelled = true
     }
-  }, [classId, quizId, groupBy])
+  }, [classId, quizId, groupBy, attempt])
 
   async function handleGenerate() {
     if (generating) return

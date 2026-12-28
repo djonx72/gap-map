@@ -46,7 +46,9 @@ function dbError(context, message, publicMessage) {
 
 /**
  * Resolves a free-text class subject through `public.subject_aliases`.
- * Returns the canonical `concepts.subject` string or `null` if unknown.
+ * Returns the canonical `concepts.subject` string. Subjects without a curated
+ * alias use their trimmed class label, so any school subject can use the
+ * analysis pipeline while its concept graph is being built.
  * Cached in memory for 5 minutes.
  */
 export async function resolveConceptSubject(classSubject) {
@@ -70,7 +72,7 @@ export async function resolveConceptSubject(classSubject) {
     );
   }
 
-  const resolved = data?.concept_subject ?? null;
+  const resolved = data?.concept_subject ?? classSubject.trim();
   setCached(aliasCache, normalized, resolved);
   return resolved;
 }

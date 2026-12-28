@@ -95,6 +95,7 @@ describe('QuizPage', () => {
     await waitFor(() => {
       expect(mockSubmitQuiz).toHaveBeenCalledWith({
         quiz_id: 'quiz-1',
+        attempt_number: 1,
         answers: [
           { question_id: 'q1', answer_content: '3/4' },
           { question_id: 'q2', answer_content: 'x = 7' },
@@ -199,5 +200,94 @@ describe('QuizPage', () => {
     const nextHeading = await screen.findByRole('heading', { level: 1, name: 'Simplify 4/8' })
     expect(nextHeading).toBeInTheDocument()
     expect(document.activeElement).toBe(nextHeading)
+  })
+
+  it('sends attempt_number from /take on submit', async () => {
+    const user = userEvent.setup()
+    mockTakeQuiz.mockResolvedValueOnce({
+      quiz: { id: 'quiz-r', title: 'Retake Quiz', status: 'published', due_at: null },
+      attempt_number: 2,
+      max_attempts: 3,
+      questions: [
+        { id: 'q1', topic: 'Fractions', type: 'short', difficulty: 'easy', content: '1 + 1 = ?', options: null },
+      ],
+    })
+    mockSubmitQuiz.mockResolvedValueOnce({ quiz_id: 'quiz-r', total: 1, pending: 1 })
+
+    render(
+      <MemoryRouter initialEntries={['/student/class/cls-1/quiz/quiz-r']}>
+        <Routes>
+          <Route path="/student/class/:classId/quiz/:quizId" element={<QuizPage />} />
+          <Route path="/student/class/:classId/quiz/:quizId/results" element={<div>Results Page</div>} />
+        </Routes>
+      </MemoryRouter>
+    )
+
+    expect(await screen.findByText(/Attempt 2 of 3/i)).toBeInTheDocument()
+    await user.type(screen.getByPlaceholderText(/type your answer/i), '2')
+    await user.click(screen.getByRole('button', { name: /submit quiz/i }))
+
+    await waitFor(() => {
+      expect(mockSubmitQuiz).toHaveBeenCalledWith({
+        quiz_id: 'quiz-r',
+        attempt_number: 2,
+        answers: [{ question_id: 'q1', answer_content: '2' }],
+      })
+    })
+  })
+
+  it('handles 409 from /take with a clear message and link back to class', async () => {
+    const err = new Error('No attempts left.')
+    err.status = 409
+    mockTakeQuiz.mockRejectedValueOnce(err)
+
+    render(
+      <MemoryRouter initialEntries={['/student/class/cls-1/quiz/quiz-full']}>
+        <Routes>
+          <Route path="/student/class/:classId/quiz/:quizId" element={<QuizPage />} />
+          <Route path="/student/class/:id" element={<div>Class Page</div>} />
+        </Routes>
+      </MemoryRouter>
+    )
+
+    expect(await screen.findByText('No attempts left.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /back to class/i })).toHaveAttribute(
+      'href',
+      '/student/class/cls-1'
+    )
+    expect(screen.getByRole('button', { name: /return to class/i })).toBeInTheDocument()
+  })
+
+  it('handles 409 from submitQuiz with a clear message and link back to class', async () => {
+    const user = userEvent.setup()
+    mockTakeQuiz.mockResolvedValueOnce({
+      quiz: { id: 'quiz-409', title: 'Race Quiz', status: 'published', due_at: null },
+      attempt_number: 2,
+      max_attempts: 2,
+      questions: [
+        { id: 'q1', topic: 'Fractions', type: 'short', difficulty: 'easy', content: '2 + 2 = ?', options: null },
+      ],
+    })
+    const conflictErr = new Error('Attempt already submitted.')
+    conflictErr.status = 409
+    mockSubmitQuiz.mockRejectedValueOnce(conflictErr)
+
+    render(
+      <MemoryRouter initialEntries={['/student/class/cls-1/quiz/quiz-409']}>
+        <Routes>
+          <Route path="/student/class/:classId/quiz/:quizId" element={<QuizPage />} />
+        </Routes>
+      </MemoryRouter>
+    )
+
+    expect(await screen.findByText('2 + 2 = ?')).toBeInTheDocument()
+    await user.type(screen.getByPlaceholderText(/type your answer/i), '4')
+    await user.click(screen.getByRole('button', { name: /submit quiz/i }))
+
+    expect(await screen.findByText('Attempt already submitted.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /back to class/i })).toHaveAttribute(
+      'href',
+      '/student/class/cls-1'
+    )
   })
 })

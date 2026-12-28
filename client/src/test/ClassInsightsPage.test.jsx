@@ -235,4 +235,35 @@ describe('ClassInsightsPage', () => {
     renderInsights()
     expect(await screen.findByText(/No submissions yet\./i)).toBeInTheDocument()
   })
+
+  it('persists attempt selector in URL and reloads overview, heatmap, and saved report for selected mode', async () => {
+    mockGetRoster.mockResolvedValue({
+      quizzes: [{ quiz_id: 'qz-1', title: 'Fractions 1', status: 'published', due_at: null, question_count: 3 }],
+      students: [],
+    })
+    mockGetOverview.mockResolvedValue(sampleOverview)
+    mockGetHeatmap.mockResolvedValue(sampleTopicHeatmap)
+
+    renderInsights()
+
+    expect(await screen.findByText('JHS 2A Maths')).toBeInTheDocument()
+    const attemptSelect = screen.getByLabelText('Filter by attempt mode')
+    expect(attemptSelect).toHaveValue('latest')
+
+    fireEvent.change(attemptSelect, { target: { value: 'best' } })
+    await waitFor(() => {
+      expect(screen.getByTestId('location-search').textContent).toContain('attempt=best')
+    })
+    await waitFor(() => {
+      expect(mockGetOverview).toHaveBeenCalledWith(
+        expect.objectContaining({ classId: 'cls-1', attempt: 'best' })
+      )
+      expect(mockGetHeatmap).toHaveBeenCalledWith(
+        expect.objectContaining({ classId: 'cls-1', attempt: 'best' })
+      )
+      expect(mockGetLatestReport).toHaveBeenCalledWith(
+        expect.objectContaining({ classId: 'cls-1', attempt: 'best' })
+      )
+    })
+  })
 })

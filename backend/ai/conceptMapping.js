@@ -128,7 +128,8 @@ export function assignConceptCodes(conceptContext) {
  * Maps a model-returned concept code + optional suggestion back to database fields.
  *
  * Rules:
- * - No list (`hasList === false`) -> all null, not flagged.
+ * - No list (`hasList === false`) -> keep a model-suggested concept label for
+ *   subjects whose curated graph has not been seeded yet.
  * - Valid code in `codeToId` -> `{ concept_id, concept_flagged: false, suggested_concept: null }`.
  * - Code not in `codeToId` (invented) -> `{ concept_id: null, concept_flagged: true, suggested_concept }`.
  * - Null/empty code with list present -> `{ concept_id: null, concept_flagged: true, suggested_concept }`.
@@ -137,8 +138,8 @@ export function mapConcept({ code, suggested, codeToId, hasList }) {
   if (!hasList) {
     return {
       concept_id: null,
-      concept_flagged: false,
-      suggested_concept: null,
+      concept_flagged: Boolean(cleanSuggestedConcept(suggested)),
+      suggested_concept: cleanSuggestedConcept(suggested),
     };
   }
 
