@@ -2,6 +2,7 @@ import express from 'express';
 import { verifyToken } from '../middleware/verifyToken.js';
 import { reportLimiter, writeLimiter } from '../middleware/rateLimiter.js';
 import * as insightsController from '../controllers/insightsController.js';
+import * as profileController from '../controllers/profileController.js';
 
 const router = express.Router();
 
@@ -11,6 +12,7 @@ export const ROUTE_MANIFEST = [
   { method: 'get', path: '/:classId/overview' },
   { method: 'get', path: '/:classId/heatmap' },
   { method: 'get', path: '/:classId/students/:studentId' },
+  { method: 'get', path: '/:classId/students/:studentId/profile' },
   { method: 'get', path: '/:classId/topic' },
   { method: 'get', path: '/:classId/report' },
   { method: 'post', path: '/:classId/report' },
@@ -391,6 +393,30 @@ router.get('/:classId/heatmap', insightsController.getClassHeatmap);
  *               $ref: '#/components/schemas/ErrorResponse'
  */
 router.get('/:classId/students/:studentId', insightsController.getStudentInsights);
+
+/** @swagger
+ * /insights/{classId}/students/{studentId}/profile:
+ *   get:
+ *     summary: Get a class-scoped student knowledge profile
+ *     description: Returns one enrolled student's quiz and diagnostic evidence for the active class, with prerequisite context and recent root gap text for gap concepts.
+ *     tags: [Insights]
+ *     security: [{ BearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: classId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *       - in: path
+ *         name: studentId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       200: { description: Class-scoped student profile }
+ *       400: { description: Invalid UUID }
+ *       403: { description: Owning teacher required }
+ *       404: { description: Class or enrolled student not found }
+ */
+router.get('/:classId/students/:studentId/profile', profileController.getClassStudentProfile);
 
 /**
  * @swagger
