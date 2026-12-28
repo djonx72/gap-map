@@ -390,7 +390,15 @@ export const updateClass = async (classId, teacherId, patch) => {
     }
   }
 
-  if (patch.class_level !== undefined && patch.class_level !== existing.class_level) {
+  // Legacy classes with no level can be classified even after questions exist:
+  // assigning their first level does not invalidate a previous concept scope.
+  // Once a level is established, changing it could reinterpret existing items.
+  if (
+    patch.class_level !== undefined &&
+    existing.class_level !== null &&
+    existing.class_level !== undefined &&
+    patch.class_level !== existing.class_level
+  ) {
     const { data: classQuestions, error: qErr } = await supabaseAdmin
       .from('questions').select('id').eq('class_id', classId).limit(1);
     if (qErr) {

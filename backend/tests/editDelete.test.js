@@ -39,6 +39,39 @@ describe('Edit and delete endpoints with history-preserving rules', () => {
   }
 
   describe('1. PATCH /classes/:id and DELETE /classes/:id', () => {
+    it('allows a legacy NULL class level to be assigned after questions and submissions exist', async () => {
+      const { teacher, student, cls } = seedBase();
+      const q = db.makeQuestion({ class_id: cls.id, teacher_id: teacher.id });
+      const quiz = db.makeQuiz({ class_id: cls.id, status: 'published', question_ids: [q.id] });
+      db.makeSubmissionWithAnalysis({ quiz_id: quiz.id, question_id: q.id, student_id: student.id, mode: 'correct' });
+
+      const res = await request(app)
+        .patch(`/classes/${cls.id}`)
+        .set('Authorization', `Bearer ${tokenFor(teacher)}`)
+        .send({ class_level: 'jhs_2' });
+
+      expect(res.status).toBe(200);
+      expect(res.body.class.class_level).toBe('jhs_2');
+    });
+
+    it('rejects changing an established class level once questions exist', async () => {
+      const { teacher } = seedBase();
+      const cls = db.makeClass({
+        teacher_id: teacher.id,
+        school_id: teacher.school_id,
+        class_level: 'primary_4',
+      });
+      db.makeQuestion({ class_id: cls.id, teacher_id: teacher.id });
+
+      const res = await request(app)
+        .patch(`/classes/${cls.id}`)
+        .set('Authorization', `Bearer ${tokenFor(teacher)}`)
+        .send({ class_level: 'primary_5' });
+
+      expect(res.status).toBe(409);
+      expect(res.body.error).toBe("The class level can't change once questions have been added.");
+    });
+
     it('edits name and subject before submissions, locks subject with 409 after submissions, and soft-deletes with 204', async () => {
       const { teacher, otherTeacher, student, cls } = seedBase();
       const tAuth = `Bearer ${tokenFor(teacher)}`;
