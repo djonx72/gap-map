@@ -143,13 +143,13 @@ describe('buildPrompt', () => {
     expect(userMessage).toContain('&lt;/selected_option&gt;');
   });
 
-  it('omits <concepts> and does not request concept_code when no concept list is provided', () => {
+  it('omits <concepts> and requests a free-text concept label when no concept list is provided', () => {
     const { systemPrompt, userMessage } = buildPrompt(baseSubmission);
 
     expect(userMessage).not.toContain('<concepts>');
     expect(userMessage).not.toContain('<question_concept>');
     expect(systemPrompt).not.toContain('"concept_code"');
-    expect(systemPrompt).not.toContain('"suggested_concept"');
+    expect(systemPrompt).toContain('"suggested_concept"');
   });
 
   it('includes sanitised <concepts> with short codes, <question_concept>, and zero UUIDs when concept_context is provided', () => {

@@ -15,6 +15,8 @@ import StudentSummaryHeader from '../components/insights/StudentSummaryHeader.js
 import PendingAnalysisNotice from '../components/insights/PendingAnalysisNotice.jsx'
 import TopicBreakdownRow from '../components/insights/TopicBreakdownRow.jsx'
 import AnswerReviewCard from '../components/insights/AnswerReviewCard.jsx'
+import TeacherProfileTab from '../components/insights/TeacherProfileTab.jsx'
+import AnimatedTabs from '../components/motion/AnimatedTabs.jsx'
 import Reveal from '../components/motion/Reveal.jsx'
 import { useAsync } from '../hooks/useAsync.js'
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
@@ -24,6 +26,11 @@ const EMPTY_LIST = []
 const FILTER_OPTIONS = [
   { id: 'all', label: 'All' },
   { id: 'needs_work', label: 'Needs work' },
+]
+
+const PAGE_TAB_OPTIONS = [
+  { id: 'details', label: 'Details', buttonId: 'student-tab-details', panelId: 'student-panel-details' },
+  { id: 'profile', label: 'Profile', buttonId: 'student-tab-profile', panelId: 'student-panel-profile' },
 ]
 
 function normaliseKey(text) {
@@ -36,6 +43,17 @@ export default function StudentInsightsPage() {
   const filterKey = (searchParams.get('key') ?? '').trim()
   const groupBy = searchParams.get('groupBy') === 'concept' ? 'concept' : 'topic'
   const quizId = (searchParams.get('quizId') ?? '').trim()
+  const activeTab = searchParams.get('tab') === 'profile' ? 'profile' : 'details'
+
+  const handleTabChange = useCallback(
+    (tabId) => {
+      const next = new URLSearchParams(searchParams)
+      if (tabId === 'profile') next.set('tab', 'profile')
+      else next.delete('tab')
+      setSearchParams(next, { replace: true })
+    },
+    [searchParams, setSearchParams]
+  )
 
   const loadStudentFn = useCallback(
     () => getStudentDetail({ classId, studentId, quizId: quizId || undefined, groupBy }),
@@ -146,6 +164,22 @@ export default function StudentInsightsPage() {
               loading={loading}
             />
 
+            <div>
+              <AnimatedTabs
+                options={PAGE_TAB_OPTIONS}
+                value={activeTab}
+                onChange={handleTabChange}
+                ariaLabel="Student insights view"
+                size="md"
+              />
+            </div>
+
+            {activeTab === 'profile' ? (
+              <div role="tabpanel" id="student-panel-profile" aria-labelledby="student-tab-profile">
+                <TeacherProfileTab classId={classId} studentId={studentId} />
+              </div>
+            ) : (
+            <div role="tabpanel" id="student-panel-details" aria-labelledby="student-tab-details" className="flex flex-col gap-10">
             {!loading && pendingCount > 0 && (
               <PendingAnalysisNotice count={pendingCount} onRetryAnalysis={handleRetryAnalysis} />
             )}
@@ -269,6 +303,8 @@ export default function StudentInsightsPage() {
                 </div>
               )}
             </section>
+            </div>
+            )}
           </>
         )}
       </main>

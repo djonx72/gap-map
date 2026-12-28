@@ -59,8 +59,8 @@ describe('conceptService (resolveConceptSubject, caching, loadConceptContext)', 
     expect(await conceptService.resolveConceptSubject('maths')).toBe('Mathematics');
     expect(db.getCallCount()).toBe(1);
 
-    // Unknown subject is cached as null too
-    expect(await conceptService.resolveConceptSubject('History')).toBeNull();
+    // Unseeded subject labels remain usable and are cached too
+    expect(await conceptService.resolveConceptSubject('History')).toBe('History');
     expect(db.getCallCount()).toBe(2);
     expect(await conceptService.resolveConceptSubject('  history ')).toBeNull();
     expect(db.getCallCount()).toBe(2);
@@ -261,7 +261,7 @@ describe('GET /concepts', () => {
     expect(db.getCallLog().map((entry) => entry.table)).toEqual(['profiles']);
   });
 
-  it('returns 200 with subject: null and concepts: [] for an unknown subject', async () => {
+  it('returns an unseeded subject with an empty concept list', async () => {
     const { app, db, tokenFor } = await buildTestApp();
     const teacher = db.makeTeacher();
 
@@ -271,7 +271,7 @@ describe('GET /concepts', () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
-      subject: null,
+      subject: 'Social Studies',
       concepts: [],
     });
   });
