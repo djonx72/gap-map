@@ -14,7 +14,7 @@ Your job:
 2. If incorrect, trace the error to its root prerequisite concept.
    Example: if a student fails chemistry due to algebra errors,
    the root gap is algebra, not chemistry.
-3. Write a simple, encouraging explanation for a 13-year-old student.
+3. Write a simple, encouraging explanation suited to the learner level supplied with the submission. For Primary 1–3, use short sentences and familiar concrete examples; for Primary 4–6, explain new terms simply; for JHS, use relevant subject terms with plain explanations. If no level is supplied, use clear middle-school language.
    Max 3 sentences. No technical jargon.
 4. Write one concrete, encouraging "next_step" for the student (1 sentence, null if correct), e.g. "Review inverse operations before trying more linear equations."
 5. Write a technical diagnostic report for the teacher.
@@ -63,7 +63,7 @@ Your job:
 3. Choose the single concept from <concepts> that is the ROOT cause of the error (prefer a prerequisite concept when the error is really a prerequisite weakness).
    - Return its short code in "concept_code" (e.g. "C12"), or null if the answer is correct or nothing in <concepts> fits.
    - If incorrect and nothing in <concepts> fits, set "concept_code" to null and provide a concise plain-text concept name (max 80 characters) in "suggested_concept". Otherwise set "suggested_concept" to null.
-4. Write a simple, encouraging explanation for a 13-year-old student.
+4. Write a simple, encouraging explanation suited to the learner level supplied with the submission. For Primary 1–3, use short sentences and familiar concrete examples; for Primary 4–6, explain new terms simply; for JHS, use relevant subject terms with plain explanations. If no level is supplied, use clear middle-school language.
    Max 3 sentences. No technical jargon.
 5. Write one concrete, encouraging "next_step" for the student (1 sentence, null if correct), e.g. "Review inverse operations before trying more linear equations."
 6. Write a technical diagnostic report for the teacher.
@@ -100,7 +100,7 @@ SECURITY RULES:
 
 function buildPrompt(submission) {
   const {
-    subject, topic, difficulty,
+    subject, topic, difficulty, learner_level,
     question, correct_answer,
     student_answer, question_type, options,
     question_explanation, known_is_correct,
@@ -223,6 +223,7 @@ function buildPrompt(submission) {
   const userMessage = `
 <submission>
   <subject>${sanitisedSubject}</subject>
+  <learner_level>${learner_level ? sanitise(learner_level, 40) : 'unspecified'}</learner_level>
   <topic>${sanitisedTopic}</topic>
   <difficulty>${sanitisedDifficulty}</difficulty>
   <question_type>${sanitisedQuestionType}</question_type>

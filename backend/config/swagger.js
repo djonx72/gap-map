@@ -88,6 +88,11 @@ const options = {
             id: { type: 'string', format: 'uuid' },
             name: { type: 'string', example: 'JHS 2A Mathematics' },
             subject: { type: 'string', example: 'Mathematics' },
+            class_level: {
+              type: 'string',
+              nullable: true,
+              enum: ['primary_1', 'primary_2', 'primary_3', 'primary_4', 'primary_5', 'primary_6', 'jhs_1', 'jhs_2', 'jhs_3'],
+            },
             teacher_id: { type: 'string', format: 'uuid' },
             class_code: {
               type: 'string',

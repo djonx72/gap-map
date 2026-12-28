@@ -695,6 +695,7 @@ export default function ClassDashboardPage() {
         open={Boolean(editingQuestion)}
         question={editingQuestion}
         classSubject={classData?.subject}
+        classLevel={classData?.class_level}
         onSave={handleSaveQuestion}
         onDuplicateInstead={handleDuplicateQuestion}
         onClose={() => setEditingQuestion(null)}

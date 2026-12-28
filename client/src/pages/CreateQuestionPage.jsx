@@ -15,7 +15,7 @@ import { useAsync } from '../hooks/useAsync.js'
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import { getClassById } from '../services/classApi.js'
 import { createQuestion } from '../services/questionApi.js'
-import { getConcepts } from '../services/conceptApi.js'
+import { createConcept, getConcepts } from '../services/conceptApi.js'
 
 const TYPE_OPTIONS = [
   { id: 'mcq', label: 'MCQ' },
@@ -47,6 +47,9 @@ export default function CreateQuestionPage() {
   const [topic, setTopic] = useState('')
   const [conceptId, setConceptId] = useState('')
   const [concepts, setConcepts] = useState([])
+  const [newConceptName, setNewConceptName] = useState('')
+  const [addingConcept, setAddingConcept] = useState(false)
+  const [conceptError, setConceptError] = useState(null)
   const [content, setContent] = useState('')
 
   const [mcqOptions, setMcqOptions] = useState({ A: '', B: '', C: '', D: '' })
@@ -64,7 +67,7 @@ export default function CreateQuestionPage() {
       return
     }
     let cancelled = false
-    getConcepts({ subject })
+    getConcepts({ subject, class_level: classData?.class_level })
       .then((res) => {
         if (!cancelled) {
           setConcepts(Array.isArray(res?.concepts) ? res.concepts : [])
@@ -78,7 +81,24 @@ export default function CreateQuestionPage() {
     return () => {
       cancelled = true
     }
-  }, [classData?.subject])
+  }, [classData?.subject, classData?.class_level])
+
+  const handleAddConcept = async () => {
+    const name = newConceptName.trim()
+    if (!name) return
+    setAddingConcept(true)
+    setConceptError(null)
+    try {
+      const concept = await createConcept({ class_id: id, name })
+      setConcepts((current) => [...current, concept].sort((a, b) => a.name.localeCompare(b.name)))
+      setConceptId(concept.id)
+      setNewConceptName('')
+    } catch (err) {
+      setConceptError(err?.message || 'Could not add this concept.')
+    } finally {
+      setAddingConcept(false)
+    }
+  }
 
   const groupedConcepts = useMemo(() => {
     if (!concepts.length) return { groups: [], ungrouped: [] }
@@ -219,8 +239,8 @@ export default function CreateQuestionPage() {
             />
           </div>
 
-          {concepts.length > 0 && (
-            <div className="mb-5 flex flex-col gap-1.5">
+          <div className="mb-5 flex flex-col gap-2">
+            <div className="flex flex-col gap-1.5">
               <label htmlFor="concept" className="block text-sm font-medium text-charcoal">
                 Concept <span className="text-slate font-normal">(optional)</span>
               </label>
@@ -251,7 +271,23 @@ export default function CreateQuestionPage() {
                 ))}
               </select>
             </div>
-          )}
+            <p className="text-xs text-slate">Shared curriculum concepts and concepts added by teachers at your school are shown here.</p>
+            <div className="flex gap-2">
+              <input
+                aria-label="New concept name"
+                value={newConceptName}
+                onChange={(event) => setNewConceptName(event.target.value)}
+                onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void handleAddConcept() } }}
+                maxLength={120}
+                placeholder="Add a concept for this subject and level"
+                className="min-w-0 flex-1 px-3 py-2 text-sm rounded-lg border border-border-input bg-surface text-charcoal outline-none focus:border-amber"
+              />
+              <Button type="button" variant="secondary" loading={addingConcept} disabled={!newConceptName.trim()} onClick={handleAddConcept}>
+                Add concept
+              </Button>
+            </div>
+            {conceptError && <p role="alert" className="text-xs text-brick">{conceptError}</p>}
+          </div>
 
           <div className="mb-5 flex flex-col gap-1.5">
             <label htmlFor="content" className="block text-sm font-medium text-charcoal">

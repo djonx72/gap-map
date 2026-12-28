@@ -34,6 +34,11 @@ const RATE_LIMIT_AUTO_REQUEUE_AFTER_MS = 60 * 60 * 1000; // 1 hour before auto-r
 const RATE_LIMIT_AUTO_REQUEUE_MAX_AGE_MS = 24 * 60 * 60 * 1000; // stop auto-retrying after 24 hours
 const RETRY_BACKOFF_SECONDS = [10, 30, 90];
 
+const formatLearnerLevel = (level) => {
+  const match = typeof level === 'string' ? level.match(/^(primary|jhs)_(\d)$/) : null;
+  return match ? `${match[1] === 'primary' ? 'Primary' : 'JHS'} ${match[2]}` : null;
+};
+
 function defaultSleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -170,7 +175,7 @@ export function createAnalysisWorker(options = {}) {
   const rateLimitReleaseCounts = new Map();
   const classConceptCache = new Map();
 
-  async function getConceptContextForClass(classId, classSubject) {
+  async function getConceptContextForClass(classId, classSubject, classLevel, schoolId) {
     if (!classId || !classSubject) return null;
 
     const nowMs = nowFn();
@@ -181,7 +186,9 @@ export function createAnalysisWorker(options = {}) {
 
     try {
       const resolvedSubject = await resolveSubjectFn(classSubject);
-      const conceptContext = resolvedSubject ? await loadContextFn(resolvedSubject) : null;
+      const conceptContext = resolvedSubject
+        ? await loadContextFn(resolvedSubject, { classLevel, schoolId })
+        : null;
       classConceptCache.set(classId, {
         conceptSubject: resolvedSubject,
         conceptContext,
@@ -425,7 +432,7 @@ export function createAnalysisWorker(options = {}) {
     if (classIds.length > 0) {
       const { data: cData, error: cError } = await db
         .from('classes')
-        .select('id, subject, school_id, deleted_at')
+        .select('id, subject, class_level, school_id, deleted_at')
         .in('id', classIds);
 
       if (cError) {
@@ -459,7 +466,7 @@ export function createAnalysisWorker(options = {}) {
     await Promise.all(
       [...activeClassIdsNeedingConcepts].map(async (classId) => {
         const cls = classById.get(classId);
-        const ctx = await getConceptContextForClass(classId, cls.subject);
+        const ctx = await getConceptContextForClass(classId, cls.subject, cls.class_level, cls.school_id);
         conceptContextByClassId.set(classId, ctx);
       })
     );
@@ -543,6 +550,7 @@ export function createAnalysisWorker(options = {}) {
               {
                 submission_id: sub.id,
                 subject,
+                learner_level: formatLearnerLevel(cls?.class_level),
                 topic: question.topic,
                 difficulty: question.difficulty,
                 question: question.content,

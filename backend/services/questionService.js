@@ -38,7 +38,7 @@ export const verifyClassOwnership = async (classId, teacherId) => {
 async function validateAndResolveConceptForClass(classId, conceptId) {
   if (!conceptId) return null;
 
-  const { data: cls, error: classErr } = await getActiveClassById(classId, 'id, subject');
+  const { data: cls, error: classErr } = await getActiveClassById(classId, 'id, subject, class_level, school_id');
 
   if (classErr || !cls) {
     console.error('[questionService.validateAndResolveConceptForClass] class lookup error:', classErr);
@@ -58,7 +58,7 @@ async function validateAndResolveConceptForClass(classId, conceptId) {
 
   const { data: conceptRow, error: conceptErr } = await supabaseAdmin
     .from('concepts')
-    .select('id, subject, name')
+    .select('id, subject, name, class_levels, school_id')
     .eq('id', conceptId)
     .maybeSingle();
 
@@ -77,10 +77,17 @@ async function validateAndResolveConceptForClass(classId, conceptId) {
     throw err;
   }
 
-  if (conceptRow.subject !== resolvedSubject) {
+  if (conceptRow.subject !== resolvedSubject || (conceptRow.school_id && conceptRow.school_id !== cls.school_id)) {
     const err = new Error('Concept subject mismatch.');
     err.statusCode = 400;
     err.publicMessage = 'Selected concept does not belong to this class subject.';
+    throw err;
+  }
+
+  if (cls.class_level && conceptRow.class_levels && !conceptRow.class_levels.includes(cls.class_level)) {
+    const err = new Error('Concept level mismatch.');
+    err.statusCode = 400;
+    err.publicMessage = 'Selected concept does not apply to this class level.';
     throw err;
   }
 

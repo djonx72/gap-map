@@ -1,12 +1,17 @@
 const stripHtmlTags = (str) => str.replace(/<[^>]*>/g, '');
+export const CLASS_LEVELS = Object.freeze([
+  'primary_1', 'primary_2', 'primary_3', 'primary_4', 'primary_5', 'primary_6',
+  'jhs_1', 'jhs_2', 'jhs_3',
+]);
 
 export const validateCreateClassInput = (body) => {
   if (!body) return { isValid: false, error: 'Request body is required.' };
   
-  let { name, subject } = body;
+  let { name, subject, class_level } = body;
   
   if (!name || typeof name !== 'string') return { isValid: false, error: 'Name is required and must be a string.' };
   if (!subject || typeof subject !== 'string') return { isValid: false, error: 'Subject is required and must be a string.' };
+  if (!CLASS_LEVELS.includes(class_level)) return { isValid: false, error: 'A valid class level is required.' };
   
   name = stripHtmlTags(name).trim();
   subject = stripHtmlTags(subject).trim();
@@ -17,7 +22,7 @@ export const validateCreateClassInput = (body) => {
   if (name.length > 200) return { isValid: false, error: 'Name cannot exceed 200 characters.' };
   if (subject.length > 200) return { isValid: false, error: 'Subject cannot exceed 200 characters.' };
   
-  return { isValid: true, data: { name, subject } };
+  return { isValid: true, data: { name, subject, class_level } };
 };
 
 export const validateUpdateClassInput = (body) => {
@@ -27,9 +32,10 @@ export const validateUpdateClassInput = (body) => {
 
   const hasName = Object.prototype.hasOwnProperty.call(body, 'name');
   const hasSubject = Object.prototype.hasOwnProperty.call(body, 'subject');
+  const hasClassLevel = Object.prototype.hasOwnProperty.call(body, 'class_level');
 
-  if (!hasName && !hasSubject) {
-    return { isValid: false, error: 'Provide at least one field to update (name or subject).' };
+  if (!hasName && !hasSubject && !hasClassLevel) {
+    return { isValid: false, error: 'Provide at least one field to update (name, subject or class level).' };
   }
 
   const data = {};
@@ -52,6 +58,13 @@ export const validateUpdateClassInput = (body) => {
     if (subject.length === 0) return { isValid: false, error: 'Subject cannot be empty.' };
     if (subject.length > 200) return { isValid: false, error: 'Subject cannot exceed 200 characters.' };
     data.subject = subject;
+  }
+
+  if (hasClassLevel) {
+    if (!CLASS_LEVELS.includes(body.class_level)) {
+      return { isValid: false, error: 'A valid class level is required.' };
+    }
+    data.class_level = body.class_level;
   }
 
   return { isValid: true, data };

@@ -17,6 +17,10 @@ const SUBJECT_SUGGESTIONS = [
   'General Science',
   'Science',
 ]
+const CLASS_LEVELS = [
+  ...Array.from({ length: 6 }, (_, index) => ({ value: `primary_${index + 1}`, label: `Primary ${index + 1}` })),
+  ...Array.from({ length: 3 }, (_, index) => ({ value: `jhs_${index + 1}`, label: `JHS ${index + 1}` })),
+]
 
 export default function EditClassModal({
   open,
@@ -26,6 +30,8 @@ export default function EditClassModal({
 }) {
   const [name, setName] = useState('')
   const [subject, setSubject] = useState('')
+  const [classLevel, setClassLevel] = useState('')
+  const [levelLockedReason, setLevelLockedReason] = useState(null)
   const [subjectLockedReason, setSubjectLockedReason] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
@@ -34,6 +40,8 @@ export default function EditClassModal({
     if (open && classData) {
       setName(classData.name || '')
       setSubject(classData.subject || '')
+      setClassLevel(classData.class_level || '')
+      setLevelLockedReason(null)
       setSubjectLockedReason(null)
       setError(null)
     }
@@ -60,14 +68,22 @@ export default function EditClassModal({
       if (!subjectLockedReason && trimmedSubject !== classData?.subject) {
         payload.subject = trimmedSubject
       }
+      if (!levelLockedReason && classLevel && classLevel !== classData?.class_level) {
+        payload.class_level = classLevel
+      }
       await onSave(payload)
       onClose()
     } catch (err) {
       if (err?.status === 409) {
-        setSubjectLockedReason(
-          err.message || "The subject can't change once students have submitted answers."
-        )
-        setSubject(classData?.subject || '')
+        if (err.message?.toLowerCase().includes('level')) {
+          setLevelLockedReason(err.message)
+          setClassLevel(classData?.class_level || '')
+        } else {
+          setSubjectLockedReason(
+            err.message || "The subject can't change once students have submitted answers."
+          )
+          setSubject(classData?.subject || '')
+        }
         setError(null)
       } else {
         setError(err?.message || 'Could not update the class right now.')
@@ -111,6 +127,21 @@ export default function EditClassModal({
               {subjectLockedReason}
             </p>
           )}
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <label htmlFor="edit-class-level" className="text-sm font-medium text-charcoal">Class level</label>
+          <select
+            id="edit-class-level"
+            value={classLevel}
+            onChange={(event) => setClassLevel(event.target.value)}
+            disabled={saving || Boolean(levelLockedReason)}
+            className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-border-input bg-surface text-charcoal outline-none focus:border-amber disabled:opacity-60"
+          >
+            <option value="">Unspecified (legacy class)</option>
+            {CLASS_LEVELS.map((level) => <option key={level.value} value={level.value}>{level.label}</option>)}
+          </select>
+          {levelLockedReason && <p className="text-xs text-slate">{levelLockedReason}</p>}
         </div>
 
         {error && <ErrorBanner>{error}</ErrorBanner>}

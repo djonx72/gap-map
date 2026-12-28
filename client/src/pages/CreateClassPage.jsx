@@ -28,6 +28,11 @@ const SUBJECT_SUGGESTIONS = [
   'General Science',
 ]
 
+const CLASS_LEVELS = [
+  ...Array.from({ length: 6 }, (_, index) => ({ value: `primary_${index + 1}`, label: `Primary ${index + 1}` })),
+  ...Array.from({ length: 3 }, (_, index) => ({ value: `jhs_${index + 1}`, label: `JHS ${index + 1}` })),
+]
+
 export default function CreateClassPage() {
   useDocumentTitle('Create class')
   const navigate = useNavigate()
@@ -35,6 +40,7 @@ export default function CreateClassPage() {
 
   const [name, setName] = useState('')
   const [subject, setSubject] = useState('')
+  const [classLevel, setClassLevel] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
 
@@ -53,6 +59,7 @@ export default function CreateClassPage() {
       const newClass = await createClass({
         name: name.trim(),
         subject: subject.trim(),
+        class_level: classLevel,
       })
 
       toast.success('Class created', { description: `${newClass.name} is ready for students.` })
@@ -89,6 +96,19 @@ export default function CreateClassPage() {
             placeholder="e.g. JHS 2A Mathematics"
             required
           />
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="class-level" className="text-sm font-medium text-charcoal">Class level</label>
+            <select
+              id="class-level"
+              value={classLevel}
+              onChange={(event) => setClassLevel(event.target.value)}
+              required
+              className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-border-input bg-surface text-charcoal outline-none focus:border-amber"
+            >
+              <option value="">Choose a level</option>
+              {CLASS_LEVELS.map((level) => <option key={level.value} value={level.value}>{level.label}</option>)}
+            </select>
+          </div>
 
           <FormField
             id="class-subject"
