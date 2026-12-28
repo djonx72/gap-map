@@ -40,21 +40,21 @@ describe('Rate limiters', () => {
       const res = await request(app)
         .post('/classes')
         .set('Authorization', `Bearer ${tokenFor(teacherA)}`)
-        .send({ name: `Class ${i}`, subject: 'Maths' });
+        .send({ name: `Class ${i}`, subject: 'Maths', class_level: 'jhs_1' });
       expect(res.status).toBe(201);
     }
 
     const blockedA = await request(app)
       .post('/classes')
       .set('Authorization', `Bearer ${tokenFor(teacherA)}`)
-      .send({ name: 'Class 31', subject: 'Maths' });
+      .send({ name: 'Class 31', subject: 'Maths', class_level: 'jhs_1' });
     expect(blockedA.status).toBe(429);
 
     // User B from the same loopback IP still succeeds
     const allowedB = await request(app)
       .post('/classes')
       .set('Authorization', `Bearer ${tokenFor(teacherB)}`)
-      .send({ name: 'Teacher B Class', subject: 'Science' });
+      .send({ name: 'Teacher B Class', subject: 'Science', class_level: 'jhs_1' });
     expect(allowedB.status).toBe(201);
   });
 

@@ -1,12 +1,14 @@
 import express from 'express';
 import { verifyToken } from '../middleware/verifyToken.js';
-import { writeLimiter } from '../middleware/rateLimiter.js';
+import { writeLimiter, generateLimiter } from '../middleware/rateLimiter.js';
 import * as questionController from '../controllers/questionController.js';
 
 const router = express.Router();
 
 export const ROUTE_MANIFEST = [
   { method: 'post', path: '/' },
+  { method: 'post', path: '/generate' },
+  { method: 'post', path: '/batch' },
   { method: 'get', path: '/:classId' },
   { method: 'get', path: '/:classId/quiz' },
   { method: 'patch', path: '/:id' },
@@ -118,6 +120,87 @@ router.use(verifyToken);
  *               $ref: '#/components/schemas/ErrorResponse'
  */
 router.post('/', writeLimiter, questionController.createQuestion);
+
+/**
+ * @swagger
+ * /questions/generate:
+ *   post:
+ *     summary: Generate AI question drafts for review (owning teacher only, never saves)
+ *     description: >
+ *       Generates 1–10 curriculum-aligned question drafts for a concept belonging to the
+ *       class's resolved concept subject, validates each draft, and runs one batched independent
+ *       solver check. Nothing is saved to the database.
+ *       Rate limiter: `generateLimiter` (6 req / 10 min / user ID) plus global `generalLimiter`.
+ *     tags: [Questions]
+ *     security:
+ *       - BearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [class_id, concept_id, difficulty, count, types]
+ *             properties:
+ *               class_id: { type: string, format: uuid }
+ *               concept_id: { type: string, format: uuid }
+ *               difficulty: { type: string, enum: [easy, medium, hard] }
+ *               count: { type: integer, minimum: 1, maximum: 10 }
+ *               types:
+ *                 type: array
+ *                 items: { type: string, enum: [mcq, short, long, math] }
+ *               notes: { type: string, maxLength: 1000 }
+ *               avoid:
+ *                 type: array
+ *                 items: { type: string, maxLength: 300 }
+ *     responses:
+ *       200:
+ *         description: Ephemeral drafts with independent check status, dropped count, and ai_available flag.
+ *       400: { description: Validation error or concept does not belong to the class subject. }
+ *       401: { description: Missing or invalid Bearer token. }
+ *       403: { description: Caller is not the owning teacher. }
+ *       429: { description: Generation rate limit exceeded (generateLimiter). }
+ *       503: { description: AI service busy or unavailable. }
+ */
+router.post('/generate', generateLimiter, questionController.generateQuestions);
+
+/**
+ * @swagger
+ * /questions/batch:
+ *   post:
+ *     summary: Bulk-save reviewed AI-generated questions (owning teacher only)
+ *     description: >
+ *       Re-validates all questions server-side (up to 10), inserts them in one statement with
+ *       `ai_generated=true` and `generation_meta`, and optionally appends them to a draft quiz
+ *       of the same class owned by the teacher.
+ *       Rate limiter: `writeLimiter` (30 req / 15 min / user ID) plus global `generalLimiter`.
+ *     tags: [Questions]
+ *     security:
+ *       - BearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [class_id, questions]
+ *             properties:
+ *               class_id: { type: string, format: uuid }
+ *               quiz_id: { type: string, format: uuid, nullable: true }
+ *               questions:
+ *                 type: array
+ *                 maxItems: 10
+ *                 items: { type: object }
+ *     responses:
+ *       201: { description: Questions saved (and attached to draft quiz if requested). }
+ *       400: { description: Validation failed or concept mismatch. }
+ *       401: { description: Missing or invalid Bearer token. }
+ *       403: { description: Caller is not the owning teacher. }
+ *       404: { description: Target quiz not found in this class. }
+ *       409: { description: Target quiz is not a draft. }
+ *       429: { description: Write rate limit exceeded (writeLimiter). }
+ */
+router.post('/batch', writeLimiter, questionController.batchCreateQuestions);
 
 /**
  * @swagger

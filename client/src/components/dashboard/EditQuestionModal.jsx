@@ -54,6 +54,7 @@ export default function EditQuestionModal({
   open,
   question,
   classSubject,
+  classLevel,
   onSave,
   onDuplicateInstead,
   onClose,
@@ -96,7 +97,7 @@ export default function EditQuestionModal({
       return undefined
     }
     let cancelled = false
-    getConcepts({ subject: classSubject })
+    getConcepts({ subject: classSubject, class_level: classLevel })
       .then((res) => {
         if (!cancelled) {
           setConcepts(Array.isArray(res?.concepts) ? res.concepts : [])
@@ -108,7 +109,7 @@ export default function EditQuestionModal({
     return () => {
       cancelled = true
     }
-  }, [open, classSubject])
+  }, [open, classSubject, classLevel])
 
   const groupedConcepts = useMemo(() => {
     if (!concepts.length) return { groups: [], ungrouped: [] }

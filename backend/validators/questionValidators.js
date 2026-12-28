@@ -138,3 +138,139 @@ export const validateUpdateQuestionPatch = (body) => {
 
   return { isValid: true, data: patch };
 };
+
+export const VALID_CHECK_STATUSES = ['verified', 'mismatch', 'unverifiable'];
+
+export const validateGenerateQuestionsInput = (body) => {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { isValid: false, error: 'Request body is required.' };
+  }
+
+  const { class_id, concept_id, difficulty, count, types, notes, avoid } = body;
+
+  if (!class_id || typeof class_id !== 'string' || !isValidUUID(class_id.trim())) {
+    return { isValid: false, error: 'Valid class_id is required.' };
+  }
+  if (!concept_id || typeof concept_id !== 'string' || !isValidUUID(concept_id.trim())) {
+    return { isValid: false, error: 'Valid concept_id is required.' };
+  }
+
+  const cleanDifficulty = typeof difficulty === 'string' ? difficulty.trim() : '';
+  if (!VALID_DIFFICULTIES.includes(cleanDifficulty)) {
+    return { isValid: false, error: `Invalid difficulty. Must be one of: ${VALID_DIFFICULTIES.join(', ')}` };
+  }
+
+  const parsedCount = Number(count);
+  if (!Number.isInteger(parsedCount) || parsedCount < 1 || parsedCount > 10) {
+    return { isValid: false, error: 'count must be an integer between 1 and 10.' };
+  }
+
+  if (!Array.isArray(types) || types.length === 0) {
+    return { isValid: false, error: 'types must be a non-empty array of valid question types.' };
+  }
+  const cleanTypes = [...new Set(types.map((t) => (typeof t === 'string' ? t.trim() : '')))];
+  if (cleanTypes.some((t) => !VALID_TYPES.includes(t))) {
+    return { isValid: false, error: `Invalid type in types. Allowed: ${VALID_TYPES.join(', ')}` };
+  }
+
+  let cleanNotes = '';
+  if (notes !== undefined && notes !== null) {
+    if (typeof notes !== 'string') {
+      return { isValid: false, error: 'notes must be a string.' };
+    }
+    cleanNotes = notes.trim().slice(0, 1000);
+  }
+
+  let cleanAvoid = [];
+  if (avoid !== undefined && avoid !== null) {
+    if (!Array.isArray(avoid)) {
+      return { isValid: false, error: 'avoid must be an array of strings.' };
+    }
+    cleanAvoid = avoid
+      .filter((s) => typeof s === 'string' && s.trim().length > 0)
+      .slice(0, 15)
+      .map((s) => s.trim().slice(0, 300));
+  }
+
+  return {
+    isValid: true,
+    data: {
+      class_id: class_id.trim(),
+      concept_id: concept_id.trim(),
+      difficulty: cleanDifficulty,
+      count: parsedCount,
+      types: cleanTypes,
+      notes: cleanNotes,
+      avoid: cleanAvoid,
+    },
+  };
+};
+
+export const validateBatchQuestionsInput = (body) => {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { isValid: false, error: 'Request body is required.' };
+  }
+
+  const { class_id, questions, quiz_id } = body;
+  if (!class_id || typeof class_id !== 'string' || !isValidUUID(class_id.trim())) {
+    return { isValid: false, error: 'Valid class_id is required.' };
+  }
+
+  if (!Array.isArray(questions) || questions.length === 0) {
+    return { isValid: false, error: 'questions must be a non-empty array.' };
+  }
+  if (questions.length > 10) {
+    return { isValid: false, error: 'Cannot save more than 10 questions in a single batch.' };
+  }
+
+  let cleanQuizId = null;
+  if (quiz_id !== undefined && quiz_id !== null && quiz_id !== '') {
+    if (typeof quiz_id !== 'string' || !isValidUUID(quiz_id.trim())) {
+      return { isValid: false, error: 'Invalid quiz_id.' };
+    }
+    cleanQuizId = quiz_id.trim();
+  }
+
+  const validated = [];
+  for (let i = 0; i < questions.length; i++) {
+    const item = questions[i];
+    if (!item || typeof item !== 'object') {
+      return { isValid: false, error: `Question at index ${i} must be an object.` };
+    }
+
+    const res = validateCreateQuestionInput({
+      ...item,
+      class_id: class_id.trim(),
+    });
+    if (!res.isValid) {
+      return { isValid: false, error: `Question at index ${i}: ${res.error}` };
+    }
+
+    const rawCheckStatus =
+      typeof item.check_status === 'string'
+        ? item.check_status.trim()
+        : typeof item.check?.status === 'string'
+          ? item.check.status.trim()
+          : 'unverifiable';
+    if (!VALID_CHECK_STATUSES.includes(rawCheckStatus)) {
+      return {
+        isValid: false,
+        error: `Question at index ${i}: check_status must be one of ${VALID_CHECK_STATUSES.join(', ')}.`,
+      };
+    }
+
+    validated.push({
+      ...res.data,
+      check_status: rawCheckStatus,
+    });
+  }
+
+  return {
+    isValid: true,
+    data: {
+      class_id: class_id.trim(),
+      questions: validated,
+      quiz_id: cleanQuizId,
+    },
+  };
+};

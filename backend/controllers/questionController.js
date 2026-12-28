@@ -2,6 +2,8 @@ import {
   validateCreateQuestionInput,
   validateUpdateQuestionPatch,
   validateClassIdParam,
+  validateGenerateQuestionsInput,
+  validateBatchQuestionsInput,
 } from '../validators/questionValidators.js';
 import { isValidUUID } from '../validators/classValidators.js';
 import * as questionService from '../services/questionService.js';
@@ -126,6 +128,55 @@ export const duplicateQuestion = async (req, res, next) => {
 
     const copy = await questionService.duplicateQuestion(id, req.user.id);
     res.status(201).json({ message: 'Question duplicated successfully', question: copy });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const generateQuestions = async (req, res, next) => {
+  try {
+    const profile = await profileService.getProfileById(req.user.id);
+    if (!profile) {
+      return res.status(404).json({ error: 'Profile not found.' });
+    }
+    if (profile.role !== 'teacher') {
+      return res.status(403).json({ error: 'Only teachers can generate questions.' });
+    }
+
+    const validation = validateGenerateQuestionsInput(req.body);
+    if (!validation.isValid) {
+      return res.status(400).json({ error: validation.error });
+    }
+
+    const result = await questionService.generateQuestionsForClass(req.user.id, validation.data);
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const batchCreateQuestions = async (req, res, next) => {
+  try {
+    const profile = await profileService.getProfileById(req.user.id);
+    if (!profile) {
+      return res.status(404).json({ error: 'Profile not found.' });
+    }
+    if (profile.role !== 'teacher') {
+      return res.status(403).json({ error: 'Only teachers can save generated questions.' });
+    }
+
+    const validation = validateBatchQuestionsInput(req.body);
+    if (!validation.isValid) {
+      return res.status(400).json({ error: validation.error });
+    }
+
+    const result = await questionService.batchCreateQuestions(req.user.id, validation.data);
+    res.status(201).json({
+      message: result.quiz_error
+        ? 'Questions saved, but adding them to the quiz failed.'
+        : 'Questions saved successfully.',
+      ...result,
+    });
   } catch (err) {
     next(err);
   }

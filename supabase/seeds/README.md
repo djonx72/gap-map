@@ -12,7 +12,7 @@
 
 ## Applying `concepts_seed.sql`
 
-1. **Prerequisite:** Apply `supabase/migrations/0009_concepts.sql` first.
+1. **Prerequisite:** Apply `supabase/migrations/0009_concepts.sql` and `supabase/migrations/0015_class_levels_and_school_concepts.sql` first.
 2. Run `supabase/seeds/concepts_seed.sql` in the Supabase SQL Editor (or via `psql`).
 3. **Safe to re-run:** The seed runs inside a single transaction and uses `ON CONFLICT` upserts (`DO UPDATE` for alias targets, descriptions, and grade bands; `DO NOTHING` for existing prerequisite edges). Re-running it will not create duplicates or break existing concept UUIDs referenced by `questions` or `ai_analyses`.
 

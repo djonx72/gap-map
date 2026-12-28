@@ -11,6 +11,7 @@ export default function QuestionCard({
   difficulty,
   topic,
   concept_name,
+  ai_generated = false,
   contentPreview,
   correct_answer,
   options,
@@ -29,6 +30,11 @@ export default function QuestionCard({
           <div className="flex items-center gap-2 flex-wrap min-w-0">
             <TypeBadge type={type} />
             <DifficultyBadge level={difficulty} />
+            {ai_generated && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-paper border border-border text-slate">
+                AI-drafted
+              </span>
+            )}
             <span className="text-sm font-medium ml-2 text-slate">
               {topic}
             </span>

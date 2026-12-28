@@ -1,11 +1,13 @@
 import express from 'express';
 import { verifyToken } from '../middleware/verifyToken.js';
+import { writeLimiter } from '../middleware/rateLimiter.js';
 import * as conceptController from '../controllers/conceptController.js';
 
 const router = express.Router();
 
 export const ROUTE_MANIFEST = [
   { method: 'get', path: '/' },
+  { method: 'post', path: '/' },
 ];
 
 router.use(verifyToken);
@@ -21,11 +23,11 @@ router.use(verifyToken);
  * @swagger
  * /concepts:
  *   get:
- *     summary: List concepts for a subject resolved via subject aliases (teacher or student)
+ *     summary: List concepts for a subject, level, and caller's school (teacher or student)
  *     description: >
- *       Resolves free-text class subjects through `subject_aliases` (cached in memory for 5 minutes)
- *       and returns concepts ordered by parent then name. Unknown subjects return HTTP 200 with
- *       `subject: null` and `concepts: []`.
+ *       Resolves known free-text class subjects through `subject_aliases` and returns shared concepts
+ *       plus concepts scoped to the caller's school, filtered by optional `class_level`.
+ *       Unseeded subjects return their own label and an empty list.
  *       Rate limiter: global `generalLimiter` only.
  *     tags: [Concepts]
  *     security:
@@ -38,6 +40,12 @@ router.use(verifyToken);
  *           type: string
  *           maxLength: 100
  *         example: Maths
+ *       - in: query
+ *         name: class_level
+ *         required: false
+ *         schema:
+ *           type: string
+ *           enum: [primary_1, primary_2, primary_3, primary_4, primary_5, primary_6, jhs_1, jhs_2, jhs_3]
  *     responses:
  *       200:
  *         description: Resolved subject (or null if unknown) and ordered concept list.
@@ -85,5 +93,6 @@ router.use(verifyToken);
  *               $ref: '#/components/schemas/ErrorResponse'
  */
 router.get('/', conceptController.listConcepts);
+router.post('/', writeLimiter, conceptController.createConcept);
 
 export default router;

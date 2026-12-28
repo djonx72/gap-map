@@ -16,6 +16,23 @@ function sqlString(value) {
   return `'${String(value).replace(/'/g, "''")}'`;
 }
 
+function sqlClassLevels(gradeBand) {
+  if (typeof gradeBand !== 'string') return 'NULL';
+  const levels = new Set();
+  const pattern = /\b(Primary|JHS)\s*(\d+)(?:\s*[–-]\s*(\d+))?/gi;
+  for (const match of gradeBand.matchAll(pattern)) {
+    const prefix = match[1].toLowerCase() === 'primary' ? 'primary' : 'jhs';
+    const start = Number(match[2]);
+    const end = Number(match[3] || start);
+    const max = prefix === 'primary' ? 6 : 3;
+    for (let level = start; level <= end && level <= max; level += 1) {
+      if (level >= 1) levels.add(`${prefix}_${level}`);
+    }
+  }
+  if (!levels.size) return 'NULL';
+  return `ARRAY[${[...levels].map(sqlString).join(', ')}]`;
+}
+
 function normalizePrereq(prereq, defaultSubject) {
   if (typeof prereq === 'string') {
     return { subject: defaultSubject, name: prereq };
@@ -39,7 +56,7 @@ export function buildConceptSeedSql(data) {
     '-- GENERATED FILE — edit supabase/seeds/concepts.data.json and re-run:',
     '--   node backend/scripts/buildConceptSeed.mjs',
     '--',
-    '-- Prerequisites: Apply supabase/migrations/0009_concepts.sql first.',
+    '-- Prerequisites: Apply supabase/migrations/0009_concepts.sql and 0015_class_levels_and_school_concepts.sql first.',
     '-- Idempotency:   Safe to re-run. Uses ON CONFLICT and name-based lookups',
     '--                (never hard-coded UUIDs).',
     '-- =============================================================================',
@@ -70,17 +87,18 @@ export function buildConceptSeedSql(data) {
 
   const concepts = Array.isArray(data.concepts) ? data.concepts : [];
   if (concepts.length > 0) {
-    lines.push('INSERT INTO public.concepts (subject, name, description, grade_band)');
+    lines.push('INSERT INTO public.concepts (subject, name, description, grade_band, class_levels)');
     lines.push('VALUES');
     concepts.forEach((c, idx) => {
       const suffix = idx === concepts.length - 1 ? '' : ',';
       lines.push(
-        `  (${sqlString(c.subject)}, ${sqlString(c.name)}, ${sqlString(c.description ?? null)}, ${sqlString(c.grade_band ?? null)})${suffix}`
+        `  (${sqlString(c.subject)}, ${sqlString(c.name)}, ${sqlString(c.description ?? null)}, ${sqlString(c.grade_band ?? null)}, ${sqlClassLevels(c.grade_band)})${suffix}`
       );
     });
-    lines.push('ON CONFLICT (subject, name) DO UPDATE');
+    lines.push('ON CONFLICT (subject, name) WHERE school_id IS NULL DO UPDATE');
     lines.push('  SET description = EXCLUDED.description,');
-    lines.push('      grade_band  = EXCLUDED.grade_band;');
+    lines.push('      grade_band  = EXCLUDED.grade_band,');
+    lines.push('      class_levels = EXCLUDED.class_levels;');
     lines.push('');
   }
 
@@ -104,8 +122,10 @@ export function buildConceptSeedSql(data) {
     lines.push('JOIN public.concepts AS parent');
     lines.push('  ON parent.subject = mapping.subject');
     lines.push(' AND parent.name    = mapping.parent_name');
+    lines.push(' AND parent.school_id IS NULL');
     lines.push('WHERE child.subject = mapping.subject');
-    lines.push('  AND child.name    = mapping.child_name;');
+    lines.push('  AND child.name    = mapping.child_name');
+    lines.push('  AND child.school_id IS NULL;');
     lines.push('');
   }
 
@@ -142,9 +162,11 @@ export function buildConceptSeedSql(data) {
     lines.push('JOIN public.concepts AS c');
     lines.push('  ON c.subject = edges.concept_subject');
     lines.push(' AND c.name    = edges.concept_name');
+    lines.push(' AND c.school_id IS NULL');
     lines.push('JOIN public.concepts AS pre');
     lines.push('  ON pre.subject = edges.prereq_subject');
     lines.push(' AND pre.name    = edges.prereq_name');
+    lines.push(' AND pre.school_id IS NULL');
     lines.push('ON CONFLICT (concept_id, prerequisite_id) DO NOTHING;');
     lines.push('');
   }

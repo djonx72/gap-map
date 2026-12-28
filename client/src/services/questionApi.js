@@ -68,3 +68,47 @@ export async function duplicateQuestion({ accessToken, questionId }) {
   })
   return data.question
 }
+
+export async function generateQuestions({
+  accessToken,
+  class_id,
+  concept_id,
+  difficulty,
+  count,
+  types,
+  notes,
+  avoid,
+}) {
+  return apiRequest('/questions/generate', {
+    method: 'POST',
+    accessToken,
+    body: {
+      class_id,
+      concept_id,
+      difficulty,
+      count,
+      types,
+      ...(notes ? { notes } : {}),
+      ...(Array.isArray(avoid) && avoid.length > 0 ? { avoid } : {}),
+    },
+    fallbackError: 'Could not generate questions right now.',
+  })
+}
+
+export async function saveQuestionBatch({
+  accessToken,
+  class_id,
+  questions,
+  quiz_id,
+}) {
+  return apiRequest('/questions/batch', {
+    method: 'POST',
+    accessToken,
+    body: {
+      class_id,
+      questions,
+      ...(quiz_id ? { quiz_id } : {}),
+    },
+    fallbackError: 'Could not save the selected questions right now.',
+  })
+}

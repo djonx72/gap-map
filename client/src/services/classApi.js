@@ -3,11 +3,11 @@
  */
 import { apiRequest } from './apiClient.js'
 
-export async function createClass({ accessToken, name, subject } = {}) {
+export async function createClass({ accessToken, name, subject, class_level } = {}) {
   const data = await apiRequest('/classes', {
     method: 'POST',
     accessToken,
-    body: { name, subject },
+    body: { name, subject, class_level },
     fallbackError: 'An unexpected error occurred while creating the class.',
   })
   return data.class
@@ -46,10 +46,11 @@ export async function joinClass({ accessToken, class_code }) {
   })
 }
 
-export async function updateClass({ accessToken, classId, name, subject }) {
+export async function updateClass({ accessToken, classId, name, subject, class_level }) {
   const body = {}
   if (name !== undefined) body.name = name
   if (subject !== undefined) body.subject = subject
+  if (class_level !== undefined) body.class_level = class_level
   const data = await apiRequest(`/classes/${encodeURIComponent(classId)}`, {
     method: 'PATCH',
     accessToken,

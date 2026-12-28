@@ -50,8 +50,8 @@ export const generateUniqueClassCode = async () => {
   throw err;
 };
 
-export const createClass = async (teacherId, name, subject, schoolId) => {
-  if (!name || !subject || !teacherId || !schoolId) {
+export const createClass = async (teacherId, name, subject, classLevel, schoolId) => {
+  if (!name || !subject || !classLevel || !teacherId || !schoolId) {
     const err = new Error('Validation failed');
     err.statusCode = 400;
     err.publicMessage = 'Missing required fields.';
@@ -67,7 +67,7 @@ export const createClass = async (teacherId, name, subject, schoolId) => {
     const { data, error } = await supabaseAdmin
       .from('classes')
       .insert([
-        { name: trimmedName, subject: trimmedSubject, teacher_id: teacherId, class_code, school_id: schoolId }
+        { name: trimmedName, subject: trimmedSubject, class_level: classLevel, teacher_id: teacherId, class_code, school_id: schoolId }
       ])
       .select()
       .single();
@@ -95,7 +95,7 @@ export const createClass = async (teacherId, name, subject, schoolId) => {
 
 export const getTeacherClasses = async (teacherId) => {
   const { data, error } = await activeClassesQuery(
-    'id, name, subject, teacher_id, class_code, school_id, created_at'
+    'id, name, subject, class_level, teacher_id, class_code, school_id, created_at'
   )
     .eq('teacher_id', teacherId)
     .order('created_at', { ascending: false });
@@ -115,7 +115,7 @@ export const getClassById = async (classId, userId) => {
   // 1. Fetch the active class first (soft-deleted classes return the same 404 as unknown)
   const { data: classData, error: classError } = await getActiveClassById(
     classId,
-    'id, name, subject, teacher_id, class_code, school_id, created_at'
+    'id, name, subject, class_level, teacher_id, class_code, school_id, created_at'
   );
 
   if (classError || !classData) {
@@ -173,7 +173,7 @@ export const findClassByCode = async (code) => {
 
   const { data, error } = await getActiveClassByCode(
     normalizedCode,
-    'id, name, subject, teacher_id, class_code, school_id, created_at'
+    'id, name, subject, class_level, teacher_id, class_code, school_id, created_at'
   );
 
   if (error) {
@@ -217,7 +217,7 @@ export const enrollStudent = async ({ classId, studentId }) => {
 export const getSchoolClasses = async (schoolId, studentId) => {
   // Step A: Query active classes for the given school, selecting specific fields (NO class_code)
   const { data: classesData, error: classesError } = await activeClassesQuery(
-    'id, name, subject, teacher_id, created_at'
+    'id, name, subject, class_level, teacher_id, created_at'
   )
     .eq('school_id', schoolId)
     .order('created_at', { ascending: false });
@@ -278,6 +278,7 @@ export const getSchoolClasses = async (schoolId, studentId) => {
     id: c.id,
     name: c.name,
     subject: c.subject,
+    class_level: c.class_level ?? null,
     teacher_name: teacherMap[c.teacher_id] || 'Unknown Teacher',
     is_enrolled: enrolledClassIds.has(c.id)
   }));
@@ -332,7 +333,7 @@ export const verifyStudentEnrollment = async (classId, studentId) => {
 export const updateClass = async (classId, teacherId, patch) => {
   const { data: existing, error: fetchErr } = await getActiveClassById(
     classId,
-    'id, name, subject, teacher_id, class_code, school_id, created_at'
+    'id, name, subject, class_level, teacher_id, class_code, school_id, created_at'
   );
 
   if (fetchErr) {
@@ -389,16 +390,34 @@ export const updateClass = async (classId, teacherId, patch) => {
     }
   }
 
+  if (patch.class_level !== undefined && patch.class_level !== existing.class_level) {
+    const { data: classQuestions, error: qErr } = await supabaseAdmin
+      .from('questions').select('id').eq('class_id', classId).limit(1);
+    if (qErr) {
+      const err = new Error('Failed to verify class submissions.');
+      err.statusCode = 500;
+      err.publicMessage = 'Failed to update class. Please try again.';
+      throw err;
+    }
+    if (classQuestions?.length) {
+      const err = new Error('Class level cannot change after questions exist.');
+      err.statusCode = 409;
+      err.publicMessage = "The class level can't change once questions have been added.";
+      throw err;
+    }
+  }
+
   const updates = {};
   if (patch.name !== undefined) updates.name = patch.name;
   if (patch.subject !== undefined) updates.subject = patch.subject;
+  if (patch.class_level !== undefined) updates.class_level = patch.class_level;
 
   const { data: updated, error: updateErr } = await supabaseAdmin
     .from('classes')
     .update(updates)
     .eq('id', classId)
     .is('deleted_at', null)
-    .select('id, name, subject, teacher_id, class_code, school_id, created_at')
+    .select('id, name, subject, class_level, teacher_id, class_code, school_id, created_at')
     .single();
 
   if (updateErr) {

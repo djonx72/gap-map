@@ -218,7 +218,7 @@ export function createGuardedProvider(provider, options = {}) {
       return executeGuarded(() => provider.generateJson(systemPrompt, userMessage), opts);
     },
     generateQuestions(input, opts = {}) {
-      return provider.generateQuestions(input, opts);
+      return executeGuarded(() => provider.generateQuestions(input), opts);
     },
     getHealth() {
       return breaker.getHealth();

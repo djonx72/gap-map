@@ -78,25 +78,27 @@ export async function resolveConceptSubject(classSubject) {
 }
 
 /**
- * Returns `{ subject, concepts }` for a free-text subject query.
- * Unknown subjects return `{ subject: null, concepts: [] }`.
+ * Returns `{ subject, concepts }` for a free-text subject query, scoped to
+ * shared concepts and the caller's school, then filtered by class level.
+ * Subjects without a seeded graph return their own label and an empty list.
  * Concepts are ordered by `parent_id` ascending (nulls last), then `name` ascending.
  * Cached in memory for 5 minutes.
  */
-export async function getConceptsForSubject(rawSubject) {
+export async function getConceptsForSubject(rawSubject, { classLevel = null, schoolId = null } = {}) {
   const resolvedSubject = await resolveConceptSubject(rawSubject);
   if (!resolvedSubject) {
     return { subject: null, concepts: [] };
   }
 
-  const cached = getCached(conceptsCache, resolvedSubject);
+  const cacheKey = `${resolvedSubject}|${classLevel || '*'}|${schoolId || 'shared'}`;
+  const cached = getCached(conceptsCache, cacheKey);
   if (cached.hit) {
     return { subject: resolvedSubject, concepts: cached.value };
   }
 
   const { data, error } = await supabaseAdmin
     .from('concepts')
-    .select('id, name, description, parent_id, grade_band')
+    .select('id, name, description, parent_id, grade_band, class_levels, school_id')
     .eq('subject', resolvedSubject)
     .order('parent_id', { ascending: true })
     .order('name', { ascending: true });
@@ -109,8 +111,11 @@ export async function getConceptsForSubject(rawSubject) {
     );
   }
 
-  const concepts = data || [];
-  setCached(conceptsCache, resolvedSubject, concepts);
+  const concepts = (data || []).filter((concept) =>
+    (!concept.school_id || concept.school_id === schoolId) &&
+    (!classLevel || !concept.class_levels || concept.class_levels.includes(classLevel))
+  ).map(({ class_levels: _levels, school_id: _schoolId, ...concept }) => concept);
+  setCached(conceptsCache, cacheKey, concepts);
   return { subject: resolvedSubject, concepts };
 }
 
@@ -124,7 +129,7 @@ export async function getConceptsForSubject(rawSubject) {
  *     objects for each concept in `concepts`)
  * Cached in memory for 5 minutes.
  */
-export async function loadConceptContext(conceptSubject) {
+export async function loadConceptContext(conceptSubject, { classLevel = null, schoolId = null } = {}) {
   if (typeof conceptSubject !== 'string' || !conceptSubject.trim()) {
     return {
       concepts: [],
@@ -133,16 +138,17 @@ export async function loadConceptContext(conceptSubject) {
     };
   }
 
-  const key = conceptSubject.trim();
-  const cached = getCached(contextCache, key);
+  const canonicalSubject = conceptSubject.trim();
+  const cacheKey = `${canonicalSubject}|${classLevel || '*'}|${schoolId || 'shared'}`;
+  const cached = getCached(contextCache, cacheKey);
   if (cached.hit) {
     return cached.value;
   }
 
   const { data: conceptRows, error: conceptsError } = await supabaseAdmin
     .from('concepts')
-    .select('id, subject, name, description, parent_id, grade_band')
-    .eq('subject', key)
+    .select('id, subject, name, description, parent_id, grade_band, class_levels, school_id')
+    .eq('subject', canonicalSubject)
     .order('parent_id', { ascending: true })
     .order('name', { ascending: true });
 
@@ -154,7 +160,10 @@ export async function loadConceptContext(conceptSubject) {
     );
   }
 
-  const concepts = conceptRows || [];
+  const concepts = (conceptRows || []).filter((concept) =>
+    (!concept.school_id || concept.school_id === schoolId) &&
+    (!classLevel || !concept.class_levels || concept.class_levels.includes(classLevel))
+  );
   const byId = new Map();
   const prerequisitesById = new Map();
 
@@ -165,7 +174,7 @@ export async function loadConceptContext(conceptSubject) {
 
   if (concepts.length === 0) {
     const empty = { concepts, byId, prerequisitesById };
-    setCached(contextCache, key, empty);
+    setCached(contextCache, cacheKey, empty);
     return empty;
   }
 
@@ -195,7 +204,7 @@ export async function loadConceptContext(conceptSubject) {
   if (missingPrereqIds.length > 0) {
     const { data: crossRows, error: crossError } = await supabaseAdmin
       .from('concepts')
-      .select('id, subject, name, description, parent_id, grade_band')
+      .select('id, subject, name, description, parent_id, grade_band, class_levels, school_id')
       .in('id', missingPrereqIds);
 
     if (crossError) {
@@ -207,7 +216,7 @@ export async function loadConceptContext(conceptSubject) {
     }
 
     for (const c of crossRows || []) {
-      byId.set(c.id, c);
+      if (!c.school_id || c.school_id === schoolId) byId.set(c.id, c);
     }
   }
 
@@ -227,6 +236,46 @@ export async function loadConceptContext(conceptSubject) {
   }
 
   const context = { concepts, byId, prerequisitesById };
-  setCached(contextCache, key, context);
+  setCached(contextCache, cacheKey, context);
   return context;
+}
+
+export async function createSchoolConcept({ subject, classLevel, schoolId, createdBy, name }) {
+  const cleanName = typeof name === 'string' ? name.replace(/\s+/g, ' ').trim() : '';
+  if (!cleanName || cleanName.length > 120) {
+    const err = new Error('Concept name must be between 1 and 120 characters.');
+    err.statusCode = 400;
+    err.publicMessage = err.message;
+    throw err;
+  }
+  if (!schoolId) {
+    const err = new Error('A school is required to add a school concept.');
+    err.statusCode = 400;
+    err.publicMessage = 'Your account must be linked to a school to add concepts.';
+    throw err;
+  }
+
+  const { data, error } = await supabaseAdmin
+    .from('concepts')
+    .insert({
+      subject,
+      name: cleanName,
+      class_levels: classLevel ? [classLevel] : null,
+      school_id: schoolId,
+      created_by: createdBy,
+    })
+    .select('id, name, description, parent_id, grade_band, class_levels, school_id')
+    .single();
+
+  if (error) {
+    if (error.code === '23505') {
+      const err = new Error('A concept with this name already exists for this subject in your school.');
+      err.statusCode = 409;
+      err.publicMessage = err.message;
+      throw err;
+    }
+    throw dbError('createSchoolConcept', error.message, 'Unable to add this concept right now. Please try again.');
+  }
+  clearConceptCache();
+  return data;
 }

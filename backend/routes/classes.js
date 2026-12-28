@@ -124,7 +124,7 @@ router.post('/join', writeLimiter, classController.joinClass);
  *         application/json:
  *           schema:
  *             type: object
- *             required: [name, subject]
+ *             required: [name, subject, class_level]
  *             properties:
  *               name:
  *                 type: string
@@ -134,6 +134,9 @@ router.post('/join', writeLimiter, classController.joinClass);
  *                 type: string
  *                 maxLength: 200
  *                 example: Mathematics
+ *               class_level:
+ *                 type: string
+ *                 enum: [primary_1, primary_2, primary_3, primary_4, primary_5, primary_6, jhs_1, jhs_2, jhs_3]
  *     responses:
  *       201:
  *         description: Class created successfully.
@@ -323,10 +326,10 @@ router.get('/', classController.listClasses);
  *             schema:
  *               $ref: '#/components/schemas/ErrorResponse'
  *   patch:
- *     summary: Update an active class's name and/or subject (owning teacher only)
+ *     summary: Update an active class's name, subject, or level (owning teacher only)
  *     description: >
- *       Updates `name` and/or `subject` using the creation validators. Subject changes are rejected
- *       with 409 once any submission exists for the class.
+ *       Updates `name`, `subject`, and/or `class_level` using the creation validators. Subject and level
+ *       changes are rejected with 409 once any submission exists for the class.
  *       Rate limiter: `writeLimiter` (30 req / 15 min / user ID) plus global `generalLimiter`.
  *     tags: [Classes]
  *     security:
@@ -351,6 +354,9 @@ router.get('/', classController.listClasses);
  *               subject:
  *                 type: string
  *                 maxLength: 200
+ *               class_level:
+ *                 type: string
+ *                 enum: [primary_1, primary_2, primary_3, primary_4, primary_5, primary_6, jhs_1, jhs_2, jhs_3]
  *     responses:
  *       200:
  *         description: Class updated successfully.

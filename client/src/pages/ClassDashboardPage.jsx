@@ -12,6 +12,7 @@ import StatusChip from '../components/dashboard/StatusChip.jsx'
 import EmptyState from '../components/dashboard/EmptyState.jsx'
 import EditClassModal from '../components/dashboard/EditClassModal.jsx'
 import EditQuestionModal from '../components/dashboard/EditQuestionModal.jsx'
+import GenerateQuestionsModal from '../components/dashboard/GenerateQuestionsModal.jsx'
 import BackLink from '../components/common/BackLink.jsx'
 import Button from '../components/common/Button.jsx'
 import ConfirmDialog from '../components/common/ConfirmDialog.jsx'
@@ -89,6 +90,7 @@ export default function ClassDashboardPage() {
   const { toast } = useToast()
 
   const [activeTab, setActiveTab] = useState('work')
+  const [showGenerateModal, setShowGenerateModal] = useState(false)
 
   const loadClass = useCallback(() => getClassById({ classId: id }), [id])
   const loadQuizzes = useCallback(() => listQuizzes({ classId: id }), [id])
@@ -583,13 +585,20 @@ export default function ClassDashboardPage() {
             <h2 className="font-display text-xl font-semibold text-ink">
               Question bank
             </h2>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 flex-wrap">
               <Button
                 variant="secondary"
                 onClick={() => navigate(`/class/${id}/insights`)}
                 className="py-2 px-4 text-xs"
               >
                 View insights
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => setShowGenerateModal(true)}
+                className="py-2 px-4 text-xs"
+              >
+                Generate with AI
               </Button>
               <Button
                 onClick={() => navigate(`/class/${id}/create-question`)}
@@ -695,9 +704,23 @@ export default function ClassDashboardPage() {
         open={Boolean(editingQuestion)}
         question={editingQuestion}
         classSubject={classData?.subject}
+        classLevel={classData?.class_level}
         onSave={handleSaveQuestion}
         onDuplicateInstead={handleDuplicateQuestion}
         onClose={() => setEditingQuestion(null)}
+      />
+
+      <GenerateQuestionsModal
+        open={showGenerateModal}
+        onClose={() => setShowGenerateModal(false)}
+        classId={id}
+        classSubject={classData?.subject}
+        classLevel={classData?.class_level}
+        draftQuizzes={(quizzes || []).filter((q) => q.status === 'draft')}
+        onSaved={() => {
+          reloadQuestions()
+          reloadQuizzes()
+        }}
       />
 
       <ConfirmDialog

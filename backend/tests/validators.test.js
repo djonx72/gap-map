@@ -74,9 +74,9 @@ describe('classValidators', () => {
   });
 
   it('validates createClass and joinClass inputs', () => {
-    expect(validateCreateClassInput({ name: '  JHS 2A ', subject: ' Math ' })).toEqual({
+    expect(validateCreateClassInput({ name: '  JHS 2A ', subject: ' Math ', class_level: 'jhs_2' })).toEqual({
       isValid: true,
-      data: { name: 'JHS 2A', subject: 'Math' },
+      data: { name: 'JHS 2A', subject: 'Math', class_level: 'jhs_2' },
     });
     expect(validateCreateClassInput(null).isValid).toBe(false);
 

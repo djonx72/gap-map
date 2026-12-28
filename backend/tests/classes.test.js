@@ -18,7 +18,7 @@ describe('Classes routes (/classes)', () => {
     const res = await request(app)
       .post('/classes')
       .set('Authorization', `Bearer ${tokenFor(student)}`)
-      .send({ name: 'JHS 1A', subject: 'Maths' });
+      .send({ name: 'JHS 1A', subject: 'Maths', class_level: 'jhs_1' });
 
     expect(res.status).toBe(403);
     expect(db.getTable('classes')).toHaveLength(0);
@@ -32,7 +32,7 @@ describe('Classes routes (/classes)', () => {
     const createRes = await request(app)
       .post('/classes')
       .set('Authorization', `Bearer ${tokenFor(teacherA)}`)
-      .send({ name: 'JHS 2A Maths', subject: 'Mathematics' });
+      .send({ name: 'JHS 2A Maths', subject: 'Mathematics', class_level: 'jhs_2' });
 
     expect(createRes.status).toBe(201);
     expect(createRes.body.class.teacher_id).toBe(teacherA.id);
