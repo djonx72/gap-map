@@ -29,11 +29,21 @@ export async function getQuiz({ accessToken, quizId }) {
   return data.quiz
 }
 
-export async function updateQuiz({ accessToken, quizId, title, due_at, status }) {
+export async function updateQuiz({
+  accessToken,
+  quizId,
+  title,
+  due_at,
+  status,
+  max_attempts,
+  show_correct_after,
+}) {
   const body = {}
   if (title !== undefined) body.title = title
   if (due_at !== undefined) body.due_at = due_at
   if (status !== undefined) body.status = status
+  if (max_attempts !== undefined) body.max_attempts = max_attempts
+  if (show_correct_after !== undefined) body.show_correct_after = show_correct_after
 
   const data = await apiRequest(`/quizzes/${encodeURIComponent(quizId)}`, {
     method: 'PATCH',

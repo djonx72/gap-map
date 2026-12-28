@@ -1,6 +1,6 @@
 import MathText from '../components/math/MathText.jsx'
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import DashboardNav from '../components/dashboard/DashboardNav.jsx'
 import BackLink from '../components/common/BackLink.jsx'
 import Button from '../components/common/Button.jsx'
@@ -13,7 +13,7 @@ import ScoreRing from '../components/motion/ScoreRing.jsx'
 import ProgressBar from '../components/motion/ProgressBar.jsx'
 import Reveal from '../components/motion/Reveal.jsx'
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
-import { getSubmissionStatus, getQuizResults } from '../services/submissionApi.js'
+import { getSubmissionStatus, getQuizResults, getQuizAttempts } from '../services/submissionApi.js'
 
 const FAST_POLL_MS = 2000
 const DELAYED_POLL_MS = 5000
@@ -49,13 +49,27 @@ function getRingColor(pct) {
   return 'brick'
 }
 
+function parseAttemptParam(value) {
+  if (!value) return undefined
+  const n = Number(value)
+  if (!Number.isInteger(n) || n < 1 || n > 10) return undefined
+  return n
+}
+
+function formatAttemptScore(score) {
+  return score === null || score === undefined ? '—' : `${score}%`
+}
+
 export default function QuizResults() {
   useDocumentTitle('Quiz results')
   const { classId, quizId } = useParams()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const selectedAttempt = parseAttemptParam(searchParams.get('attempt'))
 
   const [phase, setPhase] = useState('checking') // 'checking' | 'polling' | 'timeout' | 'loading-results' | 'ready' | 'empty' | 'error'
   const [statusData, setStatusData] = useState(null)
+  const [attempts, setAttempts] = useState([])
   const [isDelayed, setIsDelayed] = useState(false)
   const [results, setResults] = useState([])
   const [error, setError] = useState(null)
@@ -65,6 +79,20 @@ export default function QuizResults() {
   const startedAtRef = useRef(Date.now())
   const lastAnnouncedAtRef = useRef(0)
   const lastAnnouncedCountRef = useRef(-1)
+
+  const activeAttempt =
+    selectedAttempt ??
+    statusData?.attempt_number ??
+    (attempts.length > 0 ? attempts[attempts.length - 1].attempt_number : undefined)
+
+  const handleSelectAttempt = useCallback(
+    (num) => {
+      const next = new URLSearchParams(searchParams)
+      next.set('attempt', String(num))
+      setSearchParams(next, { replace: true })
+    },
+    [searchParams, setSearchParams]
+  )
 
   const retry = useCallback(() => {
     setError(null)
@@ -78,13 +106,35 @@ export default function QuizResults() {
 
   useEffect(() => {
     let cancelled = false
+    Promise.resolve()
+      .then(() => getQuizAttempts({ quizId }))
+      .then((list) => {
+        if (!cancelled && Array.isArray(list)) {
+          setAttempts(list)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAttempts([])
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [quizId, retryToken, phase === 'ready']) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    let cancelled = false
     let timerId = null
     startedAtRef.current = Date.now()
 
     async function loadFinalResults() {
       setPhase('loading-results')
       try {
-        const items = await getQuizResults({ quizId })
+        const items = await getQuizResults({
+          quizId,
+          ...(selectedAttempt !== undefined ? { attempt: selectedAttempt } : {}),
+        })
         if (cancelled) return
         const safeItems = Array.isArray(items) ? items : []
         setResults(safeItems)
@@ -98,7 +148,10 @@ export default function QuizResults() {
 
     async function poll() {
       try {
-        const status = await getSubmissionStatus({ quizId })
+        const status = await getSubmissionStatus({
+          quizId,
+          ...(selectedAttempt !== undefined ? { attempt: selectedAttempt } : {}),
+        })
         if (cancelled) return
         setStatusData(status)
 
@@ -153,7 +206,7 @@ export default function QuizResults() {
       cancelled = true
       if (timerId) clearTimeout(timerId)
     }
-  }, [quizId, retryToken])
+  }, [quizId, selectedAttempt, retryToken])
 
   if (phase === 'checking' || phase === 'loading-results') {
     return (
@@ -312,6 +365,37 @@ export default function QuizResults() {
           Back to class
         </BackLink>
 
+        {/* Attempt switcher & score comparison */}
+        {attempts.length > 1 && (
+          <div className="mb-8 p-4 rounded-xl border border-border bg-surface flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Switch attempt">
+              {attempts.map((a) => {
+                const isActive = a.attempt_number === activeAttempt
+                return (
+                  <button
+                    key={a.attempt_number}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => handleSelectAttempt(a.attempt_number)}
+                    className={`press px-3 py-1.5 rounded-full text-xs font-medium border transition-colors duration-150 cursor-pointer tabular-nums ${
+                      isActive
+                        ? 'bg-ink border-ink text-white'
+                        : 'bg-paper border-border-input text-charcoal hover:border-ink'
+                    }`}
+                  >
+                    Attempt {a.attempt_number} ({formatAttemptScore(a.score)})
+                  </button>
+                )
+              })}
+            </div>
+            <p className="text-xs text-slate tabular-nums">
+              {attempts
+                .map((a) => `Attempt ${a.attempt_number}: ${formatAttemptScore(a.score)}`)
+                .join(' → ')}
+            </p>
+          </div>
+        )}
+
         {/* Score Summary with ScoreRing */}
         <div className="text-center mb-12 flex flex-col items-center">
           {summary.percentage !== null ? (
@@ -467,6 +551,25 @@ export default function QuizResults() {
                         <MathText>{getSuggestedNextStep(result)}</MathText>
                       </p>
                     </div>
+                  </div>
+                )}
+
+                {/* Revealed correct answer / question explanation (only when backend allows it) */}
+                {(result.correct_answer || result.question_explanation) && (
+                  <div className="mt-4 rounded-lg p-4 border border-border bg-paper flex flex-col gap-2">
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-slate">
+                      Correct answer
+                    </h4>
+                    {result.correct_answer && (
+                      <p className="text-sm font-semibold text-ink">
+                        <MathText>{result.correct_answer}</MathText>
+                      </p>
+                    )}
+                    {result.question_explanation && (
+                      <p className="text-sm leading-relaxed text-charcoal">
+                        <MathText>{result.question_explanation}</MathText>
+                      </p>
+                    )}
                   </div>
                 )}
               </div>

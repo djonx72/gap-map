@@ -3,11 +3,12 @@
  */
 import { apiRequest } from './apiClient.js'
 
-function buildQuery({ key, quizId, groupBy } = {}) {
+function buildQuery({ key, quizId, groupBy, attempt } = {}) {
   const params = []
   if (key) params.push(`key=${encodeURIComponent(key)}`)
   if (quizId) params.push(`quizId=${encodeURIComponent(quizId)}`)
   if (groupBy) params.push(`groupBy=${encodeURIComponent(groupBy)}`)
+  if (attempt && attempt !== 'latest') params.push(`attempt=${encodeURIComponent(attempt)}`)
   return params.length > 0 ? `?${params.join('&')}` : ''
 }
 
@@ -18,32 +19,32 @@ export async function getRoster({ accessToken, classId }) {
   })
 }
 
-export async function getDashboard({ accessToken, classId, quizId, groupBy }) {
-  const qs = buildQuery({ quizId, groupBy })
+export async function getDashboard({ accessToken, classId, quizId, groupBy, attempt }) {
+  const qs = buildQuery({ quizId, groupBy, attempt })
   return apiRequest(`/insights/${encodeURIComponent(classId)}/dashboard${qs}`, {
     accessToken,
     fallbackError: 'Could not load class insights.',
   })
 }
 
-export async function getOverview({ accessToken, classId, quizId, groupBy }) {
-  const qs = buildQuery({ quizId, groupBy })
+export async function getOverview({ accessToken, classId, quizId, groupBy, attempt }) {
+  const qs = buildQuery({ quizId, groupBy, attempt })
   return apiRequest(`/insights/${encodeURIComponent(classId)}/overview${qs}`, {
     accessToken,
     fallbackError: 'Could not load class overview.',
   })
 }
 
-export async function getHeatmap({ accessToken, classId, quizId, groupBy }) {
-  const qs = buildQuery({ quizId, groupBy })
+export async function getHeatmap({ accessToken, classId, quizId, groupBy, attempt }) {
+  const qs = buildQuery({ quizId, groupBy, attempt })
   return apiRequest(`/insights/${encodeURIComponent(classId)}/heatmap${qs}`, {
     accessToken,
     fallbackError: 'Could not load the topic mastery heatmap.',
   })
 }
 
-export async function getStudentDetail({ accessToken, classId, studentId, quizId, groupBy }) {
-  const qs = buildQuery({ quizId, groupBy })
+export async function getStudentDetail({ accessToken, classId, studentId, quizId, groupBy, attempt }) {
+  const qs = buildQuery({ quizId, groupBy, attempt })
   return apiRequest(
     `/insights/${encodeURIComponent(classId)}/students/${encodeURIComponent(studentId)}${qs}`,
     {
@@ -53,8 +54,8 @@ export async function getStudentDetail({ accessToken, classId, studentId, quizId
   )
 }
 
-export async function getTopicDetail({ accessToken, classId, key, quizId, groupBy }) {
-  const qs = buildQuery({ key, quizId, groupBy })
+export async function getTopicDetail({ accessToken, classId, key, quizId, groupBy, attempt }) {
+  const qs = buildQuery({ key, quizId, groupBy, attempt })
   return apiRequest(
     `/insights/${encodeURIComponent(classId)}/topic${qs}`,
     {
@@ -64,16 +65,16 @@ export async function getTopicDetail({ accessToken, classId, key, quizId, groupB
   )
 }
 
-export async function getLatestReport({ accessToken, classId, quizId, groupBy }) {
-  const qs = buildQuery({ quizId, groupBy })
+export async function getLatestReport({ accessToken, classId, quizId, groupBy, attempt }) {
+  const qs = buildQuery({ quizId, groupBy, attempt })
   return apiRequest(`/insights/${encodeURIComponent(classId)}/report${qs}`, {
     accessToken,
     fallbackError: 'Could not load the saved class report.',
   })
 }
 
-export async function generateReport({ accessToken, classId, quizId, groupBy }) {
-  const qs = buildQuery({ quizId, groupBy })
+export async function generateReport({ accessToken, classId, quizId, groupBy, attempt }) {
+  const qs = buildQuery({ quizId, groupBy, attempt })
   return apiRequest(`/insights/${encodeURIComponent(classId)}/report${qs}`, {
     method: 'POST',
     accessToken,

@@ -34,6 +34,8 @@ const GROUP_OPTIONS = [
   { id: 'concept', label: 'Concepts' },
 ]
 
+const VALID_ATTEMPTS = new Set(['latest', 'first', 'best'])
+
 function formatAttentionReasons(student) {
   const parts = []
   const reasons = Array.isArray(student?.reasons) ? student.reasons : []
@@ -63,14 +65,16 @@ export default function ClassInsightsPage() {
 
   const quizId = (searchParams.get('quizId') ?? '').trim()
   const groupBy = searchParams.get('groupBy') === 'concept' ? 'concept' : 'topic'
+  const rawAttempt = (searchParams.get('attempt') ?? '').trim()
+  const attempt = VALID_ATTEMPTS.has(rawAttempt) ? rawAttempt : 'latest'
   const focusKey = (searchParams.get('focus') ?? '').trim()
 
   const loadRoster = useCallback(() => getRoster({ classId }), [classId])
   const { data: roster, loading: rosterLoading } = useAsync(loadRoster)
 
   const loadOverview = useCallback(
-    () => getOverview({ classId, quizId: quizId || undefined, groupBy }),
-    [classId, quizId, groupBy]
+    () => getOverview({ classId, quizId: quizId || undefined, groupBy, attempt }),
+    [classId, quizId, groupBy, attempt]
   )
   const {
     data: overview,
@@ -80,8 +84,8 @@ export default function ClassInsightsPage() {
   } = useAsync(loadOverview)
 
   const loadHeatmap = useCallback(
-    () => getHeatmap({ classId, quizId: quizId || undefined, groupBy }),
-    [classId, quizId, groupBy]
+    () => getHeatmap({ classId, quizId: quizId || undefined, groupBy, attempt }),
+    [classId, quizId, groupBy, attempt]
   )
   const {
     data: heatmap,
@@ -102,7 +106,7 @@ export default function ClassInsightsPage() {
     }
 
     let cancelled = false
-    getHeatmap({ classId, quizId: quizId || undefined, groupBy: 'concept' })
+    getHeatmap({ classId, quizId: quizId || undefined, groupBy: 'concept', attempt })
       .then((res) => {
         if (!cancelled) {
           setHasConceptColumns((res?.topics?.length ?? 0) > 0)
@@ -117,7 +121,7 @@ export default function ClassInsightsPage() {
     return () => {
       cancelled = true
     }
-  }, [classId, quizId, groupBy, heatmap, heatmapLoading])
+  }, [classId, quizId, groupBy, attempt, heatmap, heatmapLoading])
 
   const updateFilterParams = useCallback(
     (patch) => {
@@ -130,6 +134,10 @@ export default function ClassInsightsPage() {
       if ('groupBy' in patch) {
         if (patch.groupBy && patch.groupBy !== 'topic') next.set('groupBy', patch.groupBy)
         else next.delete('groupBy')
+      }
+      if ('attempt' in patch) {
+        if (patch.attempt && patch.attempt !== 'latest') next.set('attempt', patch.attempt)
+        else next.delete('attempt')
       }
       setSearchParams(next, { replace: true })
     },
@@ -151,8 +159,9 @@ export default function ClassInsightsPage() {
         classId: targetClassId,
         quizId: quizId || undefined,
         groupBy,
+        attempt,
       }),
-    [quizId, groupBy]
+    [quizId, groupBy, attempt]
   )
 
   const handleGenerateReport = useCallback(
@@ -161,8 +170,9 @@ export default function ClassInsightsPage() {
         classId: targetClassId,
         quizId: quizId || undefined,
         groupBy,
+        attempt,
       }),
-    [quizId, groupBy]
+    [quizId, groupBy, attempt]
   )
 
   const handleRetryAnalysis = useCallback(
@@ -216,6 +226,23 @@ export default function ClassInsightsPage() {
                 {q.title}
               </option>
             ))}
+          </select>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <label htmlFor="insights-attempt-filter" className="text-xs font-medium text-slate">
+            Attempt:
+          </label>
+          <select
+            id="insights-attempt-filter"
+            aria-label="Filter by attempt mode"
+            value={attempt}
+            onChange={(e) => updateFilterParams({ attempt: e.target.value })}
+            className="px-3 py-1.5 text-xs font-medium rounded-lg border border-border-input bg-surface text-charcoal outline-none focus:border-amber"
+          >
+            <option value="latest">Latest</option>
+            <option value="first">First</option>
+            <option value="best">Best</option>
           </select>
         </div>
 
@@ -409,6 +436,7 @@ export default function ClassInsightsPage() {
           classId={classId}
           quizId={quizId}
           groupBy={groupBy}
+          attempt={attempt}
           onLoadLatest={handleLoadLatestReport}
           onGenerate={handleGenerateReport}
           studentCount={overview?.students_with_submissions ?? overview?.student_count}

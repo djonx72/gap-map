@@ -93,6 +93,17 @@ export default function StudentClassView() {
                   const isCompleted = Boolean(quiz.completed)
                   const isClosed = quiz.status === 'closed'
                   const hasAnyAnswers = (quiz.submitted_count || quiz.answered_count || 0) > 0
+                  const maxAttempts = Number(quiz.max_attempts) || 1
+                  const attemptsUsed = Number(quiz.attempts_used) || (isCompleted ? 1 : 0)
+                  const canRetake =
+                    typeof quiz.can_retake === 'boolean'
+                      ? quiz.can_retake && !isClosed
+                      : !isClosed && isCompleted && attemptsUsed < maxAttempts
+                  const noAttemptsLeft = isCompleted && attemptsUsed >= maxAttempts && !canRetake
+                  const attemptSummary =
+                    maxAttempts > 1 || attemptsUsed > 0
+                      ? `Attempt ${Math.min(attemptsUsed || 1, maxAttempts)} of ${maxAttempts}`
+                      : null
 
                   const row = (
                     <div
@@ -109,11 +120,17 @@ export default function StudentClassView() {
                         </div>
                         <p className="text-sm text-slate tabular-nums">
                           {quiz.answered_count} of {quiz.question_count} answered
+                          {attemptSummary ? ` · ${attemptSummary}` : ''}
                           {dueLabel ? ` · ${dueLabel}` : ''}
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-3 shrink-0">
+                      <div className="flex items-center gap-3 shrink-0 flex-wrap">
+                        {noAttemptsLeft && !isPendingAnalysis && (
+                          <span className="text-xs font-medium text-slate">
+                            No attempts left
+                          </span>
+                        )}
                         {isPendingAnalysis ? (
                           <Button
                             onClick={() => navigate(`/student/class/${classId}/quiz/${quiz.id}/results`)}
@@ -132,13 +149,24 @@ export default function StudentClassView() {
                             </span>
                           </Button>
                         ) : isCompleted ? (
-                          <Button
-                            onClick={() => navigate(`/student/class/${classId}/quiz/${quiz.id}/results`)}
-                            variant="secondary"
-                            className="py-2 px-4 text-xs"
-                          >
-                            View results
-                          </Button>
+                          <>
+                            <Button
+                              onClick={() => navigate(`/student/class/${classId}/quiz/${quiz.id}/results`)}
+                              variant="secondary"
+                              className="py-2 px-4 text-xs"
+                            >
+                              View results
+                            </Button>
+                            {canRetake && (
+                              <Button
+                                onClick={() => navigate(`/student/class/${classId}/quiz/${quiz.id}`)}
+                                variant="primary"
+                                className="py-2 px-4 text-xs"
+                              >
+                                Retake
+                              </Button>
+                            )}
+                          </>
                         ) : !isClosed ? (
                           <Button
                             onClick={() => navigate(`/student/class/${classId}/quiz/${quiz.id}`)}

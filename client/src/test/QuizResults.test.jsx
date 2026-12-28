@@ -2,9 +2,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 
-const { mockGetStatus, mockGetResults } = vi.hoisted(() => ({
+const { mockGetStatus, mockGetResults, mockGetAttempts } = vi.hoisted(() => ({
   mockGetStatus: vi.fn(),
   mockGetResults: vi.fn(),
+  mockGetAttempts: vi.fn(),
 }))
 
 vi.mock('../hooks/useAuth.js', () => ({
@@ -17,6 +18,7 @@ vi.mock('../hooks/useAuth.js', () => ({
 vi.mock('../services/submissionApi.js', () => ({
   getSubmissionStatus: mockGetStatus,
   getQuizResults: mockGetResults,
+  getQuizAttempts: mockGetAttempts,
 }))
 
 import QuizResults from '../pages/QuizResults.jsx'
@@ -35,6 +37,7 @@ function renderResults() {
 describe('QuizResults', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockGetAttempts.mockResolvedValue([])
   })
 
   afterEach(() => {
@@ -324,5 +327,103 @@ describe('QuizResults', () => {
     })
     expect(mockGetStatus).toHaveBeenCalledTimes(3)
     expect(mockGetResults).toHaveBeenCalledTimes(1)
+  })
+
+  it('renders attempt switcher chips with pending score as em-dash and switches attempts via URL', async () => {
+    mockGetAttempts.mockResolvedValue([
+      { attempt_number: 1, submitted_at: '2026-01-01T10:00:00Z', total: 2, analysed: 2, pending: 0, failed: 0, correct: 1, score: 50 },
+      { attempt_number: 2, submitted_at: '2026-01-02T10:00:00Z', total: 2, analysed: 1, pending: 1, failed: 0, correct: 1, score: null },
+    ])
+
+    mockGetStatus.mockResolvedValue({
+      total: 2,
+      submitted: 2,
+      done: 2,
+      failed: 0,
+      pending: 0,
+      completed: true,
+      attempt_number: 2,
+    })
+
+    mockGetResults.mockResolvedValue([
+      {
+        question_id: 'q1',
+        question_text: 'What is 1/2 + 1/2?',
+        question_type: 'short',
+        topic: 'Fractions',
+        student_answer: '1',
+        status: 'done',
+        analysis_available: true,
+        is_correct: true,
+        root_gap: null,
+        explanation: 'Nice!',
+      },
+    ])
+
+    const { getByRole, findByText } = render(
+      <MemoryRouter initialEntries={['/student/class/cls-1/quiz/quiz-1/results']}>
+        <Routes>
+          <Route path="/student/class/:classId/quiz/:quizId/results" element={<QuizResults />} />
+        </Routes>
+      </MemoryRouter>
+    )
+
+    expect(await findByText('Attempt 1: 50% → Attempt 2: —')).toBeInTheDocument()
+    const attempt1Btn = getByRole('button', { name: 'Attempt 1 (50%)' })
+    expect(attempt1Btn).toBeInTheDocument()
+    expect(getByRole('button', { name: 'Attempt 2 (—)' })).toBeInTheDocument()
+
+    // Click Attempt 1 chip to switch
+    await act(async () => {
+      attempt1Btn.click()
+      await Promise.resolve()
+    })
+    expect(mockGetStatus).toHaveBeenCalledWith({ quizId: 'quiz-1', attempt: 1 })
+    expect(mockGetResults).toHaveBeenCalledWith({ quizId: 'quiz-1', attempt: 1 })
+  })
+
+  it('shows revealed correct answer and explanation only when provided by the backend', async () => {
+    mockGetStatus.mockResolvedValueOnce({
+      total: 2,
+      submitted: 2,
+      done: 2,
+      failed: 0,
+      pending: 0,
+      completed: true,
+    })
+
+    mockGetResults.mockResolvedValueOnce([
+      {
+        question_id: 'q1',
+        question_text: 'Solve x + 2 = 5',
+        question_type: 'short',
+        topic: 'Algebra',
+        student_answer: '2',
+        status: 'done',
+        analysis_available: true,
+        is_correct: false,
+        root_gap: 'Inverse operations',
+        explanation: 'Subtract 2 from both sides.',
+        correct_answer: '3',
+        question_explanation: 'x = 5 - 2 = 3.',
+      },
+      {
+        question_id: 'q2',
+        question_text: 'What is 3 + 4?',
+        question_type: 'short',
+        topic: 'Arithmetic',
+        student_answer: '7',
+        status: 'done',
+        analysis_available: true,
+        is_correct: true,
+        root_gap: null,
+        explanation: 'Good job!',
+      },
+    ])
+
+    renderResults()
+
+    expect(await screen.findByText('x = 5 - 2 = 3.')).toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { name: 'Correct answer' })).toHaveLength(1)
   })
 })

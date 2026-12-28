@@ -53,13 +53,16 @@ export default function QuizPage() {
   const reduced = useReducedMotion()
 
   const loadQuiz = useCallback(() => takeQuiz({ quizId }), [quizId])
-  const { data: quizData, loading, error, reload: fetchQuiz } = useAsync(loadQuiz)
+  const { data: quizData, loading, error, status: loadStatus, reload: fetchQuiz } = useAsync(loadQuiz)
 
   const quiz = quizData?.quiz || null
+  const attemptNumber = quizData?.attempt_number ?? 1
+  const maxAttempts = quizData?.max_attempts ?? 1
   const questions = useMemo(() => quizData?.questions || [], [quizData])
   useDocumentTitle(quiz?.title ? `${quiz.title} · Quiz` : 'Take quiz')
 
   const [submitError, setSubmitError] = useState(null)
+  const [submitConflict, setSubmitConflict] = useState(false)
   const [currentIndex, setCurrentIndex] = useState(0)
   const [direction, setDirection] = useState('initial') // 'initial' | 'forward' | 'back'
   const [answers, setAnswers] = useState(() => readDraft(quizId))
@@ -112,22 +115,34 @@ export default function QuizPage() {
     async (finalAnswersMap) => {
       setIsSubmitting(true)
       setSubmitError(null)
+      setSubmitConflict(false)
       try {
         const finalAnswersArray = Object.entries(finalAnswersMap).map(([qId, aContent]) => ({
           question_id: qId,
           answer_content: aContent,
         }))
 
-        await submitQuiz({ quiz_id: quizId, answers: finalAnswersArray })
+        await submitQuiz({
+          quiz_id: quizId,
+          answers: finalAnswersArray,
+          attempt_number: attemptNumber,
+        })
         clearDraft(quizId)
 
-        navigate(`/student/class/${classId}/quiz/${quizId}/results`)
+        navigate(`/student/class/${classId}/quiz/${quizId}/results?attempt=${attemptNumber}`)
       } catch (err) {
-        setSubmitError(err.message || 'Failed to submit quiz.')
+        if (err?.status === 409) {
+          setSubmitConflict(true)
+          setSubmitError(
+            err.message || 'This attempt is no longer available. Return to your class to check your attempts.'
+          )
+        } else {
+          setSubmitError(err.message || 'Failed to submit quiz.')
+        }
         setIsSubmitting(false)
       }
     },
-    [classId, quizId, navigate]
+    [classId, quizId, attemptNumber, navigate]
   )
 
   const handlePrevious = useCallback(() => {
@@ -207,13 +222,22 @@ export default function QuizPage() {
   }
 
   if (error) {
+    const isConflict = loadStatus === 409
     return (
       <div className="min-h-screen flex flex-col bg-paper">
         <DashboardNav />
         <main className="flex-1 w-full max-w-3xl mx-auto px-6 py-10 flex flex-col items-start gap-4">
           <BackLink to={`/student/class/${classId}`}>Back to class</BackLink>
-          <ErrorBanner className="w-full">{error}</ErrorBanner>
-          <Button onClick={fetchQuiz} variant="secondary">Try again</Button>
+          <ErrorBanner className="w-full">
+            {isConflict ? error || 'No attempts left for this quiz.' : error}
+          </ErrorBanner>
+          {isConflict ? (
+            <Button onClick={() => navigate(`/student/class/${classId}`)} variant="primary">
+              Return to class
+            </Button>
+          ) : (
+            <Button onClick={fetchQuiz} variant="secondary">Try again</Button>
+          )}
         </main>
       </div>
     )
@@ -373,6 +397,7 @@ export default function QuizPage() {
               </span>
             )}
             <span className="text-sm font-medium text-slate tabular-nums">
+              {maxAttempts > 1 ? `Attempt ${attemptNumber} of ${maxAttempts} · ` : ''}
               Question {currentIndex + 1} of {questions.length}
             </span>
           </div>
@@ -416,8 +441,11 @@ export default function QuizPage() {
                 </p>
               )}
               {submitError && (
-                <div className="mt-4">
-                  <ErrorBanner>{submitError}</ErrorBanner>
+                <div className="mt-4 flex flex-col items-start gap-3">
+                  <ErrorBanner className="w-full">{submitError}</ErrorBanner>
+                  {submitConflict && (
+                    <BackLink to={`/student/class/${classId}`}>Back to class</BackLink>
+                  )}
                 </div>
               )}
             </div>

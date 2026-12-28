@@ -60,6 +60,8 @@ export default function QuizEditorPage() {
 
   const [title, setTitle] = useState('')
   const [dueDate, setDueDate] = useState('')
+  const [maxAttempts, setMaxAttempts] = useState(1)
+  const [showCorrectAfter, setShowCorrectAfter] = useState('closed')
   const [savingMeta, setSavingMeta] = useState(false)
   const [updatingStatus, setUpdatingStatus] = useState(false)
   const [busyQuestionId, setBusyQuestionId] = useState(null)
@@ -74,6 +76,8 @@ export default function QuizEditorPage() {
     if (quiz) {
       setTitle(quiz.title || '')
       setDueDate(toDateInputValue(quiz.due_at))
+      setMaxAttempts(Number(quiz.max_attempts) || 1)
+      setShowCorrectAfter(quiz.show_correct_after || 'closed')
     }
   }, [quiz])
 
@@ -110,7 +114,14 @@ export default function QuizEditorPage() {
     setSavedNotice(false)
     try {
       const dueIso = dueDate ? new Date(dueDate).toISOString() : null
-      await updateQuiz({ quizId, title: trimmed, due_at: dueIso })
+      const parsedAttempts = Math.min(10, Math.max(1, Math.round(Number(maxAttempts) || 1)))
+      await updateQuiz({
+        quizId,
+        title: trimmed,
+        due_at: dueIso,
+        max_attempts: parsedAttempts,
+        show_correct_after: showCorrectAfter,
+      })
       await reloadQuiz()
       setSavedNotice(true)
       toast.success('Quiz details saved')
@@ -256,38 +267,92 @@ export default function QuizEditorPage() {
 
               {actionError && <ErrorBanner>{actionError}</ErrorBanner>}
 
-              <form onSubmit={handleSaveMeta} className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
-                <div className="flex flex-col gap-1.5 sm:col-span-1">
-                  <label htmlFor="edit-quiz-title" className="text-xs font-medium text-charcoal">
-                    Title
-                  </label>
-                  <input
-                    id="edit-quiz-title"
-                    type="text"
-                    maxLength={150}
-                    value={title}
-                    onChange={(e) => {
-                      setTitle(e.target.value)
-                      setSavedNotice(false)
-                    }}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-border-input bg-white text-sm text-charcoal focus:outline-none focus:ring-2 focus:ring-ink"
-                  />
+              <form onSubmit={handleSaveMeta} className="flex flex-col gap-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="edit-quiz-title" className="text-xs font-medium text-charcoal">
+                      Title
+                    </label>
+                    <input
+                      id="edit-quiz-title"
+                      type="text"
+                      maxLength={150}
+                      value={title}
+                      onChange={(e) => {
+                        setTitle(e.target.value)
+                        setSavedNotice(false)
+                      }}
+                      className="w-full px-3.5 py-2.5 rounded-lg border border-border-input bg-white text-sm text-charcoal focus:outline-none focus:ring-2 focus:ring-ink"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="edit-quiz-due" className="text-xs font-medium text-charcoal">
+                      Due date (optional)
+                    </label>
+                    <input
+                      id="edit-quiz-due"
+                      type="date"
+                      value={dueDate}
+                      onChange={(e) => {
+                        setDueDate(e.target.value)
+                        setSavedNotice(false)
+                      }}
+                      className="w-full px-3.5 py-2.5 rounded-lg border border-border-input bg-white text-sm text-charcoal focus:outline-none focus:ring-2 focus:ring-ink"
+                    />
+                  </div>
                 </div>
 
-                <div className="flex flex-col gap-1.5 sm:col-span-1">
-                  <label htmlFor="edit-quiz-due" className="text-xs font-medium text-charcoal">
-                    Due date (optional)
-                  </label>
-                  <input
-                    id="edit-quiz-due"
-                    type="date"
-                    value={dueDate}
-                    onChange={(e) => {
-                      setDueDate(e.target.value)
-                      setSavedNotice(false)
-                    }}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-border-input bg-white text-sm text-charcoal focus:outline-none focus:ring-2 focus:ring-ink"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="edit-quiz-max-attempts" className="text-xs font-medium text-charcoal">
+                      Attempts allowed
+                    </label>
+                    <select
+                      id="edit-quiz-max-attempts"
+                      value={maxAttempts}
+                      onChange={(e) => {
+                        setMaxAttempts(Number(e.target.value))
+                        setSavedNotice(false)
+                      }}
+                      className="w-full px-3.5 py-2.5 rounded-lg border border-border-input bg-white text-sm text-charcoal focus:outline-none focus:ring-2 focus:ring-ink tabular-nums"
+                    >
+                      {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+                        <option key={n} value={n}>
+                          {n} {n === 1 ? 'attempt' : 'attempts'}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-xs text-slate">
+                      How many times a student can take this quiz (1–10).
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="edit-quiz-show-correct" className="text-xs font-medium text-charcoal">
+                      Show correct answers
+                    </label>
+                    <select
+                      id="edit-quiz-show-correct"
+                      value={showCorrectAfter}
+                      onChange={(e) => {
+                        setShowCorrectAfter(e.target.value)
+                        setSavedNotice(false)
+                      }}
+                      className="w-full px-3.5 py-2.5 rounded-lg border border-border-input bg-white text-sm text-charcoal focus:outline-none focus:ring-2 focus:ring-ink"
+                    >
+                      <option value="never">Never</option>
+                      <option value="submitted">After a student has used all attempts</option>
+                      <option value="closed">When I close the quiz</option>
+                    </select>
+                    <p className="text-xs text-slate">
+                      {showCorrectAfter === 'never'
+                        ? 'Correct answers and explanations are never shown to students.'
+                        : showCorrectAfter === 'submitted'
+                          ? 'Revealed in a student’s results once they have no attempts left.'
+                          : 'Revealed in students’ results only after you close the quiz.'}
+                    </p>
+                  </div>
                 </div>
 
                 <div className="flex items-center gap-3">
