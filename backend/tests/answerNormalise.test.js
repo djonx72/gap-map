@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normaliseAnswer, answersMatch, parseRational } from '../lib/answerNormalise.js';
+import { normaliseAnswer, answersMatch, answersEquivalent, parseRational } from '../lib/answerNormalise.js';
 
 describe('answerNormalise', () => {
   it('equates decimals, fractions, reduced fractions, and LaTeX fractions', () => {
@@ -22,5 +22,15 @@ describe('answerNormalise', () => {
     expect(normaliseAnswer('  $x = 4$ ')).toBe('x=4');
     expect(answersMatch('Photosynthesis', 'photosynthesis')).toBe(true);
     expect(answersMatch('x = 7', '$x=7$')).toBe(true);
+  });
+
+  it('answersEquivalent handles rational equivalence, trailing punctuation, minus signs, and leading x =', () => {
+    expect(answersEquivalent('0.5', '1/2')).toBe(true);
+    expect(answersEquivalent('0.5', '\\frac{1}{2}')).toBe(true);
+    expect(answersEquivalent('x = 4.', '4')).toBe(true);
+    expect(answersEquivalent('−0.75', '-3/4')).toBe(true);
+    expect(answersEquivalent('  Photosynthesis! ', 'photosynthesis')).toBe(true);
+    expect(answersEquivalent('y = x + 1', 'x + 1')).toBe(true);
+    expect(answersEquivalent('x = 2', '3')).toBe(false);
   });
 });

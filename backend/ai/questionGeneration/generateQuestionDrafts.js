@@ -41,9 +41,11 @@ function validateMcqDistractors(options, correctAnswer) {
  * Parses and validates raw draft objects returned by the provider.
  * Server assigns `class_id`, `topic`, and `concept_id` (never trusts the model).
  */
-export function validateRawDrafts(rawDrafts, { classId, conceptId, conceptName, allowedTypes }) {
+export function validateRawDrafts(rawDrafts, { classId, conceptId, conceptName, allowedTypes, mode = 'teacher' }) {
   const list = Array.isArray(rawDrafts) ? rawDrafts : [];
-  const allowed = new Set(Array.isArray(allowedTypes) ? allowedTypes : ['mcq', 'short', 'long', 'math']);
+  const defaultTypes = mode === 'pool' ? ['mcq', 'short'] : ['mcq', 'short', 'long', 'math'];
+  const allowed = new Set(Array.isArray(allowedTypes) ? allowedTypes : defaultTypes);
+  const validationClassId = classId || '00000000-0000-0000-0000-000000000000';
 
   const valid = [];
   let dropped = 0;
@@ -61,7 +63,7 @@ export function validateRawDrafts(rawDrafts, { classId, conceptId, conceptName, 
     }
 
     const candidate = {
-      class_id: classId,
+      class_id: validationClassId,
       topic: conceptName,
       type,
       difficulty: raw.difficulty,
@@ -91,6 +93,37 @@ export function validateRawDrafts(rawDrafts, { classId, conceptId, conceptName, 
       }
     }
 
+    let acceptedAnswers = null;
+    if (mode === 'pool') {
+      if (type !== 'mcq' && type !== 'short') {
+        dropped++;
+        continue;
+      }
+      if (result.data.difficulty !== 'easy' && result.data.difficulty !== 'medium') {
+        dropped++;
+        continue;
+      }
+      if (type === 'mcq') {
+        acceptedAnswers = [result.data.correct_answer];
+      } else {
+        const rawAcc = Array.isArray(raw.accepted_answers)
+          ? raw.accepted_answers
+              .map((a) => (typeof a === 'string' ? a.trim() : ''))
+              .filter(Boolean)
+          : [];
+        if (rawAcc.length === 0) {
+          dropped++;
+          continue;
+        }
+        acceptedAnswers = [...new Set([result.data.correct_answer, ...rawAcc])];
+      }
+    }
+
+    const hint =
+      typeof raw.hint === 'string' && raw.hint.trim()
+        ? raw.hint.trim().slice(0, 300)
+        : null;
+
     valid.push({
       draft_id: crypto.randomUUID(),
       type: result.data.type,
@@ -98,7 +131,9 @@ export function validateRawDrafts(rawDrafts, { classId, conceptId, conceptName, 
       content: result.data.content,
       options: result.data.options,
       correct_answer: result.data.correct_answer,
+      accepted_answers: acceptedAnswers,
       explanation: result.data.explanation,
+      hint,
       distractor_notes: distractorNotes,
       concept_id: conceptId,
     });
@@ -113,7 +148,7 @@ export function validateRawDrafts(rawDrafts, { classId, conceptId, conceptName, 
  */
 export async function generateQuestionDrafts(provider, params, opts = {}) {
   const {
-    classId,
+    classId = null,
     schoolId = null,
     subject,
     concept,
@@ -122,6 +157,8 @@ export async function generateQuestionDrafts(provider, params, opts = {}) {
     types,
     notes,
     avoid,
+    mode = 'teacher',
+    feature = 'question_generation',
   } = params;
 
   const rawDrafts = await provider.generateQuestions(
@@ -133,10 +170,11 @@ export async function generateQuestionDrafts(provider, params, opts = {}) {
       types,
       notes,
       avoid,
+      mode,
     },
     {
       priority: 'interactive',
-      feature: 'question_generation',
+      feature,
       classId,
       schoolId,
     }
@@ -147,6 +185,7 @@ export async function generateQuestionDrafts(provider, params, opts = {}) {
     conceptId: concept.id,
     conceptName: concept.name,
     allowedTypes: types,
+    mode,
   });
 
   if (valid.length === 0) {
@@ -170,6 +209,7 @@ export async function generateQuestionDrafts(provider, params, opts = {}) {
       content: d.content,
       options: d.options,
       correct_answer: d.correct_answer,
+      ...(mode === 'pool' ? { accepted_answers: d.accepted_answers, hint: d.hint } : {}),
       explanation: d.explanation,
       concept_id: d.concept_id,
       check: d.check,
