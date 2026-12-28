@@ -93,6 +93,72 @@ router.use(verifyToken);
  *               $ref: '#/components/schemas/ErrorResponse'
  */
 router.get('/', conceptController.listConcepts);
+
+/**
+ * @swagger
+ * /concepts:
+ *   post:
+ *     summary: Create a school-scoped concept
+ *     description: >
+ *       Creates a school-scoped concept for a class owned by the authenticated
+ *       teacher. The route is write-rate-limited.
+ *     tags: [Concepts]
+ *     security:
+ *       - BearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [class_id, name]
+ *             properties:
+ *               class_id:
+ *                 type: string
+ *                 format: uuid
+ *               name:
+ *                 type: string
+ *     responses:
+ *       201:
+ *         description: Concept created.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 concept:
+ *                   $ref: '#/components/schemas/Concept'
+ *       400:
+ *         description: Invalid concept input.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid Bearer token.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: Caller is not an authorized teacher.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Authenticated user profile not found.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Unexpected database error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
 router.post('/', writeLimiter, conceptController.createConcept);
 
 export default router;

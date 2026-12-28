@@ -56,7 +56,7 @@ describe('CreateQuestionPage concept selector', () => {
       expect(mockGetConcepts).toHaveBeenCalledWith({ subject: 'History' })
     })
 
-    expect(screen.queryByLabelText(/Concept/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: /Concept/i })).not.toBeInTheDocument()
   })
 
   it('renders the Concept select grouped by parent with the empty fallback option when concepts exist', async () => {
@@ -75,7 +75,7 @@ describe('CreateQuestionPage concept selector', () => {
 
     renderCreateQuestion()
 
-    const select = await screen.findByLabelText(/Concept/i)
+    const select = await screen.findByRole('combobox', { name: /Concept/i })
     expect(select).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Not sure, let the AI work it out' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Adding and subtracting fractions' })).toBeInTheDocument()
