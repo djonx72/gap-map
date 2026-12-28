@@ -6,6 +6,7 @@ import request from 'supertest';
 import { buildTestApp } from './helpers/buildTestApp.js';
 import {
   normalizeSubjectAlias,
+  canonicalizeUnknownSubject,
   CACHE_TTL_MS,
 } from '../services/conceptService.js';
 import {
@@ -32,6 +33,11 @@ describe('normalizeSubjectAlias (pure)', () => {
     expect(normalizeSubjectAlias(null)).toBe('');
     expect(normalizeSubjectAlias(undefined)).toBe('');
     expect(normalizeSubjectAlias(123)).toBe('');
+  });
+
+  it('canonicalizes unseeded subjects with stable case and spacing', () => {
+    expect(canonicalizeUnknownSubject('  hISTORY   of   GHANA ')).toBe('History Of Ghana');
+    expect(canonicalizeUnknownSubject('')).toBeNull();
   });
 });
 
@@ -69,6 +75,26 @@ describe('conceptService (resolveConceptSubject, caching, loadConceptContext)', 
     vi.advanceTimersByTime(CACHE_TTL_MS + 1000);
     expect(await conceptService.resolveConceptSubject('maths')).toBe('Mathematics');
     expect(db.getCallCount()).toBe(3);
+  });
+
+  it('resolves RME short forms and canonical spellings consistently, regardless of cache order', async () => {
+    const { db } = await buildTestApp();
+    const conceptService = await import('../services/conceptService.js');
+    conceptService.clearConceptCache();
+    db.makeSubjectAlias('rme', 'Religious and Moral Education');
+    db.makeSubjectAlias('religious and moral education', 'Religious and Moral Education');
+    db.resetCallCount();
+
+    expect(await conceptService.resolveConceptSubject(' RME ')).toBe('Religious and Moral Education');
+    expect(await conceptService.resolveConceptSubject('rme')).toBe('Religious and Moral Education');
+    expect(await conceptService.resolveConceptSubject(' RELIGIOUS   AND MORAL EDUCATION ')).toBe('Religious and Moral Education');
+    expect(db.getCallCount()).toBe(2);
+
+    conceptService.clearConceptCache();
+    db.resetCallCount();
+    expect(await conceptService.resolveConceptSubject('hISTORY')).toBe('History');
+    expect(await conceptService.resolveConceptSubject(' History ')).toBe('History');
+    expect(db.getCallCount()).toBe(1);
   });
 
   it('loadConceptContext returns concepts, byId, and prerequisitesById including cross-subject links', async () => {
