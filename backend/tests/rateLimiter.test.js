@@ -17,6 +17,7 @@ vi.mock('../controllers/submissionController.js', () => ({
   submitQuiz: (_req, res) => res.status(200).json({ ok: true }),
   getStatus: (_req, res) => res.status(200).json({ ok: true }),
   getResults: (_req, res) => res.status(200).json({ ok: true }),
+  getAttempts: (_req, res) => res.status(200).json({ ok: true }),
 }));
 
 const { default: submissionRoutes } = await import('../routes/submissions.js');

@@ -259,10 +259,10 @@ describe('Soft-delete foundation (0011_soft_delete)', () => {
         completed: true,
       });
 
-      // Student take excludes q2
+      // Student take returns 409 because hiding q2 made studentPartial's single attempt complete
       const takeRes = await request(app).get(`/quizzes/${publishedQuiz.id}/take`).set('Authorization', pAuth);
-      expect(takeRes.status).toBe(200);
-      expect(takeRes.body.questions.map((q) => q.id)).toEqual([q1.id]);
+      expect(takeRes.status).toBe(409);
+      expect(takeRes.body.error).toBe('No attempts left.');
 
       // Student submit rejects answer for soft-deleted q2 with 404 (no partial processing)
       const submitDeletedQ = await request(app)

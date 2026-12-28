@@ -188,6 +188,10 @@ describe('Submissions routes (/submissions)', () => {
       pending: 0,
       completed: false,
       delayed: false,
+      attempt_number: 1,
+      attempts_used: 0,
+      max_attempts: 1,
+      can_retake: false,
     });
 
     // 1 done, 1 processing (counts as pending), 1 failed, 1 unanswered
@@ -213,9 +217,13 @@ describe('Submissions routes (/submissions)', () => {
       pending: 1,
       completed: false,
       delayed: false,
+      attempt_number: 1,
+      attempts_used: 1,
+      max_attempts: 1,
+      can_retake: false,
     });
 
-    // Mark s2 done -> pending becomes 0 -> completed is true
+    // Mark s2 done -> pending becomes 0, but q4 is still unanswered so completed stays false
     await db.client
       .from('analysis_jobs')
       .update({ status: 'done' })
@@ -232,8 +240,12 @@ describe('Submissions routes (/submissions)', () => {
       done: 2,
       failed: 1,
       pending: 0,
-      completed: true,
+      completed: false,
       delayed: false,
+      attempt_number: 1,
+      attempts_used: 1,
+      max_attempts: 1,
+      can_retake: false,
     });
 
     // Stale pending job (> 60s old) sets delayed: true
@@ -436,6 +448,10 @@ describe('Submissions routes (/submissions)', () => {
       pending: 0,
       completed: true,
       delayed: false,
+      attempt_number: 1,
+      attempts_used: 1,
+      max_attempts: 1,
+      can_retake: false,
     });
 
     // Results contain all 3 locally graded items without teacher_report
