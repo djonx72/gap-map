@@ -112,6 +112,12 @@ router.get('/:classId/roster', insightsController.getClassRoster);
  *         schema:
  *           type: string
  *           enum: [topic, concept]
+ *       - in: query
+ *         name: attempt
+ *         schema:
+ *           type: string
+ *           enum: [latest, first, best]
+ *           default: latest
  *     responses:
  *       200:
  *         description: Combined overview and heatmap payload.
@@ -185,6 +191,12 @@ router.get('/:classId/dashboard', insightsController.getClassDashboard);
  *         schema:
  *           type: string
  *           enum: [topic, concept]
+ *       - in: query
+ *         name: attempt
+ *         schema:
+ *           type: string
+ *           enum: [latest, first, best]
+ *           default: latest
  *     responses:
  *       200:
  *         description: Class overview metrics.
@@ -253,6 +265,12 @@ router.get('/:classId/overview', insightsController.getClassOverview);
  *         schema:
  *           type: string
  *           enum: [topic, concept]
+ *       - in: query
+ *         name: attempt
+ *         schema:
+ *           type: string
+ *           enum: [latest, first, best]
+ *           default: latest
  *     responses:
  *       200:
  *         description: Heatmap columns, student rows, thresholds, and pending count.
@@ -328,6 +346,12 @@ router.get('/:classId/heatmap', insightsController.getClassHeatmap);
  *         schema:
  *           type: string
  *           enum: [topic, concept]
+ *       - in: query
+ *         name: attempt
+ *         schema:
+ *           type: string
+ *           enum: [latest, first, best]
+ *           default: latest
  *     responses:
  *       200:
  *         description: Student summary, topic/concept breakdown, and answer reviews.
@@ -402,6 +426,12 @@ router.get('/:classId/students/:studentId', insightsController.getStudentInsight
  *         schema:
  *           type: string
  *           enum: [topic, concept]
+ *       - in: query
+ *         name: attempt
+ *         schema:
+ *           type: string
+ *           enum: [latest, first, best]
+ *           default: latest
  *     responses:
  *       200:
  *         description: Topic/concept summary, common root gaps, student breakdown, and question stats.
@@ -472,6 +502,12 @@ router.get('/:classId/topic', insightsController.getTopicInsights);
  *         schema:
  *           type: string
  *           enum: [topic, concept]
+ *       - in: query
+ *         name: attempt
+ *         schema:
+ *           type: string
+ *           enum: [latest, first, best]
+ *           default: latest
  *     responses:
  *       200:
  *         description: "Latest saved class report with staleness metadata, or { report: null }."
@@ -535,6 +571,12 @@ router.get('/:classId/topic', insightsController.getTopicInsights);
  *         schema:
  *           type: string
  *           enum: [topic, concept]
+ *       - in: query
+ *         name: attempt
+ *         schema:
+ *           type: string
+ *           enum: [latest, first, best]
+ *           default: latest
  *     responses:
  *       200:
  *         description: Generated and persisted class report (or empty-reason response).

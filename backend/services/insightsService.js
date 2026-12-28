@@ -1,4 +1,5 @@
 import { selectInsightAttempts } from './insightAttempts.js';
+export { selectInsightAttempts as selectAttempts } from './insightAttempts.js';
 import supabaseAdmin from '../lib/supabaseAdmin.js';
 import {
   activeQuestionsQuery,
@@ -469,6 +470,8 @@ export async function loadClassDataset(classId, { quizId = null, attemptMode = '
 
     answers.push({
       submission_id: sub.id,
+      quiz_id: sub.quiz_id ?? null,
+      attempt_number: sub.attempt_number ?? 1,
       question_id: sub.question_id,
       student_id: sub.student_id,
       answer_content: sub.answer_content,
@@ -496,13 +499,20 @@ export async function loadClassDataset(classId, { quizId = null, attemptMode = '
     });
   }
 
-  const quizSubmissions = selectedSubmissions.map((sub) => ({
-    submission_id: sub.id,
-    quiz_id: sub.quiz_id ?? null,
-    question_id: sub.question_id,
-    student_id: sub.student_id,
-    analysed: isUsableAnalysis(analysisBySubmissionId.get(sub.id) || null),
-  }));
+  const quizSubmissions = rawSubmissions.map((sub) => {
+    const rawAnalysis = analysisBySubmissionId.get(sub.id) || null;
+    const analysed = isUsableAnalysis(rawAnalysis);
+    return {
+      submission_id: sub.id,
+      quiz_id: sub.quiz_id ?? null,
+      question_id: sub.question_id,
+      student_id: sub.student_id,
+      attempt_number: sub.attempt_number ?? 1,
+      submitted_at: sub.submitted_at ?? null,
+      analysed,
+      is_correct: analysed ? Boolean(rawAnalysis.is_correct) : null,
+    };
+  });
 
   return {
     class: {
@@ -786,6 +796,7 @@ export async function generateClassReport(
       class_id: classId,
       quiz_id: quizId ?? null,
       group_by: groupBy,
+      attempt_mode: attemptMode,
       content,
       status: narrative.status,
       source_analysed_count: plan.based_on.analysed_answers,
@@ -845,10 +856,11 @@ export async function getLatestClassReport(classId, { quizId = null, groupBy = '
   let query = supabaseAdmin
     .from('class_summaries')
     .select(
-      'id, class_id, quiz_id, group_by, content, status, source_analysed_count, model, generated_by, generated_at'
+      'id, class_id, quiz_id, group_by, attempt_mode, content, status, source_analysed_count, model, generated_by, generated_at'
     )
     .eq('class_id', classId)
-    .eq('group_by', groupBy);
+    .eq('group_by', groupBy)
+    .eq('attempt_mode', attemptMode);
 
   if (quizId) {
     query = query.eq('quiz_id', quizId);
@@ -861,7 +873,7 @@ export async function getLatestClassReport(classId, { quizId = null, groupBy = '
     (_batch, from, to) => query.range(from, to),
     { context: 'insightsService.getLatestClassReport' }
   );
-  const row = summaries.find(item => (item.content?.attempt_mode ?? 'latest') === attemptMode) ?? null;
+  const row = summaries[0] ?? null;
   if (!row) {
     return { report: null };
   }

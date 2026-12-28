@@ -1024,4 +1024,154 @@ describe('Insights routes (/insights)', () => {
       expect(getWhileLimited.body.status).toBe('fallback');
     });
   });
+
+  describe('Attempt-aware insights (?attempt=latest|first|best)', () => {
+    function seedTwoAttemptFixture() {
+      const school = db.makeSchool();
+      const teacher = db.makeTeacher({ school_id: school.id });
+      const student = db.makeStudent({ school_id: school.id, full_name: 'Ama TwoAttempt' });
+      const cls = db.makeClass({ teacher_id: teacher.id, school_id: school.id, subject: 'Mathematics' });
+      db.enrollStudent(cls.id, student.id);
+
+      const q1 = db.makeQuestion({ class_id: cls.id, teacher_id: teacher.id, topic: 'Fractions', type: 'short' });
+      const q2 = db.makeQuestion({ class_id: cls.id, teacher_id: teacher.id, topic: 'Fractions', type: 'short' });
+      const q3 = db.makeQuestion({ class_id: cls.id, teacher_id: teacher.id, topic: 'Algebra', type: 'short' });
+      const quiz = db.makeQuiz({
+        class_id: cls.id,
+        title: 'Multi-attempt Quiz',
+        status: 'published',
+        max_attempts: 3,
+        question_ids: [q1.id, q2.id, q3.id],
+      });
+
+      // Attempt 1: 1/3 correct (q1 correct, q2 wrong, q3 wrong)
+      db.makeSubmissionWithAnalysis({ quiz_id: quiz.id, question_id: q1.id, student_id: student.id, attempt_number: 1, submitted_at: '2026-06-01T10:00:00Z', mode: 'correct' });
+      db.makeSubmissionWithAnalysis({ quiz_id: quiz.id, question_id: q2.id, student_id: student.id, attempt_number: 1, submitted_at: '2026-06-01T10:01:00Z', mode: 'incorrect' });
+      db.makeSubmissionWithAnalysis({ quiz_id: quiz.id, question_id: q3.id, student_id: student.id, attempt_number: 1, submitted_at: '2026-06-01T10:02:00Z', mode: 'incorrect' });
+
+      // Attempt 2: 3/3 correct (best!)
+      db.makeSubmissionWithAnalysis({ quiz_id: quiz.id, question_id: q1.id, student_id: student.id, attempt_number: 2, submitted_at: '2026-06-02T10:00:00Z', mode: 'correct' });
+      db.makeSubmissionWithAnalysis({ quiz_id: quiz.id, question_id: q2.id, student_id: student.id, attempt_number: 2, submitted_at: '2026-06-02T10:01:00Z', mode: 'correct' });
+      db.makeSubmissionWithAnalysis({ quiz_id: quiz.id, question_id: q3.id, student_id: student.id, attempt_number: 2, submitted_at: '2026-06-02T10:02:00Z', mode: 'correct' });
+
+      // Attempt 3: 2/3 correct (latest)
+      db.makeSubmissionWithAnalysis({ quiz_id: quiz.id, question_id: q1.id, student_id: student.id, attempt_number: 3, submitted_at: '2026-06-03T10:00:00Z', mode: 'correct' });
+      db.makeSubmissionWithAnalysis({ quiz_id: quiz.id, question_id: q2.id, student_id: student.id, attempt_number: 3, submitted_at: '2026-06-03T10:01:00Z', mode: 'correct' });
+      db.makeSubmissionWithAnalysis({ quiz_id: quiz.id, question_id: q3.id, student_id: student.id, attempt_number: 3, submitted_at: '2026-06-03T10:02:00Z', mode: 'incorrect' });
+
+      return { teacher, student, cls, quiz, q1, q2, q3 };
+    }
+
+    it('supports attempt=latest|first|best across overview, heatmap, student detail, topic, roster, and rejects invalid attempt with 400', async () => {
+      const { teacher, student, cls, quiz } = seedTwoAttemptFixture();
+      const auth = `Bearer ${tokenFor(teacher)}`;
+
+      // Invalid attempt param -> 400 on every route
+      for (const path of [
+        `/insights/${cls.id}/overview?attempt=invalid`,
+        `/insights/${cls.id}/heatmap?attempt=invalid`,
+        `/insights/${cls.id}/students/${student.id}?attempt=invalid`,
+        `/insights/${cls.id}/topic?key=fractions&attempt=invalid`,
+        `/insights/${cls.id}/report?attempt=invalid`,
+      ]) {
+        const res = await request(app).get(path).set('Authorization', auth);
+        expect(res.status, path).toBe(400);
+      }
+
+      // Roster reports attempts_used = 3
+      const rosterRes = await request(app)
+        .get(`/insights/${cls.id}/roster`)
+        .set('Authorization', auth);
+      expect(rosterRes.status).toBe(200);
+      expect(rosterRes.body.students[0].quizzes[0].attempts_used).toBe(3);
+
+      // Overview: first=1/3, best=3/3, latest=2/3
+      const [ovFirst, ovBest, ovLatest, ovDefault] = await Promise.all([
+        request(app).get(`/insights/${cls.id}/overview?quizId=${quiz.id}&attempt=first`).set('Authorization', auth),
+        request(app).get(`/insights/${cls.id}/overview?quizId=${quiz.id}&attempt=best`).set('Authorization', auth),
+        request(app).get(`/insights/${cls.id}/overview?quizId=${quiz.id}&attempt=latest`).set('Authorization', auth),
+        request(app).get(`/insights/${cls.id}/overview?quizId=${quiz.id}`).set('Authorization', auth),
+      ]);
+      expect(ovFirst.body.class_accuracy).toBeCloseTo(1 / 3, 5);
+      expect(ovBest.body.class_accuracy).toBeCloseTo(1, 5);
+      expect(ovLatest.body.class_accuracy).toBeCloseTo(2 / 3, 5);
+      expect(ovDefault.body.class_accuracy).toBeCloseTo(2 / 3, 5);
+
+      // Heatmap respects attempt mode
+      const hmBest = await request(app)
+        .get(`/insights/${cls.id}/heatmap?quizId=${quiz.id}&attempt=best`)
+        .set('Authorization', auth);
+      expect(hmBest.body.students[0].overall_accuracy).toBeCloseTo(1, 5);
+
+      // Topic detail respects attempt mode
+      const topicFirst = await request(app)
+        .get(`/insights/${cls.id}/topic?key=fractions&quizId=${quiz.id}&attempt=first`)
+        .set('Authorization', auth);
+      expect(topicFirst.status).toBe(200);
+      expect(topicFirst.body.summary.accuracy).toBeCloseTo(0.5, 5);
+
+      // Student detail includes attempt_number on answers and full attempts[] summary with scores
+      const detailBest = await request(app)
+        .get(`/insights/${cls.id}/students/${student.id}?quizId=${quiz.id}&attempt=best`)
+        .set('Authorization', auth);
+      expect(detailBest.status).toBe(200);
+      expect(detailBest.body.answers.every((a) => a.attempt_number === 2)).toBe(true);
+      expect(detailBest.body.attempts).toEqual([
+        { quiz_id: quiz.id, attempt_number: 1, submitted_at: '2026-06-01T10:02:00Z', score: 1 / 3 },
+        { quiz_id: quiz.id, attempt_number: 2, submitted_at: '2026-06-02T10:02:00Z', score: 1 },
+        { quiz_id: quiz.id, attempt_number: 3, submitted_at: '2026-06-03T10:02:00Z', score: 2 / 3 },
+      ]);
+    });
+
+    it('persists saved reports and computes staleness separately per attempt_mode', async () => {
+      const { teacher, cls, quiz, q1, q2, q3 } = seedTwoAttemptFixture();
+      const auth = `Bearer ${tokenFor(teacher)}`;
+      const schoolId = db.getTable('profiles').find((p) => p.id === teacher.id).school_id;
+      const student2 = db.makeStudent({ school_id: schoolId, full_name: 'Kofi Report' });
+      db.enrollStudent(cls.id, student2.id);
+      // Add 3 usable answers for student2 so the class meets REPORT_MIN_CLASS_ANSWERS (5)
+      db.makeSubmissionWithAnalysis({ quiz_id: quiz.id, question_id: q1.id, student_id: student2.id, attempt_number: 1, submitted_at: '2026-06-01T11:00:00Z', mode: 'incorrect' });
+      db.makeSubmissionWithAnalysis({ quiz_id: quiz.id, question_id: q2.id, student_id: student2.id, attempt_number: 1, submitted_at: '2026-06-01T11:01:00Z', mode: 'incorrect' });
+      db.makeSubmissionWithAnalysis({ quiz_id: quiz.id, question_id: q3.id, student_id: student2.id, attempt_number: 1, submitted_at: '2026-06-01T11:02:00Z', mode: 'correct' });
+
+      aiMock.generateJson.mockRejectedValue(new Error('offline'));
+
+      // Generate report for 'first' only
+      const postFirst = await request(app)
+        .post(`/insights/${cls.id}/report?quizId=${quiz.id}&attempt=first`)
+        .set('Authorization', auth);
+      expect(postFirst.status).toBe(200);
+      expect(postFirst.body.status).toBe('fallback');
+
+      // GET for 'first' finds it and is not stale; GET for 'best' and 'latest' return null
+      const getFirst = await request(app)
+        .get(`/insights/${cls.id}/report?quizId=${quiz.id}&attempt=first`)
+        .set('Authorization', auth);
+      expect(getFirst.status).toBe(200);
+      expect(getFirst.body.id).toBe(postFirst.body.id);
+      expect(getFirst.body.stale).toBe(false);
+
+      const getBest = await request(app)
+        .get(`/insights/${cls.id}/report?quizId=${quiz.id}&attempt=best`)
+        .set('Authorization', auth);
+      expect(getBest.status).toBe(200);
+      expect(getBest.body).toEqual({ report: null });
+
+      const savedRows = db.getTable('class_summaries');
+      expect(savedRows).toHaveLength(1);
+      expect(savedRows[0].attempt_mode).toBe('first');
+
+      // Adding a new usable analysed answer for student2's attempt 2 only affects 'latest'/'best' or
+      // adding a brand new student's first attempt makes 'first' stale.
+      const student3 = db.makeStudent({ school_id: schoolId, full_name: 'Esi New' });
+      db.enrollStudent(cls.id, student3.id);
+      db.makeSubmissionWithAnalysis({ quiz_id: quiz.id, question_id: q1.id, student_id: student3.id, attempt_number: 1, submitted_at: '2026-06-04T10:00:00Z', mode: 'incorrect' });
+
+      const staleFirst = await request(app)
+        .get(`/insights/${cls.id}/report?quizId=${quiz.id}&attempt=first`)
+        .set('Authorization', auth);
+      expect(staleFirst.body.stale).toBe(true);
+      expect(staleFirst.body.new_analysed_since).toBe(1);
+    });
+  });
 });
