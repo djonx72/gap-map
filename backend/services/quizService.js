@@ -27,7 +27,7 @@ const makeError = (statusCode, publicMessage, internalMessage) => {
 const fetchQuizByIdOr404 = async (quizId, context) => {
   const { data: quiz, error } = await getActiveQuizById(
     quizId,
-    'id, class_id, title, status, due_at, created_at, max_attempts, show_correct_after'
+    'id, class_id, title, status, due_at, created_at, max_attempts, show_correct_after, followups_enabled'
   );
 
   if (error) {
@@ -54,8 +54,9 @@ export const createQuiz = async (teacherId, classId, title, dueAt = null, settin
       due_at: dueAt ?? null,
       max_attempts: settings.max_attempts ?? 1,
       show_correct_after: settings.show_correct_after ?? 'closed',
+      followups_enabled: settings.followups_enabled ?? true,
     }])
-    .select('id, class_id, title, status, due_at, created_at, max_attempts, show_correct_after')
+    .select('id, class_id, title, status, due_at, created_at, max_attempts, show_correct_after, followups_enabled')
     .single();
 
   if (error) {
@@ -70,7 +71,7 @@ export const listQuizzesForTeacher = async (classId, teacherId) => {
   await verifyClassOwnership(classId, teacherId);
 
   const { data: quizzes, error: quizzesError } = await activeQuizzesQuery(
-    'id, class_id, title, status, due_at, created_at, max_attempts, show_correct_after'
+    'id, class_id, title, status, due_at, created_at, max_attempts, show_correct_after, followups_enabled'
   )
     .eq('class_id', classId)
     .order('created_at', { ascending: true });

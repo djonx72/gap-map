@@ -1,7 +1,11 @@
 import { loadQuizEvents } from '../services/evidence/quizEvidence.js';
+import { loadDiagnosticEvents } from '../services/evidence/diagnosticEvidence.js';
 
-const adapters = Object.freeze({ quiz: loadQuizEvents });
-const plannedSources = new Set(['diagnostic', 'practice']);
+const adapters = Object.freeze({
+  quiz: loadQuizEvents,
+  diagnostic: loadDiagnosticEvents,
+});
+const plannedSources = new Set(['practice']);
 
 export async function loadEvents({ studentIds, scope = {}, sources = ['quiz'] }) {
   const uniqueSources = [...new Set(sources || [])];

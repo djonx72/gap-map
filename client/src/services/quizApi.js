@@ -37,6 +37,7 @@ export async function updateQuiz({
   status,
   max_attempts,
   show_correct_after,
+  followups_enabled,
 }) {
   const body = {}
   if (title !== undefined) body.title = title
@@ -44,6 +45,7 @@ export async function updateQuiz({
   if (status !== undefined) body.status = status
   if (max_attempts !== undefined) body.max_attempts = max_attempts
   if (show_correct_after !== undefined) body.show_correct_after = show_correct_after
+  if (followups_enabled !== undefined) body.followups_enabled = followups_enabled
 
   const data = await apiRequest(`/quizzes/${encodeURIComponent(quizId)}`, {
     method: 'PATCH',

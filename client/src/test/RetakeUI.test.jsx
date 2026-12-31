@@ -98,6 +98,7 @@ describe('Retake UI', () => {
         due_at: null,
         max_attempts: 3,
         show_correct_after: 'submitted',
+        followups_enabled: true,
       })
     })
   })

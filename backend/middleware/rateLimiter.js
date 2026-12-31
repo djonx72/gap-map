@@ -117,3 +117,18 @@ export const generateLimiter = rateLimit({
       'Please wait 10 minutes before trying again.',
   },
 });
+
+// ── Diagnostic Answer — 60 req / 10 min / User ───────────────────────────────
+// Applied to POST /diagnostics/:id/answer to cap grading requests per student.
+export const diagnosticAnswerLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000, // 10 minutes
+  max: 60,
+  keyGenerator: keyByUserOrIp,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error:
+      'You are submitting diagnostic answers too quickly. ' +
+      'Please wait a moment before trying again.',
+  },
+});

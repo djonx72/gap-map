@@ -607,6 +607,9 @@ export async function getStudentInsights(
     throw err;
   }
 
+  const { getStudentDiagnosticsForClass } = await import('./diagnostics/diagnosticService.js');
+  detail.diagnostics = await getStudentDiagnosticsForClass(classId, studentId);
+
   return detail;
 }
 

@@ -25,6 +25,7 @@ const QuizEditorPage       = lazy(() => import('./pages/QuizEditorPage.jsx'))
 const StudentClassView     = lazy(() => import('./pages/StudentClassView.jsx'))
 const QuizPage             = lazy(() => import('./pages/QuizPage.jsx'))
 const QuizResults          = lazy(() => import('./pages/QuizResults.jsx'))
+const DiagnosticFlowPage   = lazy(() => import('./pages/DiagnosticFlowPage.jsx'))
 const MotionGalleryPage    = import.meta.env.DEV
   ? lazy(() => import('./pages/MotionGalleryPage.jsx'))
   : null
@@ -157,6 +158,14 @@ export default function App() {
             element={
               <ProtectedRoute allowedRole="student">
                 <QuizResults />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/student/class/:classId/quiz/:quizId/follow-up/:sessionId"
+            element={
+              <ProtectedRoute allowedRole="student">
+                <DiagnosticFlowPage />
               </ProtectedRoute>
             }
           />

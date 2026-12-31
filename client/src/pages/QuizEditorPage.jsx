@@ -62,6 +62,7 @@ export default function QuizEditorPage() {
   const [dueDate, setDueDate] = useState('')
   const [maxAttempts, setMaxAttempts] = useState(1)
   const [showCorrectAfter, setShowCorrectAfter] = useState('closed')
+  const [followupsEnabled, setFollowupsEnabled] = useState(true)
   const [savingMeta, setSavingMeta] = useState(false)
   const [updatingStatus, setUpdatingStatus] = useState(false)
   const [busyQuestionId, setBusyQuestionId] = useState(null)
@@ -78,6 +79,7 @@ export default function QuizEditorPage() {
       setDueDate(toDateInputValue(quiz.due_at))
       setMaxAttempts(Number(quiz.max_attempts) || 1)
       setShowCorrectAfter(quiz.show_correct_after || 'closed')
+      setFollowupsEnabled(quiz.followups_enabled !== false)
     }
   }, [quiz])
 
@@ -121,6 +123,7 @@ export default function QuizEditorPage() {
         due_at: dueIso,
         max_attempts: parsedAttempts,
         show_correct_after: showCorrectAfter,
+        followups_enabled: followupsEnabled,
       })
       await reloadQuiz()
       setSavedNotice(true)
@@ -351,6 +354,27 @@ export default function QuizEditorPage() {
                         : showCorrectAfter === 'submitted'
                           ? 'Revealed in a student’s results once they have no attempts left.'
                           : 'Revealed in students’ results only after you close the quiz.'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-2.5 pt-1">
+                  <input
+                    id="edit-quiz-followups"
+                    type="checkbox"
+                    checked={followupsEnabled}
+                    onChange={(e) => {
+                      setFollowupsEnabled(e.target.checked)
+                      setSavedNotice(false)
+                    }}
+                    className="mt-0.5 h-4 w-4 accent-ink cursor-pointer"
+                  />
+                  <div className="flex flex-col gap-0.5">
+                    <label htmlFor="edit-quiz-followups" className="text-xs font-medium text-charcoal cursor-pointer">
+                      Follow-up questions
+                    </label>
+                    <p className="text-xs text-slate">
+                      Offer students a few quick prerequisite check questions after a quiz when a gap is found.
                     </p>
                   </div>
                 </div>

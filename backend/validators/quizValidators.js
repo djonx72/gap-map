@@ -17,6 +17,12 @@ function validateAttemptSettings(body) {
     }
     settings.show_correct_after = body.show_correct_after;
   }
+  if (Object.hasOwn(body, 'followups_enabled')) {
+    if (typeof body.followups_enabled !== 'boolean') {
+      return { isValid: false, error: 'followups_enabled must be a boolean.' };
+    }
+    settings.followups_enabled = body.followups_enabled;
+  }
   return { isValid: true, settings };
 }
 
