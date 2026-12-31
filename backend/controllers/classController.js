@@ -6,6 +6,7 @@ import {
 } from '../validators/classValidators.js';
 import * as classService from '../services/classService.js';
 import * as profileService from '../services/profileService.js';
+import * as conceptSuggestionService from '../services/conceptSuggestionService.js';
 
 export const createClass = async (req, res, next) => {
   try {
@@ -235,6 +236,55 @@ export const retryAnalyses = async (req, res, next) => {
 
     const result = await classService.retryClassAnalyses(id, req.user.id);
     res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const listConceptSuggestions = async (req, res, next) => {
+  try {
+    const { id: classId } = req.params;
+    if (!isValidUUID(classId)) return res.status(400).json({ error: 'Invalid class ID.' });
+    const profile = await profileService.getProfileById(req.user.id);
+    if (!profile) return res.status(404).json({ error: 'Profile not found.' });
+    if (profile.role !== 'teacher') return res.status(403).json({ error: 'Only teachers can review concept suggestions.' });
+    const suggestions = await conceptSuggestionService.listConceptSuggestions({
+      classId,
+      teacherId: req.user.id,
+      schoolId: profile.school_id,
+    });
+    return res.status(200).json({ suggestions });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const reviewConceptSuggestion = async (req, res, next) => {
+  try {
+    const { id: classId } = req.params;
+    if (!isValidUUID(classId)) return res.status(400).json({ error: 'Invalid class ID.' });
+    const profile = await profileService.getProfileById(req.user.id);
+    if (!profile) return res.status(404).json({ error: 'Profile not found.' });
+    if (profile.role !== 'teacher') return res.status(403).json({ error: 'Only teachers can review concept suggestions.' });
+
+    const body = req.body || {};
+    if (typeof body.suggestion !== 'string' || typeof body.action !== 'string') {
+      return res.status(400).json({ error: 'suggestion and action are required.' });
+    }
+    if (body.tag_questions !== undefined && typeof body.tag_questions !== 'boolean') {
+      return res.status(400).json({ error: 'tag_questions must be a boolean.' });
+    }
+    const result = await conceptSuggestionService.reviewConceptSuggestion({
+      classId,
+      teacherId: req.user.id,
+      schoolId: profile.school_id,
+      suggestion: body.suggestion,
+      action: body.action,
+      name: body.name,
+      conceptId: body.concept_id,
+      tagQuestions: body.tag_questions === true,
+    });
+    return res.status(200).json(result);
   } catch (err) {
     next(err);
   }

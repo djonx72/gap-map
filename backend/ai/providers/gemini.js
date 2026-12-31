@@ -338,7 +338,16 @@ export function createGeminiProvider(options = {}) {
       .replace(/^```(?:json)?\s*/i, '')
       .replace(/\s*```$/, '')
       .trim();
-    const parsed = JSON.parse(cleaned);
+    let parsed;
+    try {
+      parsed = JSON.parse(cleaned);
+    } catch {
+      throw createProviderError('AI service error (expected JSON array of questions)', {
+        status: null,
+        retryable: false,
+        attempts: 1,
+      });
+    }
     if (Array.isArray(parsed)) return parsed;
     if (parsed && Array.isArray(parsed.questions)) return parsed.questions;
     if (parsed && Array.isArray(parsed.drafts)) return parsed.drafts;

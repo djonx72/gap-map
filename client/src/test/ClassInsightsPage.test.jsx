@@ -9,6 +9,8 @@ const {
   mockGetLatestReport,
   mockGenerateReport,
   mockRetryFailedAnalyses,
+  mockGetConceptSuggestions,
+  mockReviewConceptSuggestion,
 } = vi.hoisted(() => ({
   mockGetOverview: vi.fn(),
   mockGetHeatmap: vi.fn(),
@@ -16,6 +18,8 @@ const {
   mockGetLatestReport: vi.fn(),
   mockGenerateReport: vi.fn(),
   mockRetryFailedAnalyses: vi.fn(),
+  mockGetConceptSuggestions: vi.fn(),
+  mockReviewConceptSuggestion: vi.fn(),
 }))
 
 vi.mock('../hooks/useAuth.js', () => ({
@@ -32,6 +36,8 @@ vi.mock('../services/insightsApi.js', () => ({
   getLatestReport: mockGetLatestReport,
   generateReport: mockGenerateReport,
   retryFailedAnalyses: mockRetryFailedAnalyses,
+  getConceptSuggestions: mockGetConceptSuggestions,
+  reviewConceptSuggestion: mockReviewConceptSuggestion,
 }))
 
 import ClassInsightsPage from '../pages/ClassInsightsPage.jsx'
@@ -107,6 +113,7 @@ describe('ClassInsightsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockGetLatestReport.mockResolvedValue({ report: null })
+    mockGetConceptSuggestions.mockResolvedValue({ suggestions: [] })
   })
 
   it('loads overview, heatmap, and roster, renders Top gaps & Needs attention, persists filters in URL, and focuses column on Top gap click', async () => {

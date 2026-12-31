@@ -183,14 +183,48 @@ describe('Gemini AI provider (providers/gemini.js)', () => {
     });
   });
 
-  it('generateQuestions throws Error("not implemented")', async () => {
+  it('generateQuestions builds a prompt, calls mocked Gemini fetch, and parses a JSON array', async () => {
+    const generated = [{
+      type: 'short',
+      difficulty: 'medium',
+      content: 'What is 1 + 1?',
+      options: null,
+      correct_answer: '2',
+      explanation: 'Add the two numbers.',
+      distractor_notes: null,
+    }];
+    const fetchImpl = vi.fn().mockResolvedValueOnce(makeOkResponse(JSON.stringify(generated)));
     const provider = createGeminiProvider({
       apiKey: 'test-key',
-      fetchImpl: vi.fn(),
+      fetchImpl,
       sleep: vi.fn(),
     });
 
-    await expect(provider.generateQuestions()).rejects.toThrow('not implemented');
+    const result = await provider.generateQuestions({
+      subject: 'Mathematics',
+      concept: { name: 'Number' },
+      count: 1,
+      types: ['short'],
+    });
+
+    expect(result).toEqual(generated);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const requestBody = JSON.parse(fetchImpl.mock.calls[0][1].body);
+    expect(requestBody.system_instruction.parts[0].text).toContain('JSON array');
+    expect(requestBody.contents[0].parts[0].text).toContain('<subject>Mathematics</subject>');
+    expect(requestBody.contents[0].parts[0].text).toContain('<count>1</count>');
+  });
+
+  it('generateQuestions accepts a questions envelope and rejects invalid JSON without another fetch', async () => {
+    const generated = [{ type: 'mcq', content: 'Pick one.' }];
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(makeOkResponse(JSON.stringify({ questions: generated })))
+      .mockResolvedValueOnce(makeOkResponse('not-json'));
+    const provider = createGeminiProvider({ apiKey: 'test-key', fetchImpl, sleep: vi.fn() });
+
+    await expect(provider.generateQuestions({ count: 1 })).resolves.toEqual(generated);
+    await expect(provider.generateQuestions({ count: 1 })).rejects.toThrow(/expected JSON array of questions/);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
   it('omits thinkingConfig entirely when GEMINI_THINKING_LEVEL is empty string', async () => {

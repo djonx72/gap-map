@@ -98,6 +98,19 @@ const TABLE_SCHEMAS = {
       created_at: now(),
     }),
   },
+  concept_suggestion_reviews: {
+    columns: [
+      'id', 'class_id', 'school_id', 'subject', 'class_level', 'suggestion_key',
+      'suggestion_label', 'status', 'concept_id', 'reviewed_by', 'created_at', 'updated_at',
+    ],
+    unique: [['id'], ['class_id', 'suggestion_key']],
+    defaults: (now) => ({
+      class_level: null,
+      concept_id: null,
+      created_at: now(),
+      updated_at: now(),
+    }),
+  },
   student_profiles: {
     columns: [
       'id',

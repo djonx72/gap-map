@@ -36,6 +36,12 @@ export function normalizeSubjectAlias(raw) {
   return raw.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+export function canonicalizeUnknownSubject(raw) {
+  const normalized = normalizeSubjectAlias(raw);
+  if (!normalized) return null;
+  return normalized.replace(/(^|[\s/-])([a-z\p{L}])/gu, (_, separator, first) => `${separator}${first.toUpperCase()}`);
+}
+
 function dbError(context, message, publicMessage) {
   console.error(`[conceptService.${context}] DB error:`, message);
   const err = new Error(`DB query failed in ${context}`);
@@ -47,8 +53,8 @@ function dbError(context, message, publicMessage) {
 /**
  * Resolves a free-text class subject through `public.subject_aliases`.
  * Returns the canonical `concepts.subject` string. Subjects without a curated
- * alias use their trimmed class label, so any school subject can use the
- * analysis pipeline while its concept graph is being built.
+ * alias use deterministic title casing of their normalized label, so
+ * case/spacing variants cannot create multiple subject keys.
  * Cached in memory for 5 minutes.
  */
 export async function resolveConceptSubject(classSubject) {
@@ -72,7 +78,7 @@ export async function resolveConceptSubject(classSubject) {
     );
   }
 
-  const resolved = data?.concept_subject ?? classSubject.trim();
+  const resolved = data?.concept_subject ?? canonicalizeUnknownSubject(classSubject);
   setCached(aliasCache, normalized, resolved);
   return resolved;
 }
@@ -240,7 +246,7 @@ export async function loadConceptContext(conceptSubject, { classLevel = null, sc
   return context;
 }
 
-export async function createSchoolConcept({ subject, classLevel, schoolId, createdBy, name }) {
+export async function createSchoolConcept({ subject, classLevel, schoolId, name }) {
   const cleanName = typeof name === 'string' ? name.replace(/\s+/g, ' ').trim() : '';
   if (!cleanName || cleanName.length > 120) {
     const err = new Error('Concept name must be between 1 and 120 characters.');
@@ -262,7 +268,6 @@ export async function createSchoolConcept({ subject, classLevel, schoolId, creat
       name: cleanName,
       class_levels: classLevel ? [classLevel] : null,
       school_id: schoolId,
-      created_by: createdBy,
     })
     .select('id, name, description, parent_id, grade_band, class_levels, school_id')
     .single();

@@ -145,6 +145,7 @@ describe('Dashboard interaction polish', () => {
     expect(document.title).toBe('Create class · GapMap')
 
     await user.type(screen.getByLabelText(/Class Name/i), 'JHS 3B Science')
+    await user.selectOptions(screen.getByLabelText('Class level'), 'jhs_3')
     await user.type(screen.getByLabelText(/Subject/i), 'Integrated Science')
     await user.click(screen.getByRole('button', { name: 'Create class' }))
 

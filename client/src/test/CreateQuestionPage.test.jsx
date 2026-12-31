@@ -38,11 +38,12 @@ describe('CreateQuestionPage concept selector', () => {
     vi.clearAllMocks()
   })
 
-  it('hides the Concept select when the class subject has no concepts', async () => {
+  it('shows the optional concept field and teacher-add input when no concepts are seeded', async () => {
     mockGetClassById.mockResolvedValueOnce({
       id: 'cls-1',
       name: 'JHS 2A History',
       subject: 'History',
+      class_level: 'jhs_2',
     })
     mockGetConcepts.mockResolvedValueOnce({
       subject: null,
@@ -53,10 +54,12 @@ describe('CreateQuestionPage concept selector', () => {
 
     await screen.findByText('JHS 2A History')
     await waitFor(() => {
-      expect(mockGetConcepts).toHaveBeenCalledWith({ subject: 'History' })
+      expect(mockGetConcepts).toHaveBeenCalledWith({ subject: 'History', class_level: 'jhs_2' })
     })
 
-    expect(screen.queryByLabelText(/Concept/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Concept (optional)' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Not sure, let the AI work it out' })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'New concept name' })).toBeInTheDocument()
   })
 
   it('renders the Concept select grouped by parent with the empty fallback option when concepts exist', async () => {
@@ -64,6 +67,7 @@ describe('CreateQuestionPage concept selector', () => {
       id: 'cls-1',
       name: 'JHS 2A Maths',
       subject: 'Maths',
+      class_level: 'jhs_2',
     })
     mockGetConcepts.mockResolvedValueOnce({
       subject: 'Mathematics',
@@ -75,9 +79,9 @@ describe('CreateQuestionPage concept selector', () => {
 
     renderCreateQuestion()
 
-    const select = await screen.findByLabelText(/Concept/i)
+    const select = await screen.findByRole('combobox', { name: 'Concept (optional)' })
     expect(select).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Not sure, let the AI work it out' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: 'Adding and subtracting fractions' })).toBeInTheDocument()
+    expect(await screen.findByRole('option', { name: 'Adding and subtracting fractions' })).toBeInTheDocument()
   })
 })
