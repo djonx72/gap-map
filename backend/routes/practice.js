@@ -1,0 +1,14 @@
+import express from 'express';
+import { verifyToken } from '../middleware/verifyToken.js';
+import { practiceLimiter } from '../middleware/rateLimiter.js';
+import * as c from '../controllers/practiceController.js';
+const router=express.Router();
+export const ROUTE_MANIFEST=[{method:'get',path:'/recommendations'},{method:'post',path:'/start'},{method:'get',path:'/:id'},{method:'post',path:'/:id/hint'},{method:'post',path:'/:id/answer'},{method:'post',path:'/items/:itemId/report'}];
+router.use(verifyToken);
+router.get('/recommendations',c.recommendations);
+router.post('/start',c.start);
+router.post('/items/:itemId/report',c.report);
+router.get('/:id',c.resume);
+router.post('/:id/hint',c.hint);
+router.post('/:id/answer',practiceLimiter,c.answer);
+export default router;

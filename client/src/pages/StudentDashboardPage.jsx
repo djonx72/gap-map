@@ -14,6 +14,7 @@ import { useAuth } from '../hooks/useAuth.js'
 import { useAsync } from '../hooks/useAsync.js'
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import { getSchoolClasses } from '../services/classApi.js'
+import { getPracticeRecommendations } from '../services/practiceApi.js'
 
 export default function StudentDashboardPage() {
   useDocumentTitle('Student dashboard')
@@ -35,6 +36,9 @@ export default function StudentDashboardPage() {
   }, [])
 
   const { data: classes, loading, error, reload } = useAsync(loadSchoolClasses, { initialData: [] })
+  const loadRecs = useCallback(() => getPracticeRecommendations(), [])
+  const { data: recData, loading: recsLoading } = useAsync(loadRecs)
+  const topPractice = Array.isArray(recData?.recommendations) && recData.recommendations[0] ? recData.recommendations[0] : null
   const showSkeleton = useDelayedLoading(loading)
 
   const handleClassClick = (cls) => {
@@ -71,6 +75,41 @@ export default function StudentDashboardPage() {
           >
             Your profile
           </Link>
+        </section>
+
+        <section className="mb-10" aria-label="Today's practice">
+          {!recsLoading && topPractice ? (
+            <div className="rounded-2xl border border-border bg-surface p-6 flex flex-wrap items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate mb-1">
+                  Recommended next step
+                </p>
+                <h2 className="font-display text-xl font-semibold text-ink">
+                  Today&apos;s practice: {topPractice.name}, about 5 minutes
+                </h2>
+                {topPractice.reason && (
+                  <p className="text-sm text-slate mt-0.5">{topPractice.reason}</p>
+                )}
+              </div>
+              <Button onClick={() => navigate(`/practice?conceptId=${encodeURIComponent(topPractice.concept_id)}`)}>
+                Start
+              </Button>
+            </div>
+          ) : !recsLoading ? (
+            <div className="rounded-2xl border border-dashed border-border-input bg-surface px-6 py-5 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 className="font-display text-lg font-medium text-ink">
+                  No practice recommended yet
+                </h2>
+                <p className="text-sm text-slate mt-0.5">
+                  Take a quiz and your personalised 5-minute practice will appear here.
+                </p>
+              </div>
+              <Link to="/practice" className="text-sm font-medium text-ink underline-offset-4 hover:underline">
+                Open practice
+              </Link>
+            </div>
+          ) : null}
         </section>
 
         <section className="mb-12" aria-label="Classes in your school">

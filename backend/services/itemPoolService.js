@@ -7,6 +7,7 @@ import { getProvider } from '../ai/providers/index.js';
 import { generateQuestionDrafts } from '../ai/questionGeneration/generateQuestionDrafts.js';
 import { PROMPT_VERSION, sanitise } from '../ai/questionGeneration/buildGenerationPrompt.js';
 import { answersEquivalent } from '../lib/answerNormalise.js';
+import { AiBusyError, AiUnavailableError } from '../ai/guard/aiErrors.js';
 import {
   POOL_TARGET_VERIFIED_PER_CONCEPT,
   POOL_FLAG_AFTER_REPORTS,
@@ -284,6 +285,7 @@ export async function gradeItemAnswer(item, answer, opts = {}) {
     }
     return { verdict: 'ungraded', via: 'ai' };
   } catch (err) {
+    if (err instanceof AiBusyError || err instanceof AiUnavailableError || err?.statusCode === 503) throw err;
     console.error('[itemPoolService.gradeItemAnswer] AI verdict failed:', err?.message || err);
     return { verdict: 'ungraded', via: 'ai' };
   }
