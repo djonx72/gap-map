@@ -544,6 +544,27 @@ export async function getClassRoster(classId, { now } = {}) {
   return buildRoster(dataset, { now });
 }
 
+async function attachHeatmapDiagnosticThresholds(heatmap, classId, { quizId = null, groupBy = 'topic' } = {}) {
+  if (!heatmap || groupBy !== 'concept' || !Array.isArray(heatmap.students) || heatmap.students.length === 0) {
+    return heatmap;
+  }
+  const { getClassDiagnosticThresholds } = await import('./diagnostics/diagnosticService.js');
+  const thresholdMap = await getClassDiagnosticThresholds(classId, { quizId });
+  if (!thresholdMap || Object.keys(thresholdMap).length === 0) {
+    return heatmap;
+  }
+  for (const student of heatmap.students) {
+    const byOrigin = thresholdMap[student.id];
+    if (!byOrigin || !student.cells) continue;
+    for (const [originConceptId, thresholdName] of Object.entries(byOrigin)) {
+      if (student.cells[originConceptId] && thresholdName) {
+        student.cells[originConceptId].threshold_concept = thresholdName;
+      }
+    }
+  }
+  return heatmap;
+}
+
 /**
  * Loads the class dataset ONCE and returns both overview and heatmap payloads.
  * Avoids running `loadClassDataset` twice when ClassInsightsPage loads.
@@ -554,9 +575,14 @@ export async function getClassRoster(classId, { now } = {}) {
  */
 export async function getClassDashboard(classId, { quizId = null, groupBy = 'topic', attemptMode = 'latest' } = {}) {
   const dataset = await loadClassDataset(classId, { quizId, attemptMode });
+  const heatmap = await attachHeatmapDiagnosticThresholds(
+    buildHeatmap(dataset, { groupBy }),
+    classId,
+    { quizId, groupBy }
+  );
   return {
     overview: buildOverview(dataset, { groupBy }),
-    heatmap: buildHeatmap(dataset, { groupBy }),
+    heatmap,
   };
 }
 
@@ -581,7 +607,11 @@ export async function getClassOverview(classId, { quizId = null, groupBy = 'topi
  */
 export async function getClassHeatmap(classId, { quizId = null, groupBy = 'topic', attemptMode = 'latest' } = {}) {
   const dataset = await loadClassDataset(classId, { quizId, attemptMode });
-  return buildHeatmap(dataset, { groupBy });
+  return attachHeatmapDiagnosticThresholds(
+    buildHeatmap(dataset, { groupBy }),
+    classId,
+    { quizId, groupBy }
+  );
 }
 
 /**

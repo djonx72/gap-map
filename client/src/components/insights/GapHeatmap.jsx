@@ -47,13 +47,16 @@ function buildCellAriaLabel(studentName, topicLabel, cell) {
   const level = cell?.level ?? 'none'
   const pending = cell?.pending ?? 0
   const pendingSuffix = pending > 0 ? `, ${pending} awaiting analysis` : ''
+  const thresholdSuffix = cell?.threshold_concept
+    ? `, root gap ${cell.threshold_concept}`
+    : ''
 
   if (level === 'none' || cell?.accuracy === null || cell?.accuracy === undefined) {
-    return `${studentName}, ${topicLabel}: No data${pendingSuffix}`
+    return `${studentName}, ${topicLabel}: No data${pendingSuffix}${thresholdSuffix}`
   }
   const pct = Math.round(cell.accuracy * 100)
   const levelText = SHORT_LEVEL_LABELS[level] ?? HEATMAP_LEVEL_STYLES[level]?.label ?? level
-  return `${studentName}, ${topicLabel}: ${pct} percent, ${levelText}${pendingSuffix}`
+  return `${studentName}, ${topicLabel}: ${pct} percent, ${levelText}${pendingSuffix}${thresholdSuffix}`
 }
 
 function buildFilterSearch({ key, groupBy, quizId }) {
@@ -551,6 +554,7 @@ export default function GapHeatmap({
                             >
                               {shortLevel}
                               {hasPending ? ` · ${pendingCount} awaiting analysis` : ''}
+                              {cell.threshold_concept ? ` · Root gap: ${cell.threshold_concept}` : ''}
                             </span>
                           </Link>
                         </td>

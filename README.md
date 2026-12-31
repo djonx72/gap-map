@@ -86,7 +86,7 @@ Open `backend/.env` and fill in every `REPLACE_ME` value:
 - `GEMINI_API_KEY` — from [Google AI Studio](https://aistudio.google.com/apikey)
 - `FRONTEND_URL` — `http://localhost:5173` for local development
 - Optional defaults: `NODE_ENV=development`, `PORT=5000`, `BACKEND_URL` (production only)
-- Optional AI provider & Gemini tuning: `AI_PROVIDER` (default `gemini`), `GEMINI_MODEL` (default `gemini-3.8-flash`), `GEMINI_TIMEOUT_MS` (default `30000`), `GEMINI_MAX_ATTEMPTS` (default `3`, clamped `1–5`), `GEMINI_THINKING_LEVEL` (default `low`; set to `""` to omit `thinkingConfig`)
+- Optional AI provider & Gemini/Claude tuning: `AI_PROVIDER` (`gemini` default, or `claude`), `GEMINI_MODEL` (default `gemini-3.8-flash`), `GEMINI_TIMEOUT_MS` (default `30000`), `GEMINI_MAX_ATTEMPTS` (default `3`, clamped `1–5`), `GEMINI_THINKING_LEVEL` (default `low`; set to `""` to omit `thinkingConfig`), `ANTHROPIC_API_KEY` (required when `AI_PROVIDER=claude`), `ANTHROPIC_MODEL` (default `claude-haiku-4-5`)
 - Optional AI guard & usage-log tuning (defaults in `backend/config/engineConstants.js`): `AI_REQUESTS_PER_MINUTE` (default `60`; `GEMINI_MAX_RPM` still works as a fallback alias), `AI_INTERACTIVE_RESERVE` (default `0.2`), `AI_INTERACTIVE_MAX_WAIT_MS` (default `8000`), `AI_BREAKER_THRESHOLD` (default `5`), `AI_BREAKER_OPEN_MS` (default `60000`), `AI_BREAKER_MAX_OPEN_MS` (default `300000`), `AI_CONFIG_ERROR_PAUSE_MS` (default `300000`), `AI_USAGE_LOG_ENABLED` (default `true`)
 - Optional background analysis worker tuning: `ANALYSIS_WORKER_ENABLED` (default `true`), `ANALYSIS_CONCURRENCY` (default `5`, clamped `1–10`), `ANALYSIS_POLL_INTERVAL_MS` (default `2000`), `ANALYSIS_MAX_ATTEMPTS` (default `3`)
 
@@ -131,6 +131,25 @@ Open `client/.env` and fill in:
   npm test
   npm run check:migrations
   ```
+- **AI quality harness** *(live API — NOT run in `npm test` or CI)*:
+  **When to run it:** after any prompt, model, or concept-list change.
+  ```bash
+  # Dry run (zero AI/DB calls)
+  node scripts/runQualityHarness.js
+
+  # Run live evaluation against the configured AI provider
+  node scripts/runQualityHarness.js --run
+
+  # Export/import teacher review CSV before trusting scores or saving a baseline
+  npm run quality:export
+  npm run quality:import -- tests/quality/review/cases_for_review.csv --reviewer "Teacher Name"
+
+  # Save current reviewed run as baseline.json
+  npm run quality:baseline
+
+  # Run offline diagnostic descent scenarios
+  node scripts/runDiagnosticQuality.js
+  ```
 - **Requeue failed AI analysis jobs** (dry-run by default; never prints student answer text; refuses under `NODE_ENV=production` unless `--confirm` is passed explicitly):
   ```bash
   # Dry-run: list failed jobs grouped by last_error
@@ -174,6 +193,7 @@ When running the backend in development (`NODE_ENV` unset or `NODE_ENV=developme
 Teacher insights endpoints (`/insights/:classId/{dashboard,overview,heatmap,students/:studentId,topic,report}`) accept optional `?quizId=<uuid>` (published or closed quiz in this class) and `?groupBy=topic|concept` (default `topic`) query parameters.
 
 - **Concept attribution rule (`groupBy=concept`):** wrong answers count against the AI-diagnosed root-gap concept (`ai_analyses.concept_id`), while correct answers count for the question's tagged concept (`questions.concept_id`), resolved via `effective_concept_id = analysis.concept_id ?? question.concept_id ?? null`. Pending answers (awaiting a usable analysis) are attributed to the question's tagged concept. Usable answers with no effective concept are counted in `unclassified_count` and excluded from the concept grid.
+- **Trajectory "gap closed" definition:** a student's gap on a concept is classified as **closed** when their concept score is **below 0.5** at the first measurement and **at or above 0.7** at the latest measurement, with **at least 2 measurements**. See [backend/docs/PHASE2_DESIGN.md](./backend/docs/PHASE2_DESIGN.md) for the full Phase 2 evidence model and deliberate design choices.
 
 ## Soft-Delete Semantics
 
@@ -202,6 +222,16 @@ Version-controlled PostgreSQL migrations and Row Level Security (RLS) policies l
 9. `supabase/migrations/0009_concepts.sql` — controlled concept graph (`concepts`, `concept_prerequisites`, `subject_aliases`) and optional concept linkage on `questions` and `ai_analyses` (followed by the DRAFT seed `supabase/seeds/concepts_seed.sql`; see `supabase/seeds/README.md`)
 10. `supabase/migrations/0010_class_summaries.sql` — persisted teacher class gap reports (`class_summaries`) per `(class_id, quiz_id, group_by)` scope
 11. `supabase/migrations/0011_soft_delete.sql` — soft-delete columns (`deleted_at`) on `classes`, `questions`, and `quizzes`, partial active-row indexes, and updated defense-in-depth RLS policies
+12. `supabase/migrations/0012_ai_usage_log.sql` — `ai_usage_log` table for provider call telemetry (no student content/PII)
+13. `supabase/migrations/0013_quiz_attempts.sql` — `submissions.attempt_number`, `quizzes.max_attempts`, `quizzes.show_correct_after`
+14. `supabase/migrations/0014_class_summary_attempt_mode.sql` — `attempt_mode` scope on `class_summaries`
+15. `supabase/migrations/0015_class_levels_and_school_concepts.sql` — class learner levels and school-scoped concepts
+16. `supabase/migrations/0016_question_generation_metadata.sql` — `ai_generated` and `generation_meta` columns on `questions`
+17. `supabase/migrations/0017_concept_items.sql` — verified AI item pool (`concept_items`, `concept_item_reports`)
+18. `supabase/migrations/0018_canonical_subject_aliases.sql` — canonical subject alias mappings
+19. `supabase/migrations/0019_concept_suggestion_reviews.sql` — teacher concept suggestion review tracking
+20. `supabase/migrations/0020_diagnostic_sessions.sql` — `quizzes.followups_enabled`, `diagnostic_sessions`, `diagnostic_steps`
+21. `supabase/migrations/0021_practice_sessions.sql` — `practice_sessions`, `practice_answers`
 
 See `supabase/README.md` for step-by-step setup instructions, seeding an initial school, and notes on the RLS posture. Run `npm run check:migrations` in `backend/` to verify migration numbering and table coverage.
 

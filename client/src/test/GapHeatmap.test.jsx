@@ -144,4 +144,40 @@ describe('GapHeatmap', () => {
     const focusedHeader = screen.getByRole('columnheader', { name: 'Fractions' })
     expect(focusedHeader).toHaveAttribute('data-focused', 'true')
   })
+
+  it('surfaces diagnostic threshold_concept in cell accessible label and tooltip', () => {
+    const heatmapWithThreshold = {
+      ...sampleHeatmap,
+      group_by: 'concept',
+      students: [
+        {
+          id: 's1',
+          full_name: 'Alice Owusu',
+          answered_count: 2,
+          overall_accuracy: 0.5,
+          cells: {
+            algebra: {
+              attempts: 2,
+              correct: 1,
+              pending: 0,
+              accuracy: 0.5,
+              level: 'weak',
+              threshold_concept: 'Fractions',
+            },
+          },
+        },
+      ],
+    }
+
+    render(
+      <MemoryRouter>
+        <GapHeatmap classId="cls-1" heatmap={heatmapWithThreshold} groupBy="concept" />
+      </MemoryRouter>
+    )
+
+    const cell = screen.getByRole('link', {
+      name: /Alice Owusu, Algebra: 50 percent, Needs work, root gap Fractions/i,
+    })
+    expect(cell).toHaveTextContent(/Root gap: Fractions/i)
+  })
 })
