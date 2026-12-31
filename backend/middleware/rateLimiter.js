@@ -132,3 +132,12 @@ export const diagnosticAnswerLimiter = rateLimit({
       'Please wait a moment before trying again.',
   },
 });
+
+export const practiceLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 60,
+  keyGenerator: keyByUserOrIp,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'You are submitting practice answers too quickly. Please wait a moment.' },
+});

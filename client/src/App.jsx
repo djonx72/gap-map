@@ -15,6 +15,7 @@ const ResetPasswordPage    = lazy(() => import('./pages/ResetPasswordPage.jsx'))
 const TeacherDashboardPage = lazy(() => import('./pages/TeacherDashboardPage.jsx'))
 const StudentDashboardPage = lazy(() => import('./pages/StudentDashboardPage.jsx'))
 const StudentProfilePage   = lazy(() => import('./pages/StudentProfilePage.jsx'))
+const PracticePage         = lazy(() => import('./pages/PracticePage.jsx'))
 const CreateClassPage      = lazy(() => import('./pages/CreateClassPage.jsx'))
 const ClassDashboardPage   = lazy(() => import('./pages/ClassDashboardPage.jsx'))
 const ClassInsightsPage    = lazy(() => import('./pages/ClassInsightsPage.jsx'))
@@ -134,6 +135,22 @@ export default function App() {
             element={
               <ProtectedRoute allowedRole="student">
                 <StudentProfilePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/practice"
+            element={
+              <ProtectedRoute allowedRole="student">
+                <PracticePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/practice/:sessionId"
+            element={
+              <ProtectedRoute allowedRole="student">
+                <PracticePage />
               </ProtectedRoute>
             }
           />

@@ -1,0 +1,11 @@
+import { isValidUUID } from '../validators/classValidators.js';
+import * as profileService from '../services/profileService.js';
+import * as practice from '../services/practiceService.js';
+const student = async (req,res) => { const p=await profileService.getProfileById(req.user.id); if(!p){res.status(404).json({error:'Profile not found.'});return false;} if(p.role!=='student'){res.status(403).json({error:'Only students can use practice.'});return false;} return true; };
+const run = (fn) => async (req,res,next) => { try { if(!(await student(req,res))) return; return await fn(req,res); } catch(e){next(e);} };
+export const recommendations=run(async(req,res)=>res.json(await practice.recommendations(req.user.id)));
+export const start=run(async(req,res)=>{const id=req.body?.concept_id;if(!isValidUUID(id))return res.status(400).json({error:'Valid concept_id is required.'});res.status(201).json(await practice.start(req.user.id,id));});
+export const resume=run(async(req,res)=>{if(!isValidUUID(req.params.id))return res.status(400).json({error:'Invalid practice session ID.'});res.json(await practice.resume(req.user.id,req.params.id));});
+export const hint=run(async(req,res)=>{if(!isValidUUID(req.params.id))return res.status(400).json({error:'Invalid practice session ID.'});res.json(await practice.hint(req.user.id,req.params.id));});
+export const answer=run(async(req,res)=>{if(!isValidUUID(req.params.id))return res.status(400).json({error:'Invalid practice session ID.'});const {step_order,answer}=req.body||{};if(!Number.isInteger(step_order)||step_order<1||typeof answer!=='string'||!answer.trim())return res.status(400).json({error:'step_order and answer are required.'});res.json(await practice.answer(req.user.id,req.params.id,{step_order,answer}));});
+export const report=run(async(req,res)=>{if(!isValidUUID(req.params.itemId))return res.status(400).json({error:'Invalid item ID.'});res.json(await practice.report(req.user.id,req.params.itemId,req.body?.reason));});

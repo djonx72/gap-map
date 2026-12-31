@@ -6,7 +6,7 @@ import supabaseAdmin from '../../lib/supabaseAdmin.js';
 import { activeClassesQuery, activeQuizzesQuery } from '../activeRecords.js';
 import { fetchAllPaginated, chunkArray, IN_BATCH_SIZE } from '../insightsService.js';
 
-export async function loadDiagnosticEvents({ studentIds, classId = null }) {
+export async function loadDiagnosticEvents({ studentIds, classId = null, quizId = null }) {
   const ids = [...new Set((studentIds || []).filter(Boolean))];
   if (!ids.length) return [];
 
@@ -54,7 +54,7 @@ export async function loadDiagnosticEvents({ studentIds, classId = null }) {
         .range(from, to),
     { batches: chunkArray(classIds, IN_BATCH_SIZE), context: 'diagnosticEvidence.quizzes' }
   );
-  const quizIds = quizzes.map((q) => q.id);
+  const quizIds = (quizId ? quizzes.filter((q) => q.id === quizId) : quizzes).map((q) => q.id);
   if (!quizIds.length) return [];
 
   const sessionBatches = [];

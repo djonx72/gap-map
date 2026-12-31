@@ -62,6 +62,10 @@ describe('buildReportPrompt', () => {
     expect(userMessage).toContain('<students_for_checkin>');
     expect(userMessage).toContain('<label>Student 1</label>');
     expect(userMessage).toContain('<accuracy_percent>25</accuracy_percent>');
+    const privatePrompt = buildReportPrompt({ className: 'Math', subject: 'Math', candidates: sampleCandidates,
+      improvement: { closed: 2, worsened: 1, biggest_improvement: 'Fractions' } }).userMessage;
+    for (const secret of ['student-uuid-123', 'jane@example.test', 'Raw submitted answer', 'Jane Student']) expect(privatePrompt).not.toContain(secret);
+    expect(privatePrompt).toContain('<gaps_closed>2</gaps_closed>');
   });
 });
 
@@ -114,6 +118,7 @@ describe('generateReportNarrative', () => {
     expect(res.teaching_actions[1].estimated_minutes).toBe(60); // clamped from 95
     expect(res.students_to_check_in_with).toEqual(['Student 1', 'Student 2']); // unsupplied & duplicates dropped
     expect(res.warmup_question).toHaveLength(200);
+    expect(res.improvement.length).toBeLessThanOrEqual(200);
   });
 
   it('falls back deterministically and sets ai_generated: false if a supplied topic is missing', async () => {
@@ -161,6 +166,7 @@ describe('generateReportNarrative', () => {
     expect(res.teaching_actions).toEqual([]);
     expect(res.students_to_check_in_with).toEqual(['Student 1', 'Student 2', 'Student 3']);
     expect(res.warmup_question).toBeNull();
+    expect(res.improvement).toBe('0 gaps closed and 0 worsened.');
   });
 
   it('falls back deterministically for all topics on AI error without throwing', async () => {

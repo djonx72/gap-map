@@ -16,11 +16,13 @@ import PendingAnalysisNotice from '../components/insights/PendingAnalysisNotice.
 import TopicBreakdownRow from '../components/insights/TopicBreakdownRow.jsx'
 import AnswerReviewCard from '../components/insights/AnswerReviewCard.jsx'
 import TeacherProfileTab from '../components/insights/TeacherProfileTab.jsx'
+import LineChart from '../components/charts/LineChart.jsx'
 import AnimatedTabs from '../components/motion/AnimatedTabs.jsx'
 import Reveal from '../components/motion/Reveal.jsx'
 import { useAsync } from '../hooks/useAsync.js'
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import { getStudentDetail, retryFailedAnalyses } from '../services/insightsApi.js'
+import { getStudentTrajectory } from '../services/trajectoryApi.js'
 
 const EMPTY_LIST = []
 const FILTER_OPTIONS = [
@@ -31,7 +33,63 @@ const FILTER_OPTIONS = [
 const PAGE_TAB_OPTIONS = [
   { id: 'details', label: 'Details', buttonId: 'student-tab-details', panelId: 'student-panel-details' },
   { id: 'profile', label: 'Profile', buttonId: 'student-tab-profile', panelId: 'student-panel-profile' },
+  { id: 'progress', label: 'Progress', buttonId: 'student-tab-progress', panelId: 'student-panel-progress' },
 ]
+
+function TeacherProgressTab({ classId, studentId }) {
+  const loadTrajectory = useCallback(
+    () => getStudentTrajectory({ classId, studentId }),
+    [classId, studentId]
+  )
+  const { data, loading, error, reload } = useAsync(loadTrajectory)
+
+  if (loading) {
+    return (
+      <div className="flex flex-col gap-4" aria-busy="true">
+        <SkeletonBlock index={0} height="180px" radius="1rem" />
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <ErrorBanner className="flex flex-wrap items-center justify-between gap-3">
+        <span>{error}</span>
+        <button type="button" onClick={reload} className="text-sm font-semibold underline cursor-pointer text-brick bg-transparent border-0 p-0">
+          Try again
+        </button>
+      </ErrorBanner>
+    )
+  }
+
+  const concepts = Array.isArray(data?.concepts) ? data.concepts : []
+
+  return (
+    <div className="flex flex-col gap-5">
+      <p className="text-xs text-slate">
+        Based on quizzes and diagnostics in this class only. Practice activity is not included.
+      </p>
+      {concepts.length === 0 ? (
+        <EmptyState
+          heading="Not enough data yet"
+          body="Once this student has multiple quiz or follow-up measurements in this class, their progress charts will appear here."
+        />
+      ) : (
+        concepts.map((c) => (
+          <div key={c.concept_id} className="rounded-2xl border border-border bg-surface p-6 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-display text-lg font-medium text-ink">{c.name}</h3>
+              {c.outcome?.outcome === 'closed' && (
+                <span className="text-xs font-medium text-sage-dark">Gap closed</span>
+              )}
+            </div>
+            <LineChart points={c.series ?? []} title={`${c.name} progress`} />
+          </div>
+        ))
+      )}
+    </div>
+  )
+}
 
 function normaliseKey(text) {
   return typeof text === 'string' ? text.trim().replace(/\s+/g, ' ').toLowerCase() : ''
@@ -56,12 +114,13 @@ export default function StudentInsightsPage() {
   const filterKey = (searchParams.get('key') ?? '').trim()
   const groupBy = searchParams.get('groupBy') === 'concept' ? 'concept' : 'topic'
   const quizId = (searchParams.get('quizId') ?? '').trim()
-  const activeTab = searchParams.get('tab') === 'profile' ? 'profile' : 'details'
+  const rawTab = searchParams.get('tab')
+  const activeTab = rawTab === 'profile' ? 'profile' : rawTab === 'progress' ? 'progress' : 'details'
 
   const handleTabChange = useCallback(
     (tabId) => {
       const next = new URLSearchParams(searchParams)
-      if (tabId === 'profile') next.set('tab', 'profile')
+      if (tabId === 'profile' || tabId === 'progress') next.set('tab', tabId)
       else next.delete('tab')
       setSearchParams(next, { replace: true })
     },
@@ -191,6 +250,10 @@ export default function StudentInsightsPage() {
             {activeTab === 'profile' ? (
               <div role="tabpanel" id="student-panel-profile" aria-labelledby="student-tab-profile">
                 <TeacherProfileTab classId={classId} studentId={studentId} />
+              </div>
+            ) : activeTab === 'progress' ? (
+              <div role="tabpanel" id="student-panel-progress" aria-labelledby="student-tab-progress">
+                <TeacherProgressTab classId={classId} studentId={studentId} />
               </div>
             ) : (
             <div role="tabpanel" id="student-panel-details" aria-labelledby="student-tab-details" className="flex flex-col gap-10">

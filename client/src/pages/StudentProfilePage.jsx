@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { RefreshCw, ChevronDown } from 'lucide-react'
 import DashboardNav from '../components/dashboard/DashboardNav.jsx'
@@ -7,11 +7,13 @@ import EmptyState from '../components/dashboard/EmptyState.jsx'
 import SkeletonBlock from '../components/common/SkeletonBlock.jsx'
 import ErrorBanner from '../components/common/ErrorBanner.jsx'
 import GrowBar from '../components/insights/GrowBar.jsx'
+import LineChart from '../components/charts/LineChart.jsx'
 import Reveal from '../components/motion/Reveal.jsx'
 import { useDelayedLoading } from '../components/feedback/index.js'
 import { useAsync } from '../hooks/useAsync.js'
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import { getMyProfile } from '../services/profileApi.js'
+import { getMyTrajectory } from '../services/trajectoryApi.js'
 
 const LEVEL_META = {
   strong: { label: 'Strong', barClass: 'bg-sage' },
@@ -29,16 +31,23 @@ function formatMayStemFrom(concept) {
   return `Your trouble with ${concept.name} may come from ${joined}.`
 }
 
-function ConceptRow({ concept, showPractice = false }) {
+function ConceptRow({ concept, showPractice = false, selected = false, onSelect, trajectory = null }) {
   const meta = LEVEL_META[concept.level] ?? LEVEL_META.not_enough_data
   const hasScore = concept.level !== 'not_enough_data' && concept.score !== null && concept.score !== undefined
   const pct = hasScore ? Math.round(Number(concept.score) * 100) : 0
   const stemNote = concept.level === 'gap' ? formatMayStemFrom(concept) : null
+  const isClosed = trajectory?.outcome?.outcome === 'closed'
 
   return (
     <div className="py-4 first:pt-0 last:pb-0 flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-medium text-ink">{concept.name}</span>
+        <button
+          type="button"
+          onClick={onSelect}
+          className="text-left text-sm font-medium text-ink hover:underline underline-offset-4 cursor-pointer bg-transparent border-0 p-0"
+        >
+          {concept.name}
+        </button>
         <span className="text-xs font-medium text-slate tabular-nums">
           {hasScore ? `${meta.label} · ${pct}% from ${concept.answers ?? 0} answers` : meta.label}
         </span>
@@ -66,6 +75,20 @@ function ConceptRow({ concept, showPractice = false }) {
           </Link>
         </div>
       )}
+
+      {selected && (
+        <div className="pt-2 flex flex-col gap-2">
+          {isClosed && (
+            <p className="text-xs font-medium text-sage-dark">
+              You closed this gap.
+            </p>
+          )}
+          <LineChart
+            points={trajectory?.series ?? []}
+            title={`${concept.name} progress`}
+          />
+        </div>
+      )}
     </div>
   )
 }
@@ -77,6 +100,41 @@ export default function StudentProfilePage() {
   const { data, loading, error, reload } = useAsync(loadProfile)
   const showSkeleton = useDelayedLoading(loading)
 
+  const [gapsClosed, setGapsClosed] = useState(0)
+  const [selectedConceptId, setSelectedConceptId] = useState(null)
+  const [selectedTrajectory, setSelectedTrajectory] = useState(null)
+
+  useEffect(() => {
+    let cancelled = false
+    Promise.resolve()
+      .then(() => getMyTrajectory())
+      .then((res) => {
+        if (!cancelled && typeof res?.summary?.gaps_closed === 'number') {
+          setGapsClosed(res.summary.gaps_closed)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const handleSelectConcept = async (conceptId) => {
+    if (selectedConceptId === conceptId) {
+      setSelectedConceptId(null)
+      return
+    }
+    setSelectedConceptId(conceptId)
+    setSelectedTrajectory(null)
+    try {
+      const res = await getMyTrajectory({ conceptId })
+      const entry = Array.isArray(res?.concepts) ? res.concepts.find((c) => c.concept_id === conceptId) : null
+      setSelectedTrajectory(entry || null)
+    } catch {
+      setSelectedTrajectory(null)
+    }
+  }
+
   const bySubject = data?.by_subject && typeof data.by_subject === 'object' ? data.by_subject : {}
   const subjectNames = Object.keys(bySubject).sort((a, b) => a.localeCompare(b))
   const notEnoughData = Array.isArray(data?.not_enough_data) ? data.not_enough_data : []
@@ -87,16 +145,24 @@ export default function StudentProfilePage() {
       <DashboardNav />
 
       <main className="flex-1 w-full max-w-4xl mx-auto px-6 py-10 md:py-14 flex flex-col gap-8">
-        <div>
-          <BackLink to="/student-dashboard" className="mb-5">
-            Back to dashboard
-          </BackLink>
-          <h1 className="font-display text-3xl md:text-4xl font-semibold text-ink">
-            Your learning profile
-          </h1>
-          <p className="text-sm text-slate mt-1.5 max-w-2xl">
-            See what you already know well and what is worth practising next, based on your quizzes.
-          </p>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <BackLink to="/student-dashboard" className="mb-5">
+              Back to dashboard
+            </BackLink>
+            <h1 className="font-display text-3xl md:text-4xl font-semibold text-ink">
+              Your learning profile
+            </h1>
+            <p className="text-sm text-slate mt-1.5 max-w-2xl">
+              See what you already know well and what is worth practising next, based on your quizzes. Select a concept to see your progress chart.
+            </p>
+          </div>
+          <div className="rounded-xl border border-border bg-surface px-4 py-3 text-center">
+            <p className="text-2xl font-display font-semibold text-ink tabular-nums">
+              {gapsClosed}
+            </p>
+            <p className="text-xs text-slate">Gaps you&apos;ve closed</p>
+          </div>
         </div>
 
         {error ? (
@@ -142,7 +208,14 @@ export default function StudentProfilePage() {
                         </h3>
                         <div className="flex flex-col divide-y divide-border-subtle">
                           {gaps.map((c) => (
-                            <ConceptRow key={c.concept_id} concept={c} showPractice />
+                            <ConceptRow
+                              key={c.concept_id}
+                              concept={c}
+                              showPractice
+                              selected={selectedConceptId === c.concept_id}
+                              onSelect={() => handleSelectConcept(c.concept_id)}
+                              trajectory={selectedConceptId === c.concept_id ? selectedTrajectory : null}
+                            />
                           ))}
                         </div>
                       </div>
@@ -155,7 +228,13 @@ export default function StudentProfilePage() {
                         </h3>
                         <div className="flex flex-col divide-y divide-border-subtle">
                           {developing.map((c) => (
-                            <ConceptRow key={c.concept_id} concept={c} />
+                            <ConceptRow
+                              key={c.concept_id}
+                              concept={c}
+                              selected={selectedConceptId === c.concept_id}
+                              onSelect={() => handleSelectConcept(c.concept_id)}
+                              trajectory={selectedConceptId === c.concept_id ? selectedTrajectory : null}
+                            />
                           ))}
                         </div>
                       </div>
@@ -168,7 +247,13 @@ export default function StudentProfilePage() {
                         </h3>
                         <div className="flex flex-col divide-y divide-border-subtle">
                           {strong.map((c) => (
-                            <ConceptRow key={c.concept_id} concept={c} />
+                            <ConceptRow
+                              key={c.concept_id}
+                              concept={c}
+                              selected={selectedConceptId === c.concept_id}
+                              onSelect={() => handleSelectConcept(c.concept_id)}
+                              trajectory={selectedConceptId === c.concept_id ? selectedTrajectory : null}
+                            />
                           ))}
                         </div>
                       </div>

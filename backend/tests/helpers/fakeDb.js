@@ -254,6 +254,16 @@ const TABLE_SCHEMAS = {
       finished_at: null,
     }),
   },
+  practice_sessions: {
+    columns: ['id', 'student_id', 'concept_id', 'status', 'item_ids', 'current_index', 'profile_before', 'profile_after', 'started_at', 'finished_at'],
+    unique: [['id']],
+    defaults: (now) => ({ status: 'active', current_index: 0, profile_before: null, profile_after: null, started_at: now(), finished_at: null }),
+  },
+  practice_answers: {
+    columns: ['id', 'session_id', 'step_order', 'item_id', 'answer', 'verdict', 'hint_used', 'answered_at'],
+    unique: [['id'], ['session_id', 'step_order']],
+    defaults: (now) => ({ answer: null, verdict: 'ungraded', hint_used: false, answered_at: null }),
+  },
   diagnostic_steps: {
     columns: [
       'id',
