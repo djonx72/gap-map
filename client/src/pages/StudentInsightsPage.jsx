@@ -37,6 +37,19 @@ function normaliseKey(text) {
   return typeof text === 'string' ? text.trim().replace(/\s+/g, ' ').toLowerCase() : ''
 }
 
+const VERDICT_CHIP_STYLES = {
+  correct: 'bg-sage-light text-sage-dark border border-sage-border',
+  incorrect: 'bg-brick-light text-brick border border-brick/30',
+  ungraded: 'bg-muted-surface text-slate border border-border',
+}
+
+function formatShortDate(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
 export default function StudentInsightsPage() {
   const { classId, studentId } = useParams()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -67,6 +80,7 @@ export default function StudentInsightsPage() {
   const notFound = status === 404
   const topics = data?.topics ?? EMPTY_LIST
   const answers = data?.answers ?? EMPTY_LIST
+  const diagnostics = Array.isArray(data?.diagnostics) ? data.diagnostics : EMPTY_LIST
   useDocumentTitle(
     data?.student?.full_name ? `${data.student.full_name} · Student insights` : 'Student insights'
   )
@@ -182,6 +196,48 @@ export default function StudentInsightsPage() {
             <div role="tabpanel" id="student-panel-details" aria-labelledby="student-tab-details" className="flex flex-col gap-10">
             {!loading && pendingCount > 0 && (
               <PendingAnalysisNotice count={pendingCount} onRetryAnalysis={handleRetryAnalysis} />
+            )}
+
+            {!loading && diagnostics.length > 0 && (
+              <section aria-label="Follow-up findings" className="flex flex-col gap-3">
+                <h2 className="font-display text-xl font-medium text-ink">
+                  Follow-up findings
+                </h2>
+                <div className="flex flex-col gap-3">
+                  {diagnostics.map((d) => (
+                    <div
+                      key={d.id}
+                      className="rounded-2xl border border-border bg-surface p-5 flex flex-col gap-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-sm font-medium text-ink">
+                          {d.origin_concept}
+                          {d.threshold_concept ? ` → ${d.threshold_concept}` : ''}
+                        </p>
+                        {d.finished_at && (
+                          <span className="text-xs text-slate tabular-nums">
+                            {formatShortDate(d.finished_at)}
+                          </span>
+                        )}
+                      </div>
+                      {Array.isArray(d.path) && d.path.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {d.path.map((step, i) => (
+                            <span
+                              key={`${d.id}-${i}`}
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                                VERDICT_CHIP_STYLES[step.verdict] ?? VERDICT_CHIP_STYLES.ungraded
+                              }`}
+                            >
+                              {step.concept}: {step.verdict}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
             )}
 
             <section aria-label={effectiveGroupBy === 'concept' ? 'Performance by concept' : 'Performance by topic'}>

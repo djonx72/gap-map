@@ -14,6 +14,7 @@ import ProgressBar from '../components/motion/ProgressBar.jsx'
 import Reveal from '../components/motion/Reveal.jsx'
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import { getSubmissionStatus, getQuizResults, getQuizAttempts } from '../services/submissionApi.js'
+import { getAvailableDiagnostics, startDiagnostic } from '../services/diagnosticApi.js'
 
 const FAST_POLL_MS = 2000
 const DELAYED_POLL_MS = 5000
@@ -72,6 +73,9 @@ export default function QuizResults() {
   const [attempts, setAttempts] = useState([])
   const [isDelayed, setIsDelayed] = useState(false)
   const [results, setResults] = useState([])
+  const [followups, setFollowups] = useState([])
+  const [startingConceptId, setStartingConceptId] = useState(null)
+  const [followupError, setFollowupError] = useState(null)
   const [error, setError] = useState(null)
   const [retryToken, setRetryToken] = useState(0)
   const [pollAnnouncement, setPollAnnouncement] = useState('')
@@ -103,6 +107,49 @@ export default function QuizResults() {
     lastAnnouncedCountRef.current = -1
     setRetryToken((n) => n + 1)
   }, [])
+
+  useEffect(() => {
+    if (phase !== 'ready') {
+      setFollowups([])
+      return undefined
+    }
+    let cancelled = false
+    Promise.resolve()
+      .then(() => getAvailableDiagnostics({ quizId }))
+      .then((res) => {
+        if (cancelled) return
+        if (res?.followups_enabled === false) {
+          setFollowups([])
+          return
+        }
+        setFollowups(Array.isArray(res?.origins) ? res.origins : [])
+      })
+      .catch(() => {
+        if (!cancelled) setFollowups([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [phase, quizId])
+
+  const handleOpenFollowup = async (origin) => {
+    if (origin.session_id) {
+      navigate(`/student/class/${classId}/quiz/${quizId}/follow-up/${origin.session_id}`)
+      return
+    }
+    setStartingConceptId(origin.concept_id)
+    setFollowupError(null)
+    try {
+      const started = await startDiagnostic({ quiz_id: quizId, concept_id: origin.concept_id })
+      if (started?.session_id) {
+        navigate(`/student/class/${classId}/quiz/${quizId}/follow-up/${started.session_id}`)
+      }
+    } catch (err) {
+      setFollowupError(err?.message || 'Could not start the follow-up right now.')
+    } finally {
+      setStartingConceptId(null)
+    }
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -429,6 +476,45 @@ export default function QuizResults() {
             </>
           )}
         </div>
+
+        {/* Optional follow-up diagnostic card (only after analysis completes) */}
+        {followups.length > 0 && (
+          <section className="mb-10 rounded-2xl border border-border bg-surface p-6 flex flex-col gap-4">
+            <div>
+              <h2 className="font-display text-lg font-semibold text-ink">
+                Want to find out exactly where this starts?
+              </h2>
+              <p className="text-sm text-slate mt-0.5">
+                A few quick questions.
+              </p>
+            </div>
+            {followupError && <ErrorBanner>{followupError}</ErrorBanner>}
+            <ul className="flex flex-col divide-y divide-border-subtle list-none m-0 p-0">
+              {followups.map((origin) => {
+                const finished = origin.session_status === 'finished'
+                const active = origin.session_status === 'active'
+                return (
+                  <li key={origin.concept_id} className="py-3 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-ink">{origin.name}</p>
+                      {finished && origin.conclusion?.headline && (
+                        <p className="text-xs text-slate mt-0.5">{origin.conclusion.headline}</p>
+                      )}
+                    </div>
+                    <Button
+                      variant="secondary"
+                      loading={startingConceptId === origin.concept_id}
+                      onClick={() => handleOpenFollowup(origin)}
+                      className="py-1.5 px-3.5 text-xs shrink-0"
+                    >
+                      {finished ? 'View summary' : active ? 'Continue' : 'Start'}
+                    </Button>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        )}
 
         {/* Question Cards (first 8 stagger in, rest instant) */}
         <div className="stagger flex flex-col gap-6 mb-12">
