@@ -286,6 +286,12 @@ export default function ReportPanel({
                 </p>
               )}
 
+              {typeof report.improvement === 'string' && report.improvement.trim() && (
+                <p className="text-sm text-sage-dark font-medium leading-relaxed">
+                  {report.improvement}
+                </p>
+              )}
+
               {report.ai_generated === false && (
                 <p className="text-xs text-slate">
                   Showing a data-only summary — AI suggestions weren&apos;t available.

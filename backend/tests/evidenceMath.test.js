@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildSessions, conceptState, measurementSeries } from '../services/evidence/evidenceMath.js';
+import { buildSessions, conceptState, measurementSeries, gapOutcome, weeklyClassSeries, closedInWindow, trendingDown } from '../services/evidence/evidenceMath.js';
 
 const quiz = (session_id, at, correct, concept_id = 'c1', source = 'quiz', assisted = false) =>
   ({ student_id: 's1', concept_id, source, session_id, at, correct, assisted });
@@ -61,4 +61,34 @@ describe('evidenceMath', () => {
     expect(state.answers).toBe(2500);
     expect(performance.now() - start).toBeLessThan(1500);
   });
+
+  it('classifies closed, improving, stayed, worsened, and insufficient outcomes', () => {
+    const pts = (scores) => scores.map((score, i) => ({ score, at: `2025-01-0${i + 1}T00:00:00Z` }));
+    expect(gapOutcome(pts([0.2, 0.7])).outcome).toBe('closed');
+    expect(gapOutcome(pts([0.2, 0.4])).outcome).toBe('improving');
+    expect(gapOutcome(pts([0.4, 0.35])).outcome).toBe('stayed');
+    expect(gapOutcome(pts([0.4, 0.2])).outcome).toBe('worsened');
+    expect(gapOutcome(pts([0.2])).outcome).toBe('insufficient');
+  });
+
+  it('marks confidence per point and computes weekly as-of states and closed windows', () => {
+    const sessions = buildSessions([
+      ...Array.from({ length: 3 }, (_, i) => quiz('early', `2025-01-01T00:00:0${i}Z`, false)),
+      ...Array.from({ length: 3 }, (_, i) => quiz('later', `2025-01-15T00:00:0${i}Z`, true)),
+    ]);
+    const points = measurementSeries(sessions, 'c1');
+    expect(points.every((p) => typeof p.confident === 'boolean')).toBe(true);
+    expect(conceptState(sessions, { asOf: '2025-01-10T00:00:00Z' }).sessions_count).toBe(1);
+    const weekly = weeklyClassSeries([sessions], 'c1', { now: new Date('2025-01-16T00:00:00Z'), weeks: 3 });
+    expect(weekly[0].score).toBeNull();
+    expect(weekly.at(-1).score).toBeGreaterThan(0);
+    expect(closedInWindow({ s1: { c1: [{ score: 0.2, at: '2025-01-01T00:00:00Z' }, { score: 0.75, at: '2025-01-15T00:00:00Z' }] } }, '2025-01-10T00:00:00Z')).toBe(1);
+  });
+
+  it('ranks at least one worsened concept by drop size', () => {
+    const result = trendingDown({ s1: { c1: [{ score: 0.4, at: 'a' }, { score: 0.2, at: 'b' }], c2: [{ score: 0.4, at: 'a' }, { score: 0.1, at: 'b' }] } }, [{ id: 's1', full_name: 'Sam' }], new Map([['c2', 'Fractions']]));
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({ student_id: 's1', full_name: 'Sam', concept: 'Fractions', drop: 0.3 });
+  });
+
 });

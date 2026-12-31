@@ -83,6 +83,13 @@ export function buildDeterministicCheckIns(anonymousStudents) {
     .filter(Boolean);
 }
 
+
+export function buildDeterministicImprovement(value = {}) {
+  const closed = Number(value.closed) || 0, worsened = Number(value.worsened) || 0;
+  const concept = cleanText(value.biggest_improvement, 150);
+  return `${closed} gaps closed and ${worsened} worsened${concept ? `; biggest improvement: ${concept}` : ''}.`.slice(0, 200);
+}
+
 /**
  * Generates validated narrative report fields for pre-ranked topic/concept gaps and
  * anonymous student check-in candidates. Always resolves (never throws on AI/parse failures):
@@ -106,6 +113,7 @@ export async function generateReportNarrative({
   anonymousStudents = [],
   classId = null,
   schoolId = null,
+  improvement = {},
   callModel = (systemPrompt, userMessage) =>
     getProvider().generateJson(systemPrompt, userMessage, {
       priority: 'interactive',
@@ -130,6 +138,7 @@ export async function generateReportNarrative({
       subject,
       candidates,
       anonymousStudents,
+      improvement,
     });
 
     const rawText = await callModel(systemPrompt, userMessage);
@@ -204,6 +213,7 @@ export async function generateReportNarrative({
       teaching_actions: [],
       students_to_check_in_with: buildDeterministicCheckIns(anonymousStudents),
       warmup_question: null,
+      improvement: buildDeterministicImprovement(improvement),
     };
   }
 
@@ -260,5 +270,6 @@ export async function generateReportNarrative({
     teaching_actions,
     students_to_check_in_with,
     warmup_question,
+    improvement: cleanText(parsed?.improvement, 200) || buildDeterministicImprovement(improvement),
   };
 }

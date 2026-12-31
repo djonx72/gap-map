@@ -18,6 +18,8 @@ import {
   prepareReportCandidates,
 } from './insightsCalculations.js';
 import { generateReportNarrative } from '../ai/reportAnalysis.js';
+import { loadEvents } from '../evidence/index.js';
+import { buildSessions, measurementSeries, gapOutcome } from './evidence/evidenceMath.js';
 
 export const PAGE_SIZE = 1000;
 export const IN_BATCH_SIZE = 100;
@@ -735,6 +737,30 @@ function resolveCheckInStudents(labels, labelToStudentId, enrolledStudents) {
  * @param {string|null} [options.generatedBy=null]
  * @returns {Promise<Object>}
  */
+async function buildTrajectoryImprovement(classId, quizId, attemptMode) {
+  const roster = await fetchAllPaginated((batch, from, to) => supabaseAdmin.from('class_enrollments').select('student_id').eq('class_id', classId).order('student_id').range(from, to), { context: 'report.trajectoryRoster' });
+  const studentIds = [...new Set(roster.map((r) => r.student_id).filter(Boolean))];
+  const events = await loadEvents({ studentIds, scope: { classId }, sources: ['quiz', 'diagnostic'], quizId, attemptMode });
+  const byStudent = new Map(studentIds.map((id) => [id, buildSessions(events.filter((e) => e.student_id === id))]));
+  const concepts = [...new Set(events.map((e) => e.concept_id))];
+  let closed = 0, worsened = 0, best = null;
+  for (const sessions of byStudent.values()) for (const conceptId of concepts) {
+    const series = measurementSeries(sessions, conceptId), result = gapOutcome(series);
+    if (result.outcome === 'closed') closed++;
+    if (result.outcome === 'worsened') worsened++;
+    if (result.first !== null && result.first < 0.5 && result.latest !== null) {
+      const gain = result.latest - result.first;
+      if (gain > (best?.gain ?? 0)) best = { gain, concept_id: conceptId };
+    }
+  }
+  let biggest_improvement = 'No measurable improvement yet';
+  if (best?.gain > 0) {
+    const { data } = await supabaseAdmin.from('concepts').select('name').eq('id', best.concept_id).maybeSingle();
+    biggest_improvement = data?.name ?? biggest_improvement;
+  }
+  return { closed, worsened, biggest_improvement };
+}
+
 export async function generateClassReport(
   classId,
   { quizId = null, groupBy = 'topic', attemptMode = 'latest', generatedBy = null } = {}
@@ -757,6 +783,7 @@ export async function generateClassReport(
       teaching_actions: [],
       students_to_check_in_with: [],
       warmup_question: null,
+      improvement: null,
       stale: false,
       new_analysed_since: 0,
     };
@@ -766,11 +793,13 @@ export async function generateClassReport(
     groupBy,
   });
 
+  const improvement = await buildTrajectoryImprovement(classId, quizId, 'all');
   const narrative = await generateReportNarrative({
     className: dataset.class.name,
     subject: dataset.class.subject,
     candidates: plan.candidates,
     anonymousStudents,
+    improvement,
     classId: dataset.class?.id ?? classId,
     schoolId: dataset.class?.school_id ?? null,
   });
@@ -787,6 +816,7 @@ export async function generateClassReport(
     students_to_check_in_with: narrative.students_to_check_in_with,
     student_label_map: labelToStudentId,
     warmup_question: narrative.warmup_question,
+    improvement: narrative.improvement,
   };
 
   const modelUsed = narrative.ai_generated
@@ -837,6 +867,7 @@ export async function generateClassReport(
     teaching_actions: narrative.teaching_actions,
     students_to_check_in_with: resolvedCheckIns,
     warmup_question: narrative.warmup_question,
+    improvement: narrative.improvement,
     stale: false,
     new_analysed_since: 0,
   };
@@ -908,6 +939,7 @@ export async function getLatestClassReport(classId, { quizId = null, groupBy = '
       : [],
     students_to_check_in_with: resolvedCheckIns,
     warmup_question: storedContent.warmup_question ?? null,
+    improvement: storedContent.improvement ?? null,
     stale,
     new_analysed_since,
   };

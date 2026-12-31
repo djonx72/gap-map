@@ -13,6 +13,8 @@ export const ROUTE_MANIFEST = [
   { method: 'get', path: '/:classId/heatmap' },
   { method: 'get', path: '/:classId/students/:studentId' },
   { method: 'get', path: '/:classId/students/:studentId/profile' },
+  { method: 'get', path: '/:classId/students/:studentId/trajectory' },
+  { method: 'get', path: '/:classId/trajectory' },
   { method: 'get', path: '/:classId/topic' },
   { method: 'get', path: '/:classId/report' },
   { method: 'post', path: '/:classId/report' },
@@ -417,6 +419,68 @@ router.get('/:classId/students/:studentId', insightsController.getStudentInsight
  *       404: { description: Class or enrolled student not found }
  */
 router.get('/:classId/students/:studentId/profile', profileController.getClassStudentProfile);
+
+/** @swagger
+ * /insights/{classId}/students/{studentId}/trajectory:
+ *   get:
+ *     summary: Get a class-scoped student trajectory (owning teacher only)
+ *     description: Quiz and class-origin diagnostic evidence only; practice is excluded. quizId filters origin quiz evidence and diagnostics. attempt accepts all, latest, first, or best and applies to quiz evidence; diagnostic evidence is unchanged.
+ *     tags: [Insights]
+ *     security: [{ BearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: classId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *       - in: path
+ *         name: studentId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *       - in: query
+ *         name: conceptId
+ *         schema: { type: string, format: uuid }
+ *       - in: query
+ *         name: quizId
+ *         schema: { type: string, format: uuid }
+ *       - in: query
+ *         name: attempt
+ *         schema: { type: string, enum: [all, latest, first, best] }
+ *     responses:
+ *       200: { description: Student trajectory }
+ *       403: { description: Owning teacher required }
+ *       404: { description: Class or enrolled student not found }
+ */
+router.get('/:classId/students/:studentId/trajectory', insightsController.getStudentTrajectory);
+
+/** @swagger
+ * /insights/{classId}/trajectory:
+ *   get:
+ *     summary: Get weekly class trajectories and gap outcomes
+ *     description: Quiz and class-origin diagnostic evidence only; practice is excluded. since is days (default 30). quizId filters quiz and diagnostic evidence; attempt filters quiz evidence only. groupBy is accepted for parity; trajectories are always concept based.
+ *     tags: [Insights]
+ *     security: [{ BearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: classId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *       - in: query
+ *         name: groupBy
+ *         schema: { type: string, enum: [concept, topic] }
+ *       - in: query
+ *         name: since
+ *         schema: { type: integer, default: 30 }
+ *       - in: query
+ *         name: quizId
+ *         schema: { type: string, format: uuid }
+ *       - in: query
+ *         name: attempt
+ *         schema: { type: string, enum: [all, latest, first, best] }
+ *     responses:
+ *       200: { description: Class trajectory aggregates }
+ *       403: { description: Owning teacher required }
+ */
+router.get('/:classId/trajectory', insightsController.getClassTrajectory);
 
 /**
  * @swagger

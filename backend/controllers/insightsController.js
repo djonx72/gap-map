@@ -2,8 +2,43 @@ import { isValidUUID } from '../validators/classValidators.js';
 import * as profileService from '../services/profileService.js';
 import { verifyClassOwnership } from '../services/questionService.js';
 import * as insightsService from '../services/insightsService.js';
+import * as trajectoryService from '../services/trajectoryService.js';
 
 const VALID_GROUP_BY = new Set(['topic', 'concept']);
+
+export const getStudentTrajectory = async (req, res, next) => {
+  try {
+    const { classId, studentId } = req.params;
+    if (!isValidUUID(classId) || !isValidUUID(studentId)) return res.status(400).json({ error: 'Invalid class ID or student ID.' });
+    if (!(await authorizeTeacherClassAccess(req, res, classId))) return;
+    const conceptId = req.query.conceptId;
+    if (conceptId && !isValidUUID(conceptId)) return res.status(400).json({ error: 'Invalid conceptId.' });
+    if (req.query.quizId && !isValidUUID(req.query.quizId)) return res.status(400).json({ error: 'Invalid quizId.' });
+    const attemptMode = req.query.attempt || 'all';
+    if (!['all', 'latest', 'first', 'best'].includes(attemptMode)) return res.status(400).json({ error: 'attempt must be latest, first, best, or all.' });
+    const data = await trajectoryService.getStudentTrajectory(studentId, { classId, conceptId: conceptId || null, teacher: true, quizId: req.query.quizId || null, attemptMode });
+    if (!data) return res.status(404).json({ error: 'Student trajectory not found in this class.' });
+    return res.status(200).json(data);
+  } catch (err) { return next(err); }
+};
+
+export const getClassTrajectory = async (req, res, next) => {
+  try {
+    const { classId } = req.params;
+    if (!(await authorizeTeacherClassAccess(req, res, classId))) return;
+    const conceptId = req.query.conceptId;
+    if (conceptId && !isValidUUID(conceptId)) return res.status(400).json({ error: 'Invalid conceptId.' });
+    if (req.query.quizId && !isValidUUID(req.query.quizId)) return res.status(400).json({ error: 'Invalid quizId.' });
+    const groupBy = req.query.groupBy || 'concept';
+    if (!['concept', 'topic'].includes(groupBy)) return res.status(400).json({ error: 'groupBy must be concept or topic.' });
+    const attemptMode = req.query.attempt || 'all';
+    if (!['all', 'latest', 'first', 'best'].includes(attemptMode)) return res.status(400).json({ error: 'attempt must be latest, first, best, or all.' });
+    const sinceDays = Number(req.query.since ?? 30);
+    if (!Number.isFinite(sinceDays) || sinceDays < 0 || sinceDays > 182) return res.status(400).json({ error: 'since must be between 0 and 182 days.' });
+    const result = await trajectoryService.getClassTrajectory(classId, { conceptId: conceptId || null, since: new Date(Date.now() - sinceDays * 86400000).toISOString(), quizId: req.query.quizId || null, attemptMode });
+    return res.status(200).json(result);
+  } catch (err) { return next(err); }
+};
 
 /**
  * Parses and validates optional `quizId` and `groupBy` query params.

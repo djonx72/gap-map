@@ -11,7 +11,7 @@ function dbFailure(context, error) {
   return err;
 }
 
-export async function loadQuizEvents({ studentIds, classId = null, attemptMode = 'all' }) {
+export async function loadQuizEvents({ studentIds, classId = null, quizId = null, attemptMode = 'all' }) {
   const ids = [...new Set((studentIds || []).filter(Boolean))];
   if (!ids.length) return [];
   const batches = chunkArray(ids, IN_BATCH_SIZE);
@@ -33,7 +33,8 @@ export async function loadQuizEvents({ studentIds, classId = null, attemptMode =
   const quizzes = await fetchAllPaginated((batch, from, to) => activeQuizzesQuery('id, class_id')
     .in('class_id', batch).in('status', ['published', 'closed']).order('id', { ascending: true }).range(from, to),
   { batches: chunkArray(classIds, IN_BATCH_SIZE), context: 'quizEvidence.quizzes' });
-  const quizIds = quizzes.map((q) => q.id);
+  const filteredQuizzes = quizId ? quizzes.filter((q) => q.id === quizId) : quizzes;
+  const quizIds = filteredQuizzes.map((q) => q.id);
   if (!quizIds.length) return [];
   const links = await fetchAllPaginated((batch, from, to) => supabaseAdmin.from('quiz_questions')
     .select('quiz_id, question_id').in('quiz_id', batch)

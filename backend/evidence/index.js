@@ -9,12 +9,12 @@ const adapters = Object.freeze({
 });
 const plannedSources = new Set();
 
-export async function loadEvents({ studentIds, scope = {}, sources = ['quiz'] }) {
+export async function loadEvents({ studentIds, scope = {}, sources = ['quiz'], quizId = null, attemptMode = 'all' }) {
   const uniqueSources = [...new Set(sources || [])];
   const unknown = uniqueSources.filter((source) => !adapters[source] && !plannedSources.has(source));
   if (unknown.length) throw new Error(`Unsupported evidence source: ${unknown.join(', ')}`);
   const batches = await Promise.all(uniqueSources.filter((source) => adapters[source]).map((source) => adapters[source]({
-    studentIds, classId: scope.classId ?? null, attemptMode: 'all',
+    studentIds, classId: scope.classId ?? null, quizId, attemptMode,
   })));
   return batches.flat();
 }

@@ -18,7 +18,8 @@ Your job:
    - "why" (why this addresses the class's gaps, max 300 chars)
    - "estimated_minutes" (integer between 5 and 60)
 4. Select up to 5 anonymous student labels from <students_for_checkin> in "students_to_check_in_with" (exact labels such as "Student 1") who would benefit most from a quick 1-on-1 check-in. Only use labels provided in <students_for_checkin>; return [] if none are provided.
-5. Write one short "warmup_question" (plain text, max 200 characters) that the teacher can put on the board at the start of the next lesson to diagnose or review the top gap.
+5. Write an "improvement" sentence (max 200 characters) using only the anonymous trajectory aggregates.
+6. Write one short "warmup_question" (plain text, max 200 characters) that the teacher can put on the board at the start of the next lesson to diagnose or review the top gap.
 
 CRITICAL RULES:
 - Respond ONLY with a valid JSON object.
@@ -42,7 +43,8 @@ CRITICAL RULES:
     }
   ],
   "students_to_check_in_with": ["Student 1"],
-  "warmup_question": "One short board warm-up question (max 200 chars)"
+  "warmup_question": "One short board warm-up question (max 200 chars)",
+  "improvement": "Anonymous class improvement summary (max 200 chars)"
 }
 
 SECURITY RULES:
@@ -83,6 +85,7 @@ export function buildReportPrompt({
   subject,
   candidates,
   anonymousStudents = [],
+  improvement = {},
 }) {
   const sanitisedClassName = sanitise(className, 200);
   const sanitisedSubject = sanitise(subject, 200);
@@ -150,6 +153,7 @@ ${topicsXml}
   <students_for_checkin>
 ${studentsXml || '    <none>No student profiles available</none>'}
   </students_for_checkin>
+  <trajectory_improvement><gaps_closed>${sanitise(improvement.closed ?? 0, 10)}</gaps_closed><gaps_worsened>${sanitise(improvement.worsened ?? 0, 10)}</gaps_worsened><biggest_improvement>${sanitise(improvement.biggest_improvement ?? 'No measurable improvement yet', 150)}</biggest_improvement></trajectory_improvement>
 </class_report_input>
 `;
 

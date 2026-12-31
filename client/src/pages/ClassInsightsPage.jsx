@@ -16,6 +16,7 @@ import InsightsSummaryStrip from '../components/insights/InsightsSummaryStrip.js
 import PendingAnalysisNotice from '../components/insights/PendingAnalysisNotice.jsx'
 import GapHeatmap from '../components/insights/GapHeatmap.jsx'
 import ReportPanel from '../components/insights/ReportPanel.jsx'
+import LineChart from '../components/charts/LineChart.jsx'
 import GrowBar from '../components/insights/GrowBar.jsx'
 import ConceptSuggestionReviewPanel from '../components/insights/ConceptSuggestionReviewPanel.jsx'
 import Reveal from '../components/motion/Reveal.jsx'
@@ -29,6 +30,7 @@ import {
   generateReport,
   retryFailedAnalyses,
 } from '../services/insightsApi.js'
+import { getClassTrajectory } from '../services/trajectoryApi.js'
 
 const GROUP_OPTIONS = [
   { id: 'topic', label: 'Topics' },
@@ -97,6 +99,31 @@ export default function ClassInsightsPage() {
 
   // Determine whether concept-mode heatmap has at least one column
   const [hasConceptColumns, setHasConceptColumns] = useState(false)
+  const [progressWindow, setProgressWindow] = useState(30)
+  const [progressConceptId, setProgressConceptId] = useState('')
+  const [classProgress, setClassProgress] = useState(null)
+
+  useEffect(() => {
+    let cancelled = false
+    const sinceIso = new Date(Date.now() - progressWindow * 86400000).toISOString()
+    Promise.resolve()
+      .then(() =>
+        getClassTrajectory({
+          classId,
+          conceptId: progressConceptId || undefined,
+          since: sinceIso,
+        })
+      )
+      .then((res) => {
+        if (!cancelled) setClassProgress(res || null)
+      })
+      .catch(() => {
+        if (!cancelled) setClassProgress(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [classId, progressWindow, progressConceptId])
 
   useEffect(() => {
     if (groupBy === 'concept') {
@@ -434,6 +461,106 @@ export default function ClassInsightsPage() {
           focusKey={focusKey}
           controls={heatmapFilterControls}
         />
+
+        {classProgress && (
+          <section aria-label="Progress" className="flex flex-col gap-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-xl font-medium text-ink">
+                  Progress
+                </h2>
+                <p className="text-xs text-slate mt-0.5">
+                  Quizzes and follow-ups in this class only. Practice activity is not included.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Progress window"
+                  value={progressWindow}
+                  onChange={(e) => setProgressWindow(Number(e.target.value))}
+                  className="px-3 py-1.5 text-xs font-medium rounded-lg border border-border-input bg-surface text-charcoal"
+                >
+                  <option value={30}>Last 30 days</option>
+                  <option value={60}>Last 60 days</option>
+                  <option value={90}>Last 90 days</option>
+                </select>
+                {Array.isArray(classProgress.series) && classProgress.series.length > 0 && (
+                  <select
+                    aria-label="Progress concept"
+                    value={progressConceptId}
+                    onChange={(e) => setProgressConceptId(e.target.value)}
+                    className="px-3 py-1.5 text-xs font-medium rounded-lg border border-border-input bg-surface text-charcoal"
+                  >
+                    <option value="">Overall class</option>
+                    {classProgress.series.map((c) => (
+                      <option key={c.concept_id} value={c.concept_id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              <div className="rounded-xl border border-border bg-surface p-4">
+                <p className="text-2xl font-display font-semibold text-ink tabular-nums">
+                  {classProgress.closed_in_window ?? 0}
+                </p>
+                <p className="text-xs text-slate">Gaps closed ({progressWindow}d)</p>
+              </div>
+              {[
+                { key: 'closed', label: 'Closed' },
+                { key: 'improving', label: 'Improving' },
+                { key: 'stayed', label: 'Stayed' },
+                { key: 'worsened', label: 'Worsened' },
+              ].map((tile) => (
+                <div key={tile.key} className="rounded-xl border border-border bg-surface p-4">
+                  <p className="text-2xl font-display font-semibold text-ink tabular-nums">
+                    {classProgress.outcomes?.[tile.key] ?? 0}
+                  </p>
+                  <p className="text-xs text-slate">{tile.label}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-2xl border border-border bg-surface p-6">
+              <LineChart
+                points={
+                  progressConceptId
+                    ? classProgress.series?.find((c) => c.concept_id === progressConceptId)?.series ?? []
+                    : classProgress.overall?.series ?? []
+                }
+                title={
+                  progressConceptId
+                    ? `${classProgress.series?.find((c) => c.concept_id === progressConceptId)?.name ?? 'Concept'} trend`
+                    : 'Overall class trend'
+                }
+              />
+            </div>
+
+            {Array.isArray(classProgress.trending_down) && classProgress.trending_down.length > 0 && (
+              <div className="rounded-2xl border border-border bg-surface p-6 flex flex-col gap-3">
+                <h3 className="font-display text-lg font-medium text-ink">
+                  Trending down
+                </h3>
+                <ul className="flex flex-col divide-y divide-border-subtle list-none m-0 p-0">
+                  {classProgress.trending_down.map((item, idx) => (
+                    <li key={`${item.student_id}-${item.concept_id}-${idx}`} className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                      <Link
+                        to={`/class/${classId}/insights/students/${item.student_id}?tab=progress`}
+                        className="text-sm font-medium text-ink hover:underline underline-offset-4"
+                      >
+                        {item.full_name}
+                      </Link>
+                      <span className="text-xs text-slate">{item.concept_name}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </section>
+        )}
 
         <ReportPanel
           classId={classId}
