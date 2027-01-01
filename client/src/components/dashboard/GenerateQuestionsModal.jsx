@@ -117,6 +117,10 @@ function DraftCard({
         </div>
       )}
 
+      {draft.rationale && (
+        <p className="text-xs text-slate"><span className="font-semibold">Why it fits: </span>{draft.rationale}</p>
+      )}
+
       {editing ? (
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-1">
@@ -360,6 +364,7 @@ export default function GenerateQuestionsModal({
           options: d.type === 'mcq' ? d.options : null,
           correct_answer: d.correct_answer,
           explanation: d.explanation ?? null,
+          rationale: d.rationale ?? '',
           concept_id: d.concept_id || conceptId,
           check_status: d.check?.status ?? 'unverifiable',
         })),
@@ -521,6 +526,11 @@ export default function GenerateQuestionsModal({
 
       {!generating && drafts.length > 0 && (
         <div className="flex flex-col gap-4 border-t border-border pt-4">
+          {drafts.length < Math.min(10, Math.max(1, Number(count) || 1)) && (
+            <div className="rounded-lg border border-amber/40 bg-amber-light px-3 py-2 text-xs text-amber-dark">
+              Only {drafts.length} of {Math.min(10, Math.max(1, Number(count) || 1))} requested drafts passed validation. You can save these or generate again for a full set.
+            </div>
+          )}
           {droppedCount > 0 && (
             <p className="text-xs text-slate tabular-nums">
               {droppedCount} {droppedCount === 1 ? 'draft was' : 'drafts were'} dropped automatically during validation.

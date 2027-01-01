@@ -137,39 +137,42 @@ describe('Async quiz submission, analysis worker, and keyed profile lock', () =>
 
     const worker = createAnalysisWorker({ db: db.client, concurrency: 2, maxAttempts: 3 });
 
-    // Attempt 1 -> fails, re-queued with +10s run_after
+    // Attempt 1 -> provider failure, re-queued with +10s run_after without burning attempts
     const p1 = await worker.pollOnce();
     expect(p1).toEqual({ claimed: 1, done: 0, retried: 1, failed: 0 });
     expect(db.getTable('analysis_jobs')[0].status).toBe('pending');
-    expect(db.getTable('analysis_jobs')[0].attempts).toBe(1);
+    expect(db.getTable('analysis_jobs')[0].attempts).toBe(0);
+    expect(db.getTable('analysis_jobs')[0].provider_failures).toBe(1);
     expect(db.getTable('ai_analyses')).toHaveLength(0);
 
     // Polling before 10s elapses should not claim the job
     vi.advanceTimersByTime(5000);
     expect((await worker.pollOnce()).claimed).toBe(0);
 
-    // Advance past 10s -> Attempt 2 fails, re-queued with +30s run_after
+    // Advance past 10s -> 2nd provider failure, re-queued with +30s run_after
     vi.advanceTimersByTime(6000);
     const p2 = await worker.pollOnce();
     expect(p2).toEqual({ claimed: 1, done: 0, retried: 1, failed: 0 });
-    expect(db.getTable('analysis_jobs')[0].attempts).toBe(2);
+    expect(db.getTable('analysis_jobs')[0].attempts).toBe(0);
+    expect(db.getTable('analysis_jobs')[0].provider_failures).toBe(2);
 
     // Polling at +15s should not claim
     vi.advanceTimersByTime(15000);
     expect((await worker.pollOnce()).claimed).toBe(0);
 
-    // Advance past +30s -> Attempt 3 succeeds
+    // Advance past +30s -> 3rd poll succeeds
     vi.advanceTimersByTime(16000);
     const p3 = await worker.pollOnce();
     expect(p3).toEqual({ claimed: 1, done: 1, retried: 0, failed: 0 });
 
     const finalJob = db.getTable('analysis_jobs')[0];
     expect(finalJob.status).toBe('done');
-    expect(finalJob.attempts).toBe(3);
+    expect(finalJob.attempts).toBe(1);
+    expect(finalJob.provider_failures).toBe(2);
     expect(db.getTable('ai_analyses')).toHaveLength(1);
   });
 
-  it('marks an always-failing job as failed with no ai_analyses row and analysis_available false in results', async () => {
+  it('keeps jobs pending without consuming attempts during repeated provider 503 errors', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-06-01T12:00:00.000Z'));
 
@@ -190,7 +193,7 @@ describe('Async quiz submission, analysis worker, and keyed profile lock', () =>
 
     const worker = createAnalysisWorker({ db: db.client, concurrency: 2, maxAttempts: 3 });
 
-    // Attempt 1 -> 10s backoff
+    // Provider failure 1 -> 10s backoff
     await worker.pollOnce();
 
     vi.advanceTimersByTime(11_000);
@@ -198,11 +201,12 @@ describe('Async quiz submission, analysis worker, and keyed profile lock', () =>
 
     vi.advanceTimersByTime(31_000);
     const p3 = await worker.pollOnce();
-    expect(p3).toEqual({ claimed: 1, done: 0, retried: 0, failed: 1 });
+    expect(p3).toEqual({ claimed: 1, done: 0, retried: 1, failed: 0 });
 
     const job = db.getTable('analysis_jobs')[0];
-    expect(job.status).toBe('failed');
-    expect(job.attempts).toBe(3);
+    expect(job.status).toBe('pending');
+    expect(job.attempts).toBe(0);
+    expect(job.provider_failures).toBe(3);
     expect(job.last_error).not.toContain('Secret student text');
     expect(db.getTable('ai_analyses')).toHaveLength(0);
 
@@ -213,10 +217,10 @@ describe('Async quiz submission, analysis worker, and keyed profile lock', () =>
       total: 1,
       submitted: 1,
       done: 0,
-      failed: 1,
-      pending: 0,
-      completed: true,
-      delayed: false,
+      failed: 0,
+      pending: 1,
+      completed: false,
+      delayed: true,
       attempt_number: 1,
       attempts_used: 1,
       max_attempts: 1,
@@ -230,7 +234,7 @@ describe('Async quiz submission, analysis worker, and keyed profile lock', () =>
     expect(resultsRes.body.results).toHaveLength(1);
     expect(resultsRes.body.results[0]).toMatchObject({
       question_id: questions[0].id,
-      status: 'failed',
+      status: 'pending',
       analysis_available: false,
       is_correct: null,
       root_gap: null,
@@ -348,23 +352,25 @@ describe('Async quiz submission, analysis worker, and keyed profile lock', () =>
     expect(db.getTable('analysis_jobs').every((j) => j.status === 'done')).toBe(true);
   });
 
-  it('serialises concurrent updateStudentProfile calls for the same student:subject:topic via keyed lock', async () => {
+  it('serialises concurrent updateStudentProfile calls for the same student:concept via keyed lock', async () => {
     const { db } = await buildTestApp();
     const { updateStudentProfile } = await import('../services/studentProfileService.js');
     const student = db.makeStudent();
+    const concept = db.makeConcept({ subject: 'Mathematics', name: 'Fractions' });
 
-    // Fire 6 concurrent updates for the exact same (student, subject, topic)
+    // Fire 6 concurrent updates for the exact same (student, concept)
     await Promise.all([
-      updateStudentProfile(student.id, 'Mathematics', 'Fractions', true),
-      updateStudentProfile(student.id, 'Mathematics', 'Fractions', false),
-      updateStudentProfile(student.id, 'Mathematics', 'Fractions', true),
-      updateStudentProfile(student.id, 'Mathematics', 'Fractions', true),
-      updateStudentProfile(student.id, 'Mathematics', 'Fractions', false),
-      updateStudentProfile(student.id, 'Mathematics', 'Fractions', true),
+      updateStudentProfile(student.id, 'Mathematics', 'Fractions', true, concept.id),
+      updateStudentProfile(student.id, 'Mathematics', 'Fractions', false, concept.id),
+      updateStudentProfile(student.id, 'Mathematics', 'Fractions', true, concept.id),
+      updateStudentProfile(student.id, 'Mathematics', 'Fractions', true, concept.id),
+      updateStudentProfile(student.id, 'Mathematics', 'Fractions', false, concept.id),
+      updateStudentProfile(student.id, 'Mathematics', 'Fractions', true, concept.id),
     ]);
 
     const profiles = db.getTable('student_profiles');
     expect(profiles).toHaveLength(1);
+    expect(profiles[0].concept_id).toBe(concept.id);
     expect(profiles[0].attempt_count).toBe(6);
   });
 
@@ -441,14 +447,16 @@ describe('Async quiz submission, analysis worker, and keyed profile lock', () =>
       vi.advanceTimersByTime(11_000);
     }
 
-    // 21st 429 -> marked failed with last_error 'rate_limited'
+    // 21st 429 -> still pending with attempts === 0 and provider_failures === 21
     const finalPoll = await rateLimitWorker.pollOnce();
-    expect(finalPoll).toEqual({ claimed: 1, done: 0, retried: 0, failed: 1 });
-    expect(db2.getTable('analysis_jobs')[0].status).toBe('failed');
+    expect(finalPoll).toEqual({ claimed: 1, done: 0, retried: 1, failed: 0 });
+    expect(db2.getTable('analysis_jobs')[0].status).toBe('pending');
+    expect(db2.getTable('analysis_jobs')[0].attempts).toBe(0);
+    expect(db2.getTable('analysis_jobs')[0].provider_failures).toBe(21);
     expect(db2.getTable('analysis_jobs')[0].last_error).toBe('rate_limited');
   });
 
-  it('4xx config errors (400/401/403/404) fail fast immediately and pause claiming for 5 minutes', async () => {
+  it('4xx config errors (400/401/403/404) keep jobs pending without burning attempts and pause claiming for 5 minutes', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-06-01T12:00:00.000Z'));
 
@@ -481,12 +489,12 @@ describe('Async quiz submission, analysis worker, and keyed profile lock', () =>
     const worker = createAnalysisWorker({ db: db.client, concurrency: 1, maxAttempts: 3 });
 
     const p1 = await worker.pollOnce();
-    expect(p1).toEqual({ claimed: 2, done: 0, retried: 0, failed: 2 });
+    expect(p1).toEqual({ claimed: 2, done: 0, retried: 2, failed: 0 });
 
     const jobs = db.getTable('analysis_jobs');
-    const failedJobs = jobs.filter((j) => j.status === 'failed');
-    expect(failedJobs).toHaveLength(2);
-    expect(failedJobs.every((j) => j.attempts === 1 && j.last_error === 'provider_config_error:404')).toBe(true);
+    const pausedJobs = jobs.filter((j) => j.last_error === 'provider_config_error:404');
+    expect(pausedJobs).toHaveLength(2);
+    expect(pausedJobs.every((j) => j.status === 'pending' && j.attempts === 0 && j.provider_failures === 1)).toBe(true);
 
     // One loud error log line for the 5-minute pause
     const configLogs = console.error.mock.calls.filter((c) =>
@@ -498,11 +506,13 @@ describe('Async quiz submission, analysis worker, and keyed profile lock', () =>
     vi.advanceTimersByTime(4 * 60 * 1000);
     expect((await worker.pollOnce()).claimed).toBe(0);
 
-    // After 5 minutes, claiming resumes
+    // After 5 minutes, claiming resumes and all jobs complete
     vi.advanceTimersByTime(61 * 1000);
     aiMock.reset();
     const p2 = await worker.pollOnce();
-    expect(p2).toEqual({ claimed: 1, done: 1, retried: 0, failed: 0 });
+    expect(p2).toEqual({ claimed: 2, done: 2, retried: 0, failed: 0 });
+    const p3 = await worker.pollOnce();
+    expect(p3).toEqual({ claimed: 1, done: 1, retried: 0, failed: 0 });
   });
 
   it('GEMINI_MAX_RPM token bucket limits provider calls per minute', async () => {

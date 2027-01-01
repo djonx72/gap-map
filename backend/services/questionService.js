@@ -736,7 +736,10 @@ export const batchCreateQuestions = async (teacherId, payload) => {
   }
 
   const generatedAt = new Date().toISOString();
-  const modelName = (process.env.GEMINI_MODEL || '').trim() || 'gemini-3.8-flash';
+  const providerName = String(process.env.AI_PROVIDER || 'gemini').trim().toLowerCase();
+  const modelName = providerName === 'claude'
+    ? (process.env.ANTHROPIC_MODEL || '').trim() || 'claude-haiku-4-5'
+    : (process.env.GEMINI_MODEL || '').trim() || 'gemini-3.8-flash';
 
   const insertRows = questions.map((q) => ({
     class_id,
@@ -754,6 +757,8 @@ export const batchCreateQuestions = async (teacherId, payload) => {
       model: modelName,
       generated_at: generatedAt,
       check_status: q.check_status,
+      rationale: q.rationale,
+      tested_concept_id: q.concept_id ?? null,
       prompt_version: PROMPT_VERSION,
     },
   }));

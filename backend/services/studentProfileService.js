@@ -2,7 +2,7 @@ import supabaseAdmin from '../lib/supabaseAdmin.js';
 
 /**
  * In-process keyed promise queue so concurrent workers updating the same
- * (student_id, subject, topic) row do not overwrite each other's read-modify-write.
+ * (student_id, concept_id) row do not overwrite each other's read-modify-write.
  *
  * NOTE (future work): This lock only serialises updates within a single Node.js
  * process. If GapMap scales to multiple backend instances, replace the
@@ -26,14 +26,27 @@ function enqueueProfileUpdate(key, task) {
   return current;
 }
 
-const executeProfileUpdate = async (studentId, subject, topic, isCorrect) => {
+const executeProfileUpdate = async (studentId, subject, topic, isCorrect, conceptId = null) => {
   try {
+    let resolvedConceptId = conceptId;
+    if (!resolvedConceptId) {
+      const { data: concept, error: conceptError } = await supabaseAdmin
+        .from('concepts')
+        .select('id')
+        .eq('subject', subject)
+        .eq('name', topic)
+        .is('school_id', null)
+        .maybeSingle();
+      if (conceptError) throw conceptError;
+      resolvedConceptId = concept?.id ?? null;
+    }
+    if (!resolvedConceptId) return null;
+
     const { data: existingProfile, error: fetchError } = await supabaseAdmin
       .from('student_profiles')
       .select('*')
       .eq('student_id', studentId)
-      .eq('subject', subject)
-      .eq('topic', topic)
+      .eq('concept_id', resolvedConceptId)
       .maybeSingle();
 
     if (fetchError) {
@@ -64,6 +77,8 @@ const executeProfileUpdate = async (studentId, subject, topic, isCorrect) => {
           strength_score: newStrength,
           gap_score: newGap,
           attempt_count: attemptCount + 1,
+          confidence: Math.min(1, (attemptCount + 1) / 3),
+          last_attempt_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         })
         .eq('id', existingProfile.id);
@@ -76,9 +91,12 @@ const executeProfileUpdate = async (studentId, subject, topic, isCorrect) => {
         .from('student_profiles')
         .insert([{
           student_id: studentId,
+          concept_id: resolvedConceptId,
           subject,
           topic,
           attempt_count: 1,
+          confidence: 1 / 3,
+          last_attempt_at: new Date().toISOString(),
           strength_score: isCorrect ? 0.70 : 0.10,
           gap_score: isCorrect ? 0.10 : 0.70,
         }]);
@@ -96,9 +114,9 @@ const executeProfileUpdate = async (studentId, subject, topic, isCorrect) => {
   }
 };
 
-export const updateStudentProfile = (studentId, subject, topic, isCorrect) => {
-  const lockKey = `${studentId}:${subject}:${topic}`;
+export const updateStudentProfile = (studentId, subject, topic, isCorrect, conceptId = null) => {
+  const lockKey = `${studentId}:${conceptId || `${subject}:${topic}`}`;
   return enqueueProfileUpdate(lockKey, () =>
-    executeProfileUpdate(studentId, subject, topic, isCorrect)
+    executeProfileUpdate(studentId, subject, topic, isCorrect, conceptId)
   );
 };

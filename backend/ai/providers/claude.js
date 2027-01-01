@@ -80,6 +80,7 @@ function createProviderError(
   { status = null, retryable = false, attempts = 1, retryAfterSeconds = null }
 ) {
   const err = new Error(message);
+  err.providerError = true;
   err.status = status;
   err.retryable = retryable;
   err.attempts = attempts;

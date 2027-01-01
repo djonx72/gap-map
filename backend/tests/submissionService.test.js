@@ -115,7 +115,7 @@ describe('submissionService (async queue & status)', () => {
 
     await afterResponse();
     expect(mockUpdateStudentProfile).toHaveBeenCalledTimes(1);
-    expect(mockUpdateStudentProfile).toHaveBeenCalledWith(student.id, 'Mathematics', 'Fractions', true);
+    expect(mockUpdateStudentProfile).toHaveBeenCalledWith(student.id, 'Mathematics', 'Fractions', true, null);
   });
 
   it('makes DB work independent of quiz size: 20-question quiz <= 12 DB calls and within +2 of a 5-question quiz', async () => {

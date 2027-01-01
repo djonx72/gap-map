@@ -232,7 +232,7 @@ async function analyseAnswer(submission, opts) {
       } catch (err) {
         console.error('[AI Engine] Error analysing submission:', err.message);
 
-        return {
+        const fallback = {
           submission_id,
           is_correct:        false,
           root_gap:          null,
@@ -243,7 +243,16 @@ async function analyseAnswer(submission, opts) {
           concept_id:        questionConceptId,
           concept_flagged:   false,
           suggested_concept: null,
+          ai_failed: true,
         };
+        Object.defineProperties(fallback, {
+          ai_error_status: { value: typeof err?.status === 'number' ? err.status : null },
+          ai_retry_after_seconds: { value: err?.retryAfterSeconds ?? null },
+          ai_error_name: { value: err?.name ?? null },
+          ai_error_kind: { value: 'provider' },
+          ai_error_reason: { value: 'AI analysis failed' },
+        });
+        return fallback;
       }
     }
   }
@@ -298,6 +307,14 @@ async function analyseAnswer(submission, opts) {
     });
     Object.defineProperty(fallback, 'ai_error_name', {
       value: typeof err?.name === 'string' ? err.name : null,
+      enumerable: false,
+    });
+    Object.defineProperty(fallback, 'ai_error_kind', {
+      value: err?.providerError || typeof err?.status === 'number' ||
+        /timeout|network/i.test(String(err?.message || '')) ||
+        err?.name === 'AiBusyError' || err?.name === 'AiUnavailableError'
+        ? 'provider'
+        : 'analysis',
       enumerable: false,
     });
     Object.defineProperty(fallback, 'ai_error_reason', {

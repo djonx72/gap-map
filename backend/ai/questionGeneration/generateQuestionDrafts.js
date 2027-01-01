@@ -123,6 +123,11 @@ export function validateRawDrafts(rawDrafts, { classId, conceptId, conceptName, 
       typeof raw.hint === 'string' && raw.hint.trim()
         ? raw.hint.trim().slice(0, 300)
         : null;
+    const rationale = typeof raw.rationale === 'string' ? raw.rationale.trim().slice(0, 300) : '';
+    if (mode === 'teacher' && !rationale) {
+      dropped++;
+      continue;
+    }
 
     valid.push({
       draft_id: crypto.randomUUID(),
@@ -133,6 +138,7 @@ export function validateRawDrafts(rawDrafts, { classId, conceptId, conceptName, 
       correct_answer: result.data.correct_answer,
       accepted_answers: acceptedAnswers,
       explanation: result.data.explanation,
+      rationale,
       hint,
       distractor_notes: distractorNotes,
       concept_id: conceptId,
@@ -192,6 +198,8 @@ export async function generateQuestionDrafts(provider, params, opts = {}) {
     return {
       drafts: [],
       dropped,
+      expected_count: count,
+      complete: false,
       ai_available: true,
     };
   }
@@ -211,10 +219,14 @@ export async function generateQuestionDrafts(provider, params, opts = {}) {
       correct_answer: d.correct_answer,
       ...(mode === 'pool' ? { accepted_answers: d.accepted_answers, hint: d.hint } : {}),
       explanation: d.explanation,
+      rationale: d.rationale,
       concept_id: d.concept_id,
+      tested_concept_id: d.concept_id,
       check: d.check,
     })),
     dropped,
+    expected_count: count,
+    complete: checked.length === count,
     ai_available,
   };
 }

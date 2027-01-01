@@ -2,6 +2,7 @@ import pLimit from 'p-limit';
 import supabaseAdmin from '../lib/supabaseAdmin.js';
 import { analyseAnswer } from '../ai/analyseAnswer.js';
 import { updateStudentProfile } from '../services/studentProfileService.js';
+import { recordConceptProgress } from '../services/conceptProgressService.js';
 import { isUsableAnalysis } from '../services/insightsCalculations.js';
 import { sendOperationalAlert } from '../lib/alerting.js';
 import {
@@ -29,7 +30,6 @@ const DEFAULT_SHUTDOWN_TIMEOUT_MS = 25_000;
 const DEFAULT_RATE_LIMIT_DELAY_SEC = 60;
 const MAX_RATE_LIMIT_DELAY_SEC = 60 * 60; // 1 hour
 const RATE_LIMIT_BACKOFF_SECONDS = [60, 120, 300, 900, 1800, 3600]; // 1m -> 2m -> 5m -> 15m -> 30m -> 1h
-const MAX_RATE_LIMIT_RELEASES = 20;
 const RATE_LIMIT_AUTO_REQUEUE_AFTER_MS = 60 * 60 * 1000; // 1 hour before auto-retrying rate_limited failures
 const RATE_LIMIT_AUTO_REQUEUE_MAX_AGE_MS = 24 * 60 * 60 * 1000; // stop auto-retrying after 24 hours
 const RETRY_BACKOFF_SECONDS = [10, 30, 90];
@@ -133,10 +133,6 @@ export function createAnalysisWorker(options = {}) {
   const maxRpm = parseNonNegativeInt(
     options.maxRpm ?? process.env.GEMINI_MAX_RPM,
     0
-  );
-  const maxRateLimitReleases = parsePositiveInt(
-    options.maxRateLimitReleases,
-    MAX_RATE_LIMIT_RELEASES
   );
   const rateLimitAutoRequeueAfterMs = parsePositiveInt(
     options.rateLimitAutoRequeueAfterMs ?? process.env.ANALYSIS_RATE_LIMIT_REQUEUE_AFTER_MS,
@@ -320,7 +316,7 @@ export function createAnalysisWorker(options = {}) {
     // 1. Fetch candidate pending jobs whose run_after <= now()
     const { data: candidates, error: selectError } = await db
       .from('analysis_jobs')
-      .select('id, submission_id, status, attempts, run_after, created_at')
+      .select('id, submission_id, status, attempts, provider_failures, run_after, created_at')
       .eq('status', 'pending')
       .lte('run_after', nowIso)
       .order('created_at', { ascending: true })
@@ -350,7 +346,7 @@ export function createAnalysisWorker(options = {}) {
         })
         .eq('id', candidate.id)
         .eq('status', 'pending')
-        .select('id, submission_id, status, attempts, locked_at, run_after, created_at')
+        .select('id, submission_id, status, attempts, provider_failures, locked_at, run_after, created_at')
         .maybeSingle();
 
       if (claimError) {
@@ -643,7 +639,9 @@ export function createAnalysisWorker(options = {}) {
 
             // Best-effort student profile update (never fail the job)
             try {
-              await updateProfileFn(sub.student_id, subject, question.topic, aiResult.is_correct);
+              const effectiveConceptId = aiResult.concept_id ?? question.concept_id ?? null;
+              await updateProfileFn(sub.student_id, subject, question.topic, aiResult.is_correct, effectiveConceptId);
+              await recordConceptProgress(sub.student_id, effectiveConceptId, sub.id);
             } catch (profileErr) {
               console.error(
                 '[AnalysisWorker] Best-effort student profile update failed:',
@@ -679,8 +677,8 @@ export function createAnalysisWorker(options = {}) {
             return;
           }
 
-          // (a) Rate limit: 429 or any status with Retry-After
-          // Does NOT consume an attempt; triggers worker-wide cooldown; capped at 20 releases/job
+          // (a) Rate limit: 429 or any status with Retry-After. Never consumes a
+          // per-job attempt; cooldown applies to the whole worker/provider queue.
           const isRateLimited =
             status === 429 ||
             (typeof retryAfterSeconds === 'number' && Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0);
@@ -692,57 +690,66 @@ export function createAnalysisWorker(options = {}) {
 
             const restoredAttempts = Math.max(0, (job.attempts || 1) - 1);
 
-            if (previousReleases >= maxRateLimitReleases) {
-              rateLimitReleaseCounts.delete(job.id);
-              await db
-                .from('analysis_jobs')
-                .update({
-                  status: 'failed',
-                  attempts: restoredAttempts,
-                  locked_at: null,
-                  last_error: 'rate_limited',
-                  updated_at: nowUpdateIso,
-                })
-                .eq('id', job.id);
-              failedCount += 1;
-            } else {
-              rateLimitReleaseCounts.set(job.id, previousReleases + 1);
-              await db
-                .from('analysis_jobs')
-                .update({
-                  status: 'pending',
-                  attempts: restoredAttempts,
-                  locked_at: null,
-                  run_after: new Date(nowMs + delaySec * 1000).toISOString(),
-                  last_error: 'rate_limited',
-                  updated_at: nowUpdateIso,
-                })
-                .eq('id', job.id);
-              retriedCount += 1;
-            }
-            return;
-          }
-
-          // (c) Provider config errors (400/401/403/404): fail immediately & pause claiming 5 min
-          if (typeof status === 'number' && CONFIG_ERROR_STATUSES.has(status)) {
-            triggerConfigErrorPause(nowMs, status);
-            rateLimitReleaseCounts.delete(job.id);
+            rateLimitReleaseCounts.set(job.id, previousReleases + 1);
             await db
               .from('analysis_jobs')
               .update({
-                status: 'failed',
+                status: 'pending',
+                attempts: restoredAttempts,
+                provider_failures: (job.provider_failures || 0) + 1,
                 locked_at: null,
+                run_after: new Date(nowMs + delaySec * 1000).toISOString(),
+                last_error: 'rate_limited',
+                updated_at: nowUpdateIso,
+              })
+              .eq('id', job.id);
+            retriedCount += 1;
+            return;
+          }
+
+          // Provider availability/configuration errors remain pending. Only an
+          // invalid per-job response (e.g. unparsable model output) consumes attempts.
+          if (typeof status === 'number' && CONFIG_ERROR_STATUSES.has(status)) {
+            triggerConfigErrorPause(nowMs, status);
+            await db
+              .from('analysis_jobs')
+              .update({
+                status: 'pending',
+                attempts: Math.max(0, (job.attempts || 1) - 1),
+                provider_failures: (job.provider_failures || 0) + 1,
+                locked_at: null,
+                run_after: new Date(nowMs + 300_000).toISOString(),
                 last_error: `provider_config_error:${status}`,
                 updated_at: nowUpdateIso,
               })
               .eq('id', job.id);
-            failedCount += 1;
+            retriedCount += 1;
             return;
           }
 
-          // (b) 5xx, timeouts, network, and other transient errors: 10s, 30s, 90s up to maxAttempts
           const lastError = formatSafeLastError(aiResult);
+          if (aiResult?.ai_error_kind === 'provider') {
+            const failures = (job.provider_failures || 0) + 1;
+            const backoffSec = RETRY_BACKOFF_SECONDS[
+              Math.min(failures - 1, RETRY_BACKOFF_SECONDS.length - 1)
+            ];
+            await db
+              .from('analysis_jobs')
+              .update({
+                status: 'pending',
+                attempts: Math.max(0, (job.attempts || 1) - 1),
+                provider_failures: failures,
+                locked_at: null,
+                run_after: new Date(nowMs + backoffSec * 1000).toISOString(),
+                last_error: lastError,
+                updated_at: nowUpdateIso,
+              })
+              .eq('id', job.id);
+            retriedCount += 1;
+            return;
+          }
 
+          // Invalid output and other per-job failures consume the bounded job attempts.
           if (job.attempts < maxAttempts) {
             const backoffSec = computeBackoffSeconds(job.attempts);
             await db

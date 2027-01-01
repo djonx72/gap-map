@@ -10,6 +10,7 @@ import { ensureItems, gradeItemAnswer, toStudentItem, recordServed, recordResult
 import { createSession, nextTarget, applyResult, conclude } from './diagnosticEngine.js';
 import { AiBusyError, AiUnavailableError } from '../../ai/guard/aiErrors.js';
 import { DIAG_MAX_OFFERED, DIAG_MAX_QUESTIONS, DIAG_SESSIONS_PER_DAY } from '../../config/engineConstants.js';
+import { recordConceptProgress } from '../conceptProgressService.js';
 
 function makeError(statusCode, publicMessage, internalMessage) {
   const err = new Error(internalMessage || publicMessage);
@@ -548,6 +549,8 @@ export async function answerDiagnostic(studentId, sessionId, { step_order, answe
     console.error('[diagnosticService.answerDiagnostic] step update error:', updStepErr.message);
     throw makeError(500, 'Unable to save your answer right now.');
   }
+  try { await recordConceptProgress(studentId, step.concept_id, step.id); }
+  catch (progressError) { console.error('[diagnosticService.answerDiagnostic] Snapshot write failed:', progressError?.message || progressError); }
 
   const state = structuredClone(session.state);
   applyResult(state, step.concept_id, verdict);

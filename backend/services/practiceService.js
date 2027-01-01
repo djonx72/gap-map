@@ -4,6 +4,7 @@ import { buildSessions, conceptState } from './evidence/evidenceMath.js';
 import { ensureItems, toStudentItem, getHint, gradeItemAnswer, revealItem, recordServed, recordResult, reportItem } from './itemPoolService.js';
 import { PRACTICE_QUESTIONS, PRACTICE_SESSIONS_PER_DAY } from '../config/engineConstants.js';
 import { AiBusyError, AiUnavailableError } from '../ai/guard/aiErrors.js';
+import { recordConceptProgress } from './conceptProgressService.js';
 
 const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode, publicMessage: message });
 const dayStart = () => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())).toISOString(); };
@@ -105,7 +106,9 @@ export async function answer(studentId,id,{step_order,answer}) {
   if(s.status!=='active'||step_order!==s.current_index+1) throw fail(409,'This practice step is no longer current.');
   const item=await itemById(s.item_ids[s.current_index]); const {data:prior}=await supabaseAdmin.from('practice_answers').select('hint_used').eq('session_id',id).eq('step_order',step_order).maybeSingle();
   let graded; try { graded=await gradeItemAnswer(item,answer); } catch(e) { if(e instanceof AiBusyError || e instanceof AiUnavailableError || e?.statusCode===503) throw fail(503,'Grading is temporarily busy. Please try again.'); throw e; }
-  const now=new Date().toISOString(); const {error:ae}=await supabaseAdmin.from('practice_answers').upsert({session_id:id,step_order,item_id:item.id,answer,verdict:graded.verdict,hint_used:Boolean(prior?.hint_used),answered_at:now},{onConflict:'session_id,step_order'}); if(ae) throw fail(500,'Unable to save your answer.');
+  const now=new Date().toISOString(); const {data:savedAnswer,error:ae}=await supabaseAdmin.from('practice_answers').upsert({session_id:id,step_order,item_id:item.id,answer,verdict:graded.verdict,hint_used:Boolean(prior?.hint_used),answered_at:now},{onConflict:'session_id,step_order'}).select('id').single(); if(ae) throw fail(500,'Unable to save your answer.');
+  try { await recordConceptProgress(studentId,s.concept_id,savedAnswer?.id); }
+  catch (progressError) { console.error('[practiceService.answer] Snapshot write failed:',progressError?.message || progressError); }
   await recordResult(item.id,graded.verdict==='correct'); const nextIndex=s.current_index+1; const done=nextIndex>=s.item_ids.length; const {data:updated,error:ue}=await supabaseAdmin.from('practice_sessions').update({current_index:nextIndex,status:done?'finished':'active',finished_at:done?now:null}).eq('id',id).select('*').single(); if(ue) throw fail(500,'Unable to save practice progress.');
   if(done) { const after=await stateAt(studentId,s.concept_id,now); const {data:finished,error:fe}=await supabaseAdmin.from('practice_sessions').update({profile_after:{level:after.level,score:after.score,as_of:now}}).eq('id',id).select('*').single(); if(fe) throw fail(500,'Unable to save practice summary.'); Object.assign(updated,finished); }
   else await recordServed(s.item_ids[nextIndex]);

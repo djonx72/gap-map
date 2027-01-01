@@ -1,6 +1,7 @@
 import supabaseAdmin from '../lib/supabaseAdmin.js';
 import { verifyStudentEnrollment } from './classService.js';
 import { updateStudentProfile } from './studentProfileService.js';
+import { recordConceptProgress } from './conceptProgressService.js';
 import { tryGradeLocally } from '../ai/analyseAnswer.js';
 import { getAiHealth } from '../ai/providers/index.js';
 import { isUsableAnalysis } from './insightsCalculations.js';
@@ -263,6 +264,8 @@ export const processQuizSubmission = async (studentId, quizId, answers, attemptN
         localProfileUpdates.push({
           topic: question.topic,
           is_correct: localResult.is_correct,
+          concept_id: localResult.concept_id ?? question.concept_id ?? null,
+          source_event_id: sub.id,
         });
       } else {
         jobsToInsert.push({ submission_id: sub.id, status: 'pending' });
@@ -312,7 +315,8 @@ export const processQuizSubmission = async (studentId, quizId, answers, attemptN
     let failedCount = 0;
     for (const item of localProfileUpdates) {
       try {
-        await updateStudentProfile(studentId, subject, item.topic, item.is_correct);
+        await updateStudentProfile(studentId, subject, item.topic, item.is_correct, item.concept_id);
+        await recordConceptProgress(studentId, item.concept_id, item.source_event_id);
       } catch {
         failedCount += 1;
       }
