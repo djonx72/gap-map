@@ -20,13 +20,16 @@ export function buildSessions(events) {
     let session = grouped.get(key);
     if (!session) {
       session = { source: event.source, session_id: event.session_id, concept_id: event.concept_id,
-        answers: 0, credited_correct: 0, at: null };
+        answers: 0, credited_correct: 0, at: null, source_event_id: null };
       grouped.set(key, session);
     }
     session.answers += 1;
     if (event.correct === true) session.credited_correct += event.assisted ? HINT_CREDIT : 1;
     const ts = event.at ? Date.parse(event.at) : NaN;
-    if (Number.isFinite(ts) && (!session.at || ts > Date.parse(session.at))) session.at = event.at;
+    if (Number.isFinite(ts) && (!session.at || ts >= Date.parse(session.at))) {
+      session.at = event.at;
+      session.source_event_id = event.event_id ?? session.source_event_id;
+    }
   }
   return [...grouped.values()].sort((a, b) => {
     const ta = Date.parse(a.at) || 0, tb = Date.parse(b.at) || 0;
@@ -60,6 +63,7 @@ export function measurementSeries(sessions, conceptId) {
   return matching.map((_, i) => {
     const state = conceptState(matching.slice(0, i + 1));
     return { ...state, session_id: matching[i].session_id, at: matching[i].at,
+      source: matching[i].source, source_event_id: matching[i].source_event_id ?? null,
       confident: state.confidence >= MIN_CONFIDENCE_FOR_LEVEL };
   });
 }

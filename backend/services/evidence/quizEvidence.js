@@ -75,7 +75,8 @@ export async function loadQuizEvents({ studentIds, classId = null, quizId = null
     if (!isUsableAnalysis(analysis)) continue;
     const conceptId = analysis.concept_id ?? qById.get(sub.question_id)?.concept_id ?? null;
     if (!conceptId) continue;
-    events.push({ student_id: sub.student_id, concept_id: conceptId, source: 'quiz',
+    events.push({ event_id: sub.id, quiz_id: sub.quiz_id, attempt_number: sub.attempt_number ?? 1,
+      student_id: sub.student_id, concept_id: conceptId, source: 'quiz',
       session_id: `${sub.quiz_id}:${sub.attempt_number ?? 1}`, at: sub.submitted_at,
       correct: analysis.is_correct === true, assisted: false, root_gap: analysis.root_gap ?? null });
   }

@@ -2,7 +2,7 @@
 // Builds sanitised system & user prompts for teacher-facing AI question generation.
 // Mirrors buildPrompt.js entity-encoding, length-capping, and XML-tag isolation.
 
-export const PROMPT_VERSION = 'qgen-v1';
+export const PROMPT_VERSION = 'qgen-v2';
 
 export const sanitise = (value, maxLength = 2000) =>
   String(value ?? '')
@@ -31,6 +31,7 @@ CRITICAL OUTPUT RULES:
   - "options": for "mcq" ONLY, an array of EXACTLY 4 distinct non-empty strings; null for other types
   - "correct_answer": for "mcq", MUST match one of the 4 strings in "options" EXACTLY; for other types, a concise model answer
   - "explanation": teacher-facing worked explanation (max 2000 chars)
+  - "rationale": one short sentence describing why the question tests the requested concept
   - "distractor_notes": for "mcq" ONLY, an array of EXACTLY 3 short strings — one per wrong option — naming the specific misconception each wrong option represents; null for other types
 - Do NOT return concept_id or student data.
 - For "mcq", every wrong option must be plausible, distinct from the other options and the key, and represent a real student misconception.

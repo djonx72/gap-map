@@ -10,6 +10,7 @@ import { ensureItems, gradeItemAnswer, toStudentItem, recordServed, recordResult
 import { createSession, nextTarget, applyResult, conclude } from './diagnosticEngine.js';
 import { AiBusyError, AiUnavailableError } from '../../ai/guard/aiErrors.js';
 import { DIAG_MAX_OFFERED, DIAG_MAX_QUESTIONS, DIAG_SESSIONS_PER_DAY } from '../../config/engineConstants.js';
+import { recordConceptProgress } from '../conceptProgressService.js';
 
 function makeError(statusCode, publicMessage, internalMessage) {
   const err = new Error(internalMessage || publicMessage);
@@ -548,6 +549,8 @@ export async function answerDiagnostic(studentId, sessionId, { step_order, answe
     console.error('[diagnosticService.answerDiagnostic] step update error:', updStepErr.message);
     throw makeError(500, 'Unable to save your answer right now.');
   }
+  try { await recordConceptProgress(studentId, step.concept_id, step.id); }
+  catch (progressError) { console.error('[diagnosticService.answerDiagnostic] Snapshot write failed:', progressError?.message || progressError); }
 
   const state = structuredClone(session.state);
   applyResult(state, step.concept_id, verdict);
@@ -671,4 +674,43 @@ export async function getStudentDiagnosticsForClass(classId, studentId) {
       path,
     };
   });
+}
+
+/**
+ * Returns the latest discovered threshold concept name per (student_id, origin_concept_id)
+ * for finished diagnostic sessions originating from active quizzes in `classId`.
+ *
+ * @param {string} classId
+ * @param {{ quizId?: string|null }} [options]
+ * @returns {Promise<Record<string, Record<string, string>>>}
+ */
+export async function getClassDiagnosticThresholds(classId, { quizId = null } = {}) {
+  let quizQuery = activeQuizzesQuery('id').eq('class_id', classId);
+  if (quizId) {
+    quizQuery = quizQuery.eq('id', quizId);
+  }
+  const { data: quizzes, error: qErr } = await quizQuery;
+  if (qErr || !quizzes?.length) return {};
+
+  const quizIds = quizzes.map((q) => q.id);
+  const { data: sessions, error: sErr } = await supabaseAdmin
+    .from('diagnostic_sessions')
+    .select('student_id, origin_concept_id, resolved_concept_id, finished_at, state')
+    .in('quiz_id', quizIds)
+    .eq('status', 'finished')
+    .order('finished_at', { ascending: false });
+
+  if (sErr || !sessions?.length) return {};
+
+  const result = {};
+  for (const s of sessions) {
+    if (!s.student_id || !s.origin_concept_id || !s.resolved_concept_id) continue;
+    if (!result[s.student_id]) result[s.student_id] = {};
+    // Keep the most recent finished session for each (student, origin concept)
+    if (result[s.student_id][s.origin_concept_id]) continue;
+    const names = s.state?.names || {};
+    result[s.student_id][s.origin_concept_id] =
+      names[s.resolved_concept_id] ?? s.resolved_concept_id;
+  }
+  return result;
 }

@@ -63,6 +63,7 @@ describe('question generation prompts and validation', () => {
           options: ['1/4', '2/6', '3/4', '1'],
           correct_answer: '3/4',
           explanation: 'LCD is 4.',
+          rationale: 'Checks fraction addition.',
           distractor_notes: ['Did not add', 'Added denominators', 'Rounded up'],
         },
         {
@@ -129,6 +130,7 @@ describe('POST /questions/generate & POST /questions/batch', () => {
         options: ['1/4', '2/6', '3/4', '1'],
         correct_answer: '3/4',
         explanation: 'Use denominator 4.',
+        rationale: 'Checks fraction addition with common denominators.',
         distractor_notes: ['Chose addend', 'Added denominators', 'Overestimated'],
       },
       {
@@ -137,6 +139,7 @@ describe('POST /questions/generate & POST /questions/batch', () => {
         content: 'Write 0.5 as a fraction',
         correct_answer: '1/2',
         explanation: '0.5 equals one half.',
+        rationale: 'Checks decimal-to-fraction conversion.',
       },
       {
         type: 'short',
@@ -144,6 +147,7 @@ describe('POST /questions/generate & POST /questions/batch', () => {
         content: 'Mismatch sample',
         correct_answer: '5',
         explanation: 'Should be flagged.',
+        rationale: 'Checks a single-step calculation.',
       },
       {
         type: 'long',
@@ -151,6 +155,7 @@ describe('POST /questions/generate & POST /questions/batch', () => {
         content: 'Explain why common denominators matter.',
         correct_answer: 'Same-sized parts are needed to add fractions.',
         explanation: 'Conceptual explanation.',
+        rationale: 'Checks the selected curriculum concept.',
       },
     ];
 

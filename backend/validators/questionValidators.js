@@ -262,6 +262,7 @@ export const validateBatchQuestionsInput = (body) => {
     validated.push({
       ...res.data,
       check_status: rawCheckStatus,
+      rationale: typeof item.rationale === 'string' ? item.rationale.trim().slice(0, 300) : '',
     });
   }
 

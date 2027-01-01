@@ -28,7 +28,7 @@ function renderMath(token, katex) {
   try {
     result = katex.renderToString(token.value, {
       displayMode: token.display,
-      throwOnError: true,
+      throwOnError: false,
       trust: false,
       strict: 'ignore',
       maxExpand: 1000,

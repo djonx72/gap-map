@@ -78,13 +78,14 @@ export async function loadDiagnosticEvents({ studentIds, classId = null, quizId 
   if (!sessions.length) return [];
 
   const studentBySession = new Map(sessions.map((s) => [s.id, s.student_id]));
+  const quizBySession = new Map(sessions.map((s) => [s.id, s.quiz_id]));
   const sessionIds = sessions.map((s) => s.id);
 
   const steps = await fetchAllPaginated(
     (batch, from, to) =>
       supabaseAdmin
         .from('diagnostic_steps')
-        .select('session_id, concept_id, verdict, answered_at')
+        .select('id, session_id, concept_id, verdict, answered_at')
         .in('session_id', batch)
         .order('session_id', { ascending: true })
         .order('step_order', { ascending: true })
@@ -99,6 +100,8 @@ export async function loadDiagnosticEvents({ studentIds, classId = null, quizId 
     const studentId = studentBySession.get(step.session_id);
     if (!studentId || !step.concept_id) continue;
     events.push({
+      event_id: step.id,
+      quiz_id: quizBySession.get(step.session_id) ?? null,
       student_id: studentId,
       concept_id: step.concept_id,
       source: 'diagnostic',

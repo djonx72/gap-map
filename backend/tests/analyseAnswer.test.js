@@ -321,7 +321,7 @@ describe('analyseAnswer', () => {
       expect(isUsableAnalysis(result)).toBe(true);
     });
 
-    it('returns deterministic incorrect verdict with confidence 1.00 (not fallback) when provider fails on a wrong MCQ', async () => {
+    it('returns retryable provider failure metadata (ai_failed: true) when provider fails on a wrong MCQ', async () => {
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       mockProvider.analyse.mockRejectedValueOnce(new Error('AI service error (status 503)'));
 
@@ -339,9 +339,9 @@ describe('analyseAnswer', () => {
         concept_id: null,
         concept_flagged: false,
         suggested_concept: null,
+        ai_failed: true,
       });
-      expect(result).not.toHaveProperty('ai_failed');
-      expect(isUsableAnalysis(result)).toBe(true);
+      expect(result.ai_error_kind).toBe('provider');
 
       errorSpy.mockRestore();
     });

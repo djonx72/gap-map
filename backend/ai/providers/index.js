@@ -25,14 +25,16 @@
  *   Sends a system prompt and user message to the underlying model with retries
  *   and returns the raw JSON text string.
  * @property {(input?: Object) => Promise<Array<Object>>} generateQuestions
- *   Placeholder for Phase 2+ question generation. Currently throws `Error('not implemented')`.
+ *   Builds the question generation prompt, calls the underlying model with retries,
+ *   and returns the parsed array of draft questions.
  */
 
 import { createGeminiProvider } from './gemini.js';
+import { createClaudeProvider } from './claude.js';
 import { createGuardedProvider } from '../guard/aiGuard.js';
 export { AiBusyError, AiUnavailableError } from '../guard/aiErrors.js';
 
-export const ALLOWED_PROVIDERS = Object.freeze(['gemini']);
+export const ALLOWED_PROVIDERS = Object.freeze(['gemini', 'claude']);
 
 let cachedProvider = null;
 
@@ -56,6 +58,13 @@ export function getProvider() {
   if (providerName === 'gemini') {
     cachedProvider = createGuardedProvider(createGeminiProvider(), {
       defaultModel: (process.env.GEMINI_MODEL || '').trim() || 'gemini-3.8-flash',
+    });
+    return cachedProvider;
+  }
+
+  if (providerName === 'claude') {
+    cachedProvider = createGuardedProvider(createClaudeProvider(), {
+      defaultModel: (process.env.ANTHROPIC_MODEL || '').trim() || 'claude-haiku-4-5',
     });
     return cachedProvider;
   }

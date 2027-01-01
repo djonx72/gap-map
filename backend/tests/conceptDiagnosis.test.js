@@ -393,14 +393,15 @@ describe('Concept-aware diagnosis end-to-end (submissionService + analysisWorker
 
     const worker = createAnalysisWorker({ db: db.client });
     const poll = await worker.pollOnce();
-    expect(poll.done).toBe(1);
+    expect(poll.done).toBe(0);
+    expect(poll.retried).toBe(1);
+    expect(poll.failed).toBe(0);
 
-    const analyses = db.getTable('ai_analyses');
-    expect(analyses).toHaveLength(1);
-    expect(analyses[0].is_correct).toBe(false);
-    expect(analyses[0].concept_id).toBe(concept.id);
-    expect(analyses[0].concept_flagged).toBe(false);
-    expect(analyses[0].suggested_concept).toBeNull();
+    const job = db.getTable('analysis_jobs')[0];
+    expect(job.status).toBe('pending');
+    expect(job.attempts).toBe(0);
+    expect(job.provider_failures).toBe(1);
+    expect(db.getTable('ai_analyses')).toHaveLength(0);
   });
 });
 
