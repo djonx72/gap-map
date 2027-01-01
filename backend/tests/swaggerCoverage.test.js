@@ -8,6 +8,10 @@ import quizzesRouter, { ROUTE_MANIFEST as QUIZZES_MANIFEST } from '../routes/qui
 import submissionsRouter, { ROUTE_MANIFEST as SUBMISSIONS_MANIFEST } from '../routes/submissions.js';
 import insightsRouter, { ROUTE_MANIFEST as INSIGHTS_MANIFEST } from '../routes/insights.js';
 import conceptsRouter, { ROUTE_MANIFEST as CONCEPTS_MANIFEST } from '../routes/concepts.js';
+import adminRouter, { ROUTE_MANIFEST as ADMIN_MANIFEST } from '../routes/admin.js';
+import diagnosticsRouter, { ROUTE_MANIFEST as DIAGNOSTICS_MANIFEST } from '../routes/diagnostics.js';
+import practiceRouter, { ROUTE_MANIFEST as PRACTICE_MANIFEST } from '../routes/practice.js';
+import profileRouter, { ROUTE_MANIFEST as PROFILE_MANIFEST } from '../routes/profile.js';
 import { createApp } from '../app.js';
 
 const ROUTERS = [
@@ -18,6 +22,10 @@ const ROUTERS = [
   { prefix: '/submissions', tag: 'Submissions', router: submissionsRouter, manifest: SUBMISSIONS_MANIFEST },
   { prefix: '/insights', tag: 'Insights', router: insightsRouter, manifest: INSIGHTS_MANIFEST },
   { prefix: '/concepts', tag: 'Concepts', router: conceptsRouter, manifest: CONCEPTS_MANIFEST },
+  { prefix: '/profile', tag: 'Profile', router: profileRouter, manifest: PROFILE_MANIFEST },
+  { prefix: '/diagnostics', tag: 'Diagnostics', router: diagnosticsRouter, manifest: DIAGNOSTICS_MANIFEST },
+  { prefix: '/practice', tag: 'Practice', router: practiceRouter, manifest: PRACTICE_MANIFEST },
+  { prefix: '/admin', tag: 'Admin', router: adminRouter, manifest: ADMIN_MANIFEST, securityScheme: 'AdminApiKey' },
 ];
 
 /**
@@ -62,12 +70,12 @@ describe('Swagger / OpenAPI documentation coverage', () => {
     }
   });
 
-  it('documents every registered route in swaggerSpec with tag, summary, description, responses, and BearerAuth', () => {
+  it('documents every registered route in swaggerSpec with tag, summary, description, responses, and security scheme', () => {
     // Public health check
     expect(swaggerSpec.paths['/']?.get).toBeDefined();
     expect(swaggerSpec.paths['/'].get.tags).toEqual(['Health']);
 
-    for (const { prefix, tag, manifest } of ROUTERS) {
+    for (const { prefix, tag, manifest, securityScheme = 'BearerAuth' } of ROUTERS) {
       for (const entry of manifest) {
         const openApiPath = toOpenApiPath(prefix, entry.path);
         const op = swaggerSpec.paths?.[openApiPath]?.[entry.method.toLowerCase()];
@@ -79,8 +87,8 @@ describe('Swagger / OpenAPI documentation coverage', () => {
         expect(op.summary, `Missing summary on ${entry.method.toUpperCase()} ${openApiPath}`).toBeTruthy();
         expect(op.description, `Missing description on ${entry.method.toUpperCase()} ${openApiPath}`).toBeTruthy();
         expect(op.tags, `Wrong tag on ${entry.method.toUpperCase()} ${openApiPath}`).toEqual([tag]);
-        expect(op.security, `Missing BearerAuth security on ${entry.method.toUpperCase()} ${openApiPath}`).toEqual([
-          { BearerAuth: [] },
+        expect(op.security, `Missing ${securityScheme} security on ${entry.method.toUpperCase()} ${openApiPath}`).toEqual([
+          { [securityScheme]: [] },
         ]);
         expect(Object.keys(op.responses || {}).length).toBeGreaterThan(0);
       }
@@ -135,7 +143,7 @@ describe('Swagger / OpenAPI documentation coverage', () => {
     const jsonRes = await request(devApp).get('/api-docs.json');
     expect(jsonRes.status).toBe(200);
     const tagNames = (jsonRes.body.tags || []).map((t) => t.name);
-    for (const expectedTag of ['Health', 'Auth', 'Classes', 'Questions', 'Quizzes', 'Submissions', 'Insights', 'Concepts']) {
+    for (const expectedTag of ['Health', 'Auth', 'Classes', 'Questions', 'Quizzes', 'Submissions', 'Insights', 'Concepts', 'Profile', 'Diagnostics', 'Practice', 'Admin']) {
       expect(tagNames).toContain(expectedTag);
     }
 

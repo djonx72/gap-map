@@ -66,6 +66,13 @@ const options = {
           description:
             'Supabase access_token obtained from supabase.auth.signUp() or signInWithPassword().',
         },
+        AdminApiKey: {
+          type: 'apiKey',
+          in: 'header',
+          name: 'x-admin-key',
+          description:
+            'Operator secret matching ADMIN_API_KEY for internal /admin/* endpoints.',
+        },
       },
       schemas: {
         ErrorResponse: {

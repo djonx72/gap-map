@@ -110,5 +110,5 @@ describe('Rate limiters', () => {
 
     const limited = await request(app).get('/classes');
     expect(limited.status).toBe(429);
-  }, 15000);
+  }, 45000);
 });

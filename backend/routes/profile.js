@@ -6,10 +6,18 @@ const router = express.Router();
 export const ROUTE_MANIFEST = [{ method: 'get', path: '/me' }, { method: 'get', path: '/me/trajectory' }];
 router.use(verifyToken);
 
+/**
+ * @swagger
+ * tags:
+ *   name: Profile
+ *   description: Signed-in student knowledge profile and trajectory endpoints
+ */
+
 /** @swagger
  * /profile/me:
  *   get:
  *     summary: Get the signed-in student's knowledge profile
+ *     description: Returns the authenticated student's concept mastery profile grouped by subject. Never returns `correct_answer`, `explanation`, or `teacher_report`.
  *     tags: [Profile]
  *     security: [{ BearerAuth: [] }]
  *     responses:
@@ -22,6 +30,7 @@ router.get('/me', profileController.getMyProfile);
  * /profile/me/trajectory:
  *   get:
  *     summary: Get the signed-in student's evidence trajectory
+ *     description: Returns session measurements with confidence and gap summary for the authenticated student. Never returns `correct_answer`, `explanation`, or `teacher_report`.
  *     tags: [Profile]
  *     security: [{ BearerAuth: [] }]
  *     parameters:

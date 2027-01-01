@@ -33,6 +33,7 @@ function keysEqual(provided, expected) {
  *       `x-admin-key` header is missing or incorrect. Contains only aggregate
  *       counts and token totals — never prompts, answers, or student identifiers.
  *     tags: [Admin]
+ *     security: [{ AdminApiKey: [] }]
  *     parameters:
  *       - in: header
  *         name: x-admin-key

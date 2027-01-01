@@ -27,6 +27,9 @@ They exist so the database can be rebuilt cleanly from scratch if the Supabase p
 | `migrations/0017_concept_items.sql` | Adds the verified AI item pool linked to concepts. |
 | `migrations/0018_canonical_subject_aliases.sql` | Adds canonical aliases for all suggested subjects, normalizes existing class subjects and renames non-colliding concept subjects in place. Name collisions are recorded in `subject_concept_migration_collisions`. |
 | `migrations/0019_concept_suggestion_reviews.sql` | Stores class-scoped teacher decisions for AI concept suggestions, including permanent dismissals. |
+| `migrations/0020_diagnostic_sessions.sql` | Adds `quizzes.followups_enabled` and service-role-only `diagnostic_sessions` / `diagnostic_steps` tables for adaptive follow-up diagnostics. |
+| `migrations/0021_practice_sessions.sql` | Adds service-role-only `practice_sessions` and `practice_answers` tables for targeted student practice and immutable answer evidence. |
+| `migrations/0022_concept_profiles_and_progress.sql` | Adds concept-keyed profile fields (`student_profiles.concept_id`, `confidence`, `last_attempt_at`), `analysis_jobs.provider_failures`, and service-role-only `concept_progress` trajectory snapshots. |
 
 ---
 
@@ -53,6 +56,9 @@ Run the migrations in this order:
 17. `0017_concept_items.sql` — adds the verified AI item pool.
 18. `0018_canonical_subject_aliases.sql` — canonicalizes known subjects and records concept-name collisions without deleting concepts.
 19. `0019_concept_suggestion_reviews.sql` — stores teacher review decisions by class and normalized suggestion.
+20. `0020_diagnostic_sessions.sql` — adds `quizzes.followups_enabled`, `diagnostic_sessions`, and `diagnostic_steps`.
+21. `0021_practice_sessions.sql` — adds `practice_sessions` and `practice_answers`.
+22. `0022_concept_profiles_and_progress.sql` — adds concept-keyed profile fields, `analysis_jobs.provider_failures`, and `concept_progress` trajectory snapshots.
 
 After applying `0009_concepts.sql` and `0015_class_levels_and_school_concepts.sql`, optionally apply the **DRAFT** concept graph seed `supabase/seeds/concepts_seed.sql` (see `supabase/seeds/README.md` — needs review by a practising teacher before pilot).
 

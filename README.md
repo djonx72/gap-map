@@ -240,6 +240,7 @@ Version-controlled PostgreSQL migrations and Row Level Security (RLS) policies l
 19. `supabase/migrations/0019_concept_suggestion_reviews.sql` — teacher concept suggestion review tracking
 20. `supabase/migrations/0020_diagnostic_sessions.sql` — `quizzes.followups_enabled`, `diagnostic_sessions`, `diagnostic_steps`
 21. `supabase/migrations/0021_practice_sessions.sql` — `practice_sessions`, `practice_answers`
+22. `supabase/migrations/0022_concept_profiles_and_progress.sql` — concept-keyed `student_profiles` fields, `analysis_jobs.provider_failures`, `concept_progress`
 
 See `supabase/README.md` for step-by-step setup instructions, seeding an initial school, and notes on the RLS posture. Run `npm run check:migrations` in `backend/` to verify migration numbering and table coverage.
 
