@@ -1,0 +1,13 @@
+export const MIN_GROUP_SIZE = 5;
+export const INVITE_TTL_DAYS = 7;
+export const PARENT_SUMMARY_MIN_INTERVAL_HOURS = 24;
+export const CROSS_SUBJECT_MIN_EVIDENCE = 2;
+export const EXPORT_MAX_CONCURRENT = 3;
+export const NOTIFY_CAP_PER_TYPE_PER_DAY = 1;
+export const NOTIFY_RETRY_BACKOFF_MINUTES = Object.freeze([5, 30, 120]);
+export const IN_APP_LIST_LIMIT = 20;
+export const GAP_WORSENED = Object.freeze({ was_at_least: 0.7, now_below: 0.5 });
+export const PRIVACY_POLICY_VERSION = '1';
+export const DIGEST_HOUR_UTC = 7;
+export const ADMIN_TREND_MAX_WEEKS = 26;
+export const SCHOOL_AGGREGATE_CACHE_SECONDS = 300;

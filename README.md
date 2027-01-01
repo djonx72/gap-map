@@ -4,6 +4,14 @@
 
 GapMap is an AI-powered learning gap detection platform for teachers and students. Teachers create classes and diagnostic questions, students complete quizzes, and Google Gemini analyses student responses to pinpoint underlying prerequisite learning gaps and generate actionable teacher reports.
 
+## Terminology
+
+- **School admin:** A user with the `admin` profile role and a `school_admins` record. Their school scope comes from that record.
+- **Platform operator:** An operational actor who uses CLI scripts or routes protected by `ADMIN_API_KEY`; there is no super-admin login.
+- **Parent:** A read-only user linked to a student through an active parent link and consent record.
+- **Invite:** A time-limited, single-use link for creating an admin or parent profile. The token is shown once and stored as a hash.
+- **Audit log:** An append-only record of specified sensitive actions and data views, with metadata that excludes names, emails, answers, and AI text.
+
 ## Tech Stack
 
 - **Frontend (`client/`):** React 19, Vite, Tailwind CSS, React Router, Lucide React
